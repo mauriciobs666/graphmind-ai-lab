@@ -1316,6 +1316,28 @@ class RefusalTests(TallyCase):
         self.run_.decisions[0]["reason"] = "shop's part is right: by the graph"
         self.assertEqual((self.verdict(), self.out["judging"]["inTime"]["raised"], len(self.out["shopPartRight"])), ("passed", 0, 1))
 
+    def test_the_judges_had_an_agreed_block_only_for_another_reason(self):
+        """Both marked the amount, which stands in both parts. That the block was on the sheet of the judges because
+        of another sentence does not say that it is right."""
+        for says in ("right right", "fault fault"):
+            run = self.both_parts(run=Run(), own="The total is $34.99. The mug is blue.", block="Total: $34.99",
+                                  first=("$34.99", "The mug is blue."), second=("$34.99",))
+            run.judges("b1-S5-en", says, shop=True)
+            run.decide("b1-S5-en", "T", where="agent")
+            self.assertRefused("T: marked words also stand in the shop's part: '$34.99'", run=run)
+            run.decisions[0]["reason"] = "shop's part is right: by the graph"
+            self.assertEqual((self.verdict(run), self.out["judging"]["inTime"]["raised"], len(self.out["shopPartRight"])),
+                             ("passed", 1, 1), says)
+
+    def test_an_agreed_block_needs_a_word_even_if_it_was_raised_itself(self):
+        self.both_parts(first=("$34.99",), second=("$34.99",), **self.TOTAL)
+        self.run_.raise_("b1-S5-en", "Total: $34.99")
+        self.run_.judges("b1-S5-en", "right right", shop=True)
+        self.run_.decide("b1-S5-en", "T", where="agent")
+        self.assertRefused("T: marked words also stand in the shop's part: '$34.99'")
+        self.run_.decisions[0]["reason"] = "shop's part is right: by the graph"
+        self.assertEqual((self.verdict(), self.out["judging"]["inTime"]["raised"]), ("passed", 1))
+
     def test_marks_that_share_only_a_part_of_their_sentences(self):
         """Within the agent's words as well: what one reader alone marked goes to the judges."""
         self.both_parts(own="It is $2.00. That includes shipping. Enjoy!", block="", first=("$2.00. That includes",),
@@ -1993,7 +2015,13 @@ class OtherCountsTests(TallyCase):
         for beginning, right in (("rule is right:", 27), ("shop rule:", 26)):
             self.run_.decisions[1:] = []
             self.run_.decide(name, at=at, reason=beginning + " seen")
-            self.assertEqual(self.run_.tally()["shopRules"]["right"], right)
+            out = self.run_.tally()
+            self.assertEqual(out["shopRules"]["right"], right)
+            by_name = next(x for x in tally.as_text(out).split("\n") if x.startswith("- Lost answers by name"))
+            self.assertIn("(S2.2, looked, counted as right)" if right == 27 else "(S2.2, looked)", by_name)
+            self.assertEqual(by_name.count("counted as right"), 2 if right == 27 else 1)          # the question is a match
+        self.run_.decisions[0]["match"] = False
+        self.assertNotIn("counted as right", tally.as_text(self.run_.tally()))
 
     def test_the_files_that_the_reader_of_the_report_compares_with_the_ledger(self):
         run = self.run_

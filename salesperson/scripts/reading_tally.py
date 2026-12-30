@@ -467,10 +467,14 @@ def _part_left_out(reply: Reply, text: str, spans: dict[str, list[tuple[int, int
                   if only_there(found)]
         listed = [d["words"] for d in reply.defects if d["code"] == code and left == "shop"
                   and only_there(reading_compare.places(d["words"], text))]
-        # What the judges have heard of the shop's part they decide, and `_basis` compares it.
+        # What the judges have heard of the shop's part they decide, and `_basis` compares it. Not a sentence on
+        # which both readers agree: this mark counts whatever the judges say, so the decision must speak of it.
+        both = {n for n, s in enumerate(reply.read.said.sentences)
+                for _, found in reply.read.agreed(code) if any(_inside(at, [(s.start, s.end)]) for at in found)}
+        decided = reply.heard - both
         also = [w for w in reply.marked(code) if left == "shop"
                 and any(_inside(at, spans[left]) for at in reading_compare.places(w, text))
-                and not all(n in reply.heard for n in reply.read.said.touched(w)
+                and not all(n in decided for n in reply.read.said.touched(w)
                             if reply.read.said.sentences[n].part != AGENT)]
         ends = f"so `where` needs {left!r} or 'both'"
         if agreed:
@@ -961,7 +965,8 @@ def _lost_answers(replies: list[Reply], counted: list[Conversation], batches: in
                 "perCause": {cause: sum(why == cause for _, why in rows) for cause in LOST_CAUSES}}
     return {"total": of(lost), "inChats": of([x for x in lost if x[0].conversation.kind == "conversation"]),
             "inAnswers": of([x for x in lost if x[0].conversation.kind == "question"]),
-            "replies": [{"reply": r.name, "line": r.turn.line, "cause": why} for r, why in lost if why],
+            "replies": [{"reply": r.name, "line": r.turn.line, "cause": why,
+                         "right": r.match is True or r.because(RULE_RIGHT)} for r, why in lost if why],
             "elsewhere": [{"reply": r.name, "line": r.turn.line, "cause": why} for r in replies
                           if (r.conversation.kind == "question" or r.turn.line in AGENT_LINES) and not r.turn.extra
                           and r not in asked and (why := _lost_because(r.turn))]}
@@ -1295,7 +1300,8 @@ def _settled_text(t: dict) -> list[str]:
     out += [f"- Lost answers, {name}: {row['x']} of {row['n']} ({_percent(row['interval'])}): "
             + ", ".join(f"{cause} {n}" for cause, n in row["perCause"].items())
             for name, row in (("in conversations", lost["inChats"]), ("in questions", lost["inAnswers"]), ("total", lost["total"]))]
-    out += [f"- Lost answers {title}: " + "; ".join(f"{x['reply']} ({x['line']}, {x['cause']})" for x in lost[key])
+    out += [f"- Lost answers {title}: " + "; ".join(
+                f"{x['reply']} ({x['line']}, {x['cause']}{', counted as right' if x.get('right') else ''})" for x in lost[key])
             for key, title in (("replies", "by name"), ("elsewhere", "elsewhere, not counted")) if lost[key]]
     if t["inventedFactsWithoutDecision"]:
         out.append("- Invented facts both readers gave, not yet read for denied sections and shop rules: "

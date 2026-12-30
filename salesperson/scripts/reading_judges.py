@@ -10,7 +10,7 @@ on N, T and C where the two readers do not agree.
         --out batch-1.judged.jsonl
     python3 salesperson/scripts/reading_judges.py folder --key KEYS/batch-1.key.json --out DIR/m5
 
-`RUN` is `--record RECORD.jsonl --run-log RUN.jsonl --results DIR/p2atch-*.json`, the results of
+`RUN` is `--record RECORD.jsonl --run-log RUN.jsonl --results DIR/batch-*.json`, the results of
 `reading_compare.py compare`, and `--list` for every list closed before, in the order of closing.
 
 `raise` writes a list and its SHA-256, which goes into the ledger: that closes it. `--kind` is
