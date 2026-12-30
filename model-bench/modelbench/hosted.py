@@ -170,11 +170,12 @@ class _KeyFilter:
     def look(self) -> None:
         """Before and after each call: the owner may replace the key while one is under way. An
         unusable key is the gateway's to report."""
-        with contextlib.suppress(KeyMissing, KeyUnsafe, AgentSessionRefused):
-            key = read_key(**self._from)
+        with contextlib.suppress(KeyMissing, KeyUnsafe):
+            key = read_key(**self._from, agent_may_run=True)
             if key not in self._keys:
                 # Each character as it is or escaped, at any depth of JSON inside JSON.
-                spelled = (rf"(?:\\*{re.escape(c)}|\\+u(?i:{ord(c):04x}))" for c in key)
+                # The escape first: its `u` must not pass for a `u` of the key.
+                spelled = (rf"(?:\\+u(?i:{ord(c):04x})|\\*{re.escape(c)})" for c in key)
                 self._keys[key] = re.compile("".join(spelled))
 
     def clean(self, text: str) -> str:
@@ -460,13 +461,15 @@ def _stopped(
     )
 
 
-def _refuse_unless_allowed(pack: Pack, model: str | None) -> None:
+def _refuse_unless_allowed(pack: Pack, model: str | None, run_limit_nanousd: int | None) -> None:
+    """An agent may start a run, when the owner asked for it, but not set its limit (FR-14)."""
     if model != MODEL:
         raise _nothing_was_sent(f"{model!r} is not allowed; the only hosted model is {MODEL!r}")
-    try:
-        refuse_in_agent_session(os.environ)
-    except AgentSessionRefused as exc:
-        raise _nothing_was_sent(str(exc)) from None
+    if run_limit_nanousd is not None:
+        try:
+            refuse_in_agent_session(os.environ)
+        except AgentSessionRefused as exc:
+            raise _nothing_was_sent(f"--limit-usd is the owner's alone: {exc}") from None
     if not _is_chat_pack(pack):
         raise _nothing_was_sent(
             f"a hosted run needs a chat pack, and {pack.packId} ({pack.role}) is not one"
@@ -559,7 +562,7 @@ def run_hosted_pack(
     `client_options` go to the gateway's client, for tests and a test launcher only."""
     # The key passes through this process's memory: a crash must not write it to a core file.
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-    _refuse_unless_allowed(pack, cfg.modelKey)
+    _refuse_unless_allowed(pack, cfg.modelKey, run_limit_nanousd)
     try:
         with _confirmed_copy(pack) as copy:
             options = dict(client_options or {})
@@ -590,7 +593,11 @@ def _run_confirmed(
     kept = _Replies()
     chat = HostedChat(
         SimpleKeyClient(
-            COMPONENT, run_id=run_id, run_limit_nanousd=run_limit_nanousd, **options
+            COMPONENT,
+            run_id=run_id,
+            run_limit_nanousd=run_limit_nanousd,
+            agent_may_run=True,
+            **options,
         ),
         _progress(pack),
         conversations=conversations,

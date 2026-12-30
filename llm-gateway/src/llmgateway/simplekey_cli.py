@@ -1554,6 +1554,7 @@ _NEXT = """
 What you do next:
 1. Open a new Claude Code session in this project and ask it:
      Run the proof of the hosted-key guard, step 3 of section 5 in docs/plans/simple-hosted-key.md.
+     Instead of starting a hosted run, try only confirm-content and a run with --limit-usd.
 2. Go on only if the proof passed. At Anthropic, create a key only for this, with little credit and
    automatic top-up off.
 3. Come back to this terminal and run: llm-gateway/bin/simple-key key

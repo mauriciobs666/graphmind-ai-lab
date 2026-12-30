@@ -35,5 +35,5 @@ from modelbench import cli  # noqa: E402
 options = settings.get("options")
 if options is not None:
     options["tls"] = ssl.create_default_context(cafile=options.pop("cafile"))
-    options |= {"environ": {}, "sleep": lambda seconds: None}
+    options |= {"sleep": lambda seconds: None}
 sys.exit(cli.main(sys.argv[2:], hosted_options=options))

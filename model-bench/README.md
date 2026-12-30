@@ -70,9 +70,10 @@ operator tooling (`docs/DESIGN.md` §2.10).
 
 ## Hosted runs
 
-A hosted run sends a pack to Anthropic and costs money, so only the owner starts one, from their own
-terminal. It needs a saved key: do the steps in `llm-gateway/README.md`, "Simple key mode", first.
-LM Studio and `host.json` are not needed.
+A hosted run sends a pack to Anthropic and costs money. You start one from your own terminal, or ask
+an agent to: an agent starts one only when you asked for that run, within your two limits, and cannot
+confirm a pack or set `--limit-usd`. It needs a saved key: do the steps in `llm-gateway/README.md`,
+"Simple key mode", first. LM Studio and `host.json` are not needed.
 
 ```bash
 model-bench/run.sh run --pack <id> --hosted-model claude-haiku-5-5     # from the repository root
@@ -108,8 +109,8 @@ Hosted runs are refused until the owner has set the two limits, once, in their o
 llm-gateway/bin/simple-key limit --run <US$> --month <US$>     # from the repository root
 ```
 
-`--limit-usd <US$>` on a run command stands in place of the stored run limit, for that run only. The
-month's limit, shared with ccg, still applies. Both work on the estimated cost, and a total can pass
+`--limit-usd <US$>` on a run command stands in place of the stored run limit, for that run only, and
+only in your own terminal. The month's limit, shared with ccg, still applies. Both work on the estimated cost, and a total can pass
 a limit by one call (`llm-gateway/README.md`, "Spending limits"). A damaged spending record stops all
 hosted runs until the owner moves it aside, which starts the month's count again at zero.
 

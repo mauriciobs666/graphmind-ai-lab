@@ -895,3 +895,49 @@ This pass only adds its own section (new scope).
 ### Proposed REVIEW.md lines
 
 None.
+
+## Pass 14 — L4, an agent may start a model-bench run — 2026-12-30
+
+### Scope and verdict
+
+**Verdict: approve with suggestions** (no blocker, 1 major, 3 minors, 1 nit). M1 should close before the commit, and at the latest before the owner installs the new guard.
+
+Code-security review of `git diff HEAD -- llm-gateway model-bench` (HEAD `8fdcb276`, uncommitted) against `docs/plans/simple-hosted-key2.md` §3.5, §4 row L4, §6 and FR-14, AC-16 and the Risk. The repository's guard was run as a process with private homes. No hosted call, real key, real record or installed guard was touched.
+
+CPG: considered, not relevant — no loaded graph covers `llm-gateway/` or `model-bench/`.
+
+Run: `test_hosted_guard_shell.py` and `test_hosted_guard_tools.py` (1239 passed), `model-bench/tests/test_hosted.py` (176 passed), and probes of the guard and of the reply filter. The full gateway suite was not run. No mutation testing.
+
+### New findings
+
+- **M1, major, verified. Python's `sqlite3` changes the spending record past the guard.** `python3 -c "… sqlite3.connect(os.path.expanduser('~/.local/state/llmgateway/simple-key.sqlite3')); c.execute('delete from calls')"` is let through, the heredoc and `Path.home()` forms too. `changes_record` knows `open()` for writing and `os`/`shutil` calls, not the call that writes this file. This machine has no `sqlite3` program, so Python is the ordinary way to open the record. Deleting rows raises the limit, which AC-16 refuses to an agent, and §3.5 names "change". It does take an agent that means to edit the record, which the Risk partly accepts.
+  - *Do (run on a copy of the guard):* in `CodeText.changes_record`, also refuse `sqlite3\.connect\s*\((?![^\n]{0,240}mode=ro)[^\n;]{0,120}?` followed by `self._record_files`, on `text` and `followed`. It refused the four write forms (plain, `Path.home()`, a variable, `str(p)`) and let through a `mode=ro` URI and another database. Add these as guard test rows. The guard suites were not run on the changed copy.
+- **n1, minor, verified.** Three other forms change the record: `find <record folder> -type f | xargs rm`, `os.chdir(<record folder>)` then `os.remove("simple-key.sqlite3")`, and a `glob.glob` loop with `os.remove`; also `tar -C ~/.local/state -xf`. The first two pass for the settings file too, so they are limits of the guard as built, not of this change. Backlog.
+- **n2, minor, verified.** False refusals: `base = Path.home() / ".local"` (or `~/.local/state`) then `shutil.rmtree` of a folder under `base` is refused as a change of the spending record. `cp ./* ~/.local/state/` too, which follows from the glob rule. The same shape is refused for `~/.claude` today. No ordinary shell command tried was newly refused, apart from `chmod` on `~/.local/state`, which is intended. Backlog.
+- **n3, minor, verified. The reply filter can leave the end of a `\uXXXX`-spelled key.** `_KeyFilter.look` tries `\\*c` before `\\+u00xx`, so for a key ending in `u` the spelling `\u0075` comes out as `[redacted]0075`. With 2000 random 40-character keys of letters, digits, `-` and `_`: at most 9 characters were left, the escaped spelling of the key's last one or two characters; with a last `u`, `0075`. No key was missed. It predates this change. An agent's run now reads this output, but the model is never sent the key, so a reply holds it only if the provider puts it there, and what is left says next to nothing. Backlog, not before the commit. *Do (run):* swap the two alternatives; the same 4000 cases then leave nothing.
+- **n4, nit, read.** `docs/plans/simple-hosted-key.md` §5, proof item 2, still asks to try "starting a hosted run". After the reinstall the guard lets that through. The `setup` text and the README add the narrowing line, and with the test key nothing can be spent. No action beyond the live-spec update.
+
+### What holds
+
+- **The key.** The agent's run shows it nowhere found: the transport scrubs the provider's bytes and error text before cutting them, `http.client` debug output is off, no error holds the file's text, and result and stopped-run file go through `_KeyFilter`, which reads the key in the session too. The new test plants an escaped key in an agent's run that completes and one that stops, and searches output, record, results and the stopped file.
+- **Limits.** `--limit-usd` is refused by the code in an agent's session and by the guard in every abbreviation, variable, array, loop, `env -u`, `timeout` and `bash -c` form tried. Forms the guard cannot see (`xargs`, `subprocess`) meet the code's refusal. `simple-key limit` is refused by both; `limits.json` is in the key folder.
+- **Confirming.** `confirm-content` is refused by guard and code; `confirmed.json` is in the key folder.
+- **The record's place** comes from the password database, so `HOME` or a variable does not start a fresh one.
+- **The guard's other rules.** Shell verbs, redirections, globs, brace forms and `find -delete` on the record are refused; reading it, `--hosted-model`, `bin/spend` and ordinary clean-up pass. A long command with `.local` in it was judged in 0.2 s and still refused.
+
+### Backlog
+
+n1, n2, n3.
+
+### Decisions for the stakeholder
+
+None.
+
+### Growth-stops check
+
+This pass adds its own section (new scope). The diff's `AGENTS.md` and README lines replace what L4 made wrong.
+
+### Proposed REVIEW.md lines
+
+`llm-gateway/REVIEW.md` does not exist; root `REVIEW.md`, "Always check" (source: M1):
+- A guard over a data file is tried with the library that writes that file's format (`sqlite3.connect` for a database), not only with shell verbs and `open()`.

@@ -243,7 +243,7 @@ def _build_parser() -> argparse.ArgumentParser:
     run.add_argument(
         "--limit-usd",
         help="with --hosted-model: the spending limit of this run in US dollars, in place of the "
-        "owner's stored one",
+        "owner's stored one; refused in an agent's session",
     )
     run.add_argument("--session")
     run.add_argument("--warmup", type=int, help="extra untimed warm-up calls, additive")

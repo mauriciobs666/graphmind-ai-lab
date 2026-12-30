@@ -126,6 +126,14 @@ def test_an_agent_session_cannot_read_the_key(home, monkeypatch):  # noqa: F811
     assert simplekey.read_key()
 
 
+def test_a_run_that_an_agent_may_start_reads_the_key(home, monkeypatch):  # noqa: F811
+    key = random_key()
+    path = save_key(home, key)
+    monkeypatch.setenv("CLAUDE_CODE_CHILD_SESSION", "1")
+    assert simplekey.read_key(agent_may_run=True) == key
+    assert simplekey.read_key(path, environ=dict(os.environ), agent_may_run=True) == key
+
+
 # --- prices ---
 
 

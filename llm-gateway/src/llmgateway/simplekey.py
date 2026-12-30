@@ -158,11 +158,17 @@ def _one_key(raw: bytes) -> _Secret | None:
 
 
 def read_key(
-    path: str | os.PathLike[str] | None = None, *, environ: Mapping[str, str] | None = None
+    path: str | os.PathLike[str] | None = None,
+    *,
+    environ: Mapping[str, str] | None = None,
+    agent_may_run: bool = False,
 ) -> str:
     """The saved key. Read for every call, so a replaced or removed one counts at once. No error,
-    nor what it was raised from, nor a local variable on its way, holds any of the file's text."""
-    refuse_in_agent_session(os.environ if environ is None else environ)
+    nor what it was raised from, nor a local variable on its way, holds any of the file's text.
+    An agent's session is refused unless `agent_may_run`, which only model-bench's hosted run
+    passes (FR-14)."""
+    if not agent_may_run:
+        refuse_in_agent_session(os.environ if environ is None else environ)
     path = simple_dir() / "simple-mode.key" if path is None else Path(path)
     key = _one_key(_read_private(path, _LONGEST_KEY_FILE))
     if _in_git_tree(path.parent):
@@ -708,7 +714,9 @@ class SimpleKeyTransport:
 
     `endpoint`, `tls`, `environ` and the paths are for tests and a test launcher only. The first
     three need `key_path`: the saved key goes to no other address, and to nobody from an agent's
-    session, unless its file is named."""
+    session, unless its file is named. `agent_may_run` sends the key's calls from an agent's
+    session too; only model-bench's hosted run passes it (`docs/plans/simple-hosted-key2.md`
+    §3.5)."""
 
     reaches_hosted = True
 
@@ -722,6 +730,7 @@ class SimpleKeyTransport:
         environ: Mapping[str, str] | None = None,
         max_response_bytes: int = DEFAULT_MAX_RESPONSE_BYTES,
         run_limit_nanousd: int | None = None,
+        agent_may_run: bool = False,
     ) -> None:
         if run_limit_nanousd is not None:
             if type(run_limit_nanousd) is not int or run_limit_nanousd < 0:
@@ -733,6 +742,7 @@ class SimpleKeyTransport:
         self._endpoint = endpoint
         self._given_tls = tls
         self._environ = environ
+        self._agent_may_run = agent_may_run
         self._max_bytes = max_response_bytes
         self._run_limit = run_limit_nanousd
         # Of the last exchange:
@@ -753,7 +763,7 @@ class SimpleKeyTransport:
 
     def _usable_key(self) -> str:
         try:
-            key = read_key(self._key_path, environ=self._environ)
+            key = read_key(self._key_path, environ=self._environ, agent_may_run=self._agent_may_run)
         except KeyMissing as exc:
             raise _stop("key-missing", str(exc)) from None
         except (KeyUnsafe, AgentSessionRefused) as exc:
@@ -912,8 +922,9 @@ def _stopped(failure: CallFailed, last_error: str | None) -> HostedStopped:
 class SimpleKeyClient:
     """Hosted calls for one component of the owner's, from its own process.
 
-    The keyword arguments after `run_id` are for tests and a test launcher only; see
-    `SimpleKeyTransport`."""
+    The keyword arguments after `run_id` go to `SimpleKeyTransport`: `run_limit_nanousd` and
+    `agent_may_run` are for model-bench's hosted run, the others for tests and a test launcher
+    only."""
 
     def __init__(
         self,

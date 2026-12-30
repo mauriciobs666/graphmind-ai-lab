@@ -93,8 +93,9 @@ Rules a future change can silently break; each cites the spec section that state
 
 ## Hard rules
 
-- **An agent never starts a hosted run or `confirm-content`**, a test against the stand-in excepted:
-  they are the owner's alone and cost money. The Claude Code guard and the code both refuse.
+- **An agent starts a hosted run only when the owner asked for that run**: it costs money. Nothing
+  checks that the owner asked. `confirm-content` and `--limit-usd` are the owner's alone; the code
+  and the Claude Code guard refuse both to an agent. A test against the stand-in is no hosted run.
 - **Zero runtime dependencies.** Standard library only; dev extras are `pytest` and `ruff`. The one
   reversal trigger: add `numpy` if a pack's corpus exceeds about 1,000 documents or scoring
   exceeds about 5 s.

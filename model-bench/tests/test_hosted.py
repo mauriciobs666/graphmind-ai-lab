@@ -880,6 +880,17 @@ def test_a_key_with_quotes_and_backslashes_is_found_in_arguments(bench, provider
     assert said_["text"] == "b [redacted]"
 
 
+def test_a_key_that_ends_in_u_leaves_nothing_of_its_escape(bench, provider):  # noqa: F811
+    """The `u` of its last escape is not taken for the key's own `u`."""
+    key = random_key(24) + "u"
+    env = provider(reply())
+    save_key(env.home, key)
+    env.standin.replies = [reply(f"a {escaped(key)} b"), reply()]
+    bench.confirm(CHAT)
+    assert bench.run(CHAT, env) == 0
+    assert bench.record()["replies"][0]["replies"][0]["text"] == "a [redacted] b"
+
+
 def test_a_key_replaced_during_a_call_is_removed_too(bench, provider):  # noqa: F811
     """The call was made with the old one. Both are looked for."""
     env = provider(reply())
@@ -1595,11 +1606,42 @@ def test_the_test_key_is_refused_for_the_real_address(
     assert network == [] and not bench.stored
 
 
-def test_an_agents_session_is_refused(bench, provider, monkeypatch, capsys):  # noqa: F811
+# --- a run that an agent starts (FR-14, AC-16) ---
+
+# The stand-in's options name an empty environment. A real run reads its own, where an agent's
+# session shows: each run below is given that one.
+
+
+def test_a_run_that_an_agent_starts_completes(bench, provider, monkeypatch):  # noqa: F811
     env = provider(reply())
     bench.confirm(CHAT)
     monkeypatch.setenv("CLAUDE_CODE_CHILD_SESSION", "1")
-    refused(bench, env, capsys, says="agent")
+    assert bench.run(CHAT, env, environ=None) == 0
+    assert len(bench.record()["replies"]) == len(env.sent) == len(pack_items(CHAT))
+
+
+@pytest.mark.parametrize("which", ["run", "month"])
+def test_a_run_that_an_agent_starts_stops_at_the_owners_limits(
+    bench, provider, home, monkeypatch, capsys, which  # noqa: F811
+):
+    env = provider(reply())
+    bench.confirm(CHAT)
+    save_limits(home, **{which: 3 * ONE_REPLY})
+    monkeypatch.setenv("CLAUDE_CODE_CHILD_SESSION", "1")
+    assert bench.run(CHAT, env, environ=None) == 3
+    assert f"reason: {which}-limit: " in stopped_files(bench)[0].read_text()
+    assert len(env.sent) == 3 and "stopped after 3 replies" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("given", ["100", "0"])
+def test_an_agent_may_not_set_the_run_limit(
+    bench, provider, monkeypatch, capsys, given  # noqa: F811
+):
+    env = provider(reply())
+    bench.confirm(CHAT)
+    monkeypatch.setenv("CLAUDE_CODE_CHILD_SESSION", "1")
+    refused(bench, env, capsys, "--limit-usd", given, says="--limit-usd is the owner's alone")
+    assert env.connections == 0 and env.rows() == [] and not bench.stored
 
 
 @pytest.mark.parametrize(
@@ -1796,13 +1838,13 @@ def test_a_pack_edited_after_it_was_loaded_is_refused(
     env = provider(reply())
     bench.own_packs(CHAT)
     bench.confirm(CHAT)
-    check = hosted.refuse_in_agent_session
+    check = hosted._is_chat_pack
 
-    def edit_then_check(environ):
+    def edit_then_check(pack):
         (bench.root / "packs" / CHAT / "prompts" / "system.md").write_text(EDITED)
-        check(environ)
+        return check(pack)
 
-    monkeypatch.setattr(hosted, "refuse_in_agent_session", edit_then_check)
+    monkeypatch.setattr(hosted, "_is_chat_pack", edit_then_check)
     refused(bench, env, capsys, says="is not confirmed")
 
 
@@ -1915,8 +1957,9 @@ def test_no_option_variable_or_file_reaches_the_gateways_client(bench, monkeypat
     monkeypatch.setattr(sys, "argv", ["model-bench", *argv])
     assert cli.main() == 3
     [(component, options)] = given
-    assert component == "model-bench" and set(options) == {"run_id", "run_limit_nanousd"}
-    assert options["run_limit_nanousd"] is None
+    assert component == "model-bench"
+    assert set(options) == {"run_id", "run_limit_nanousd", "agent_may_run"}
+    assert options["run_limit_nanousd"] is None and options["agent_may_run"] is True
 
     seams = ["endpoint", "tls", "environ", "key-path", "record-path", "sleep", "hosted-options"]
     for name in seams:
@@ -2139,6 +2182,34 @@ def test_the_key_is_in_no_file_and_no_output_of_a_process(
         planted.unlink(missing_ok=True)
         if made_folder:
             planted.parent.rmdir()
+
+
+def test_the_key_of_a_run_that_an_agent_starts_is_in_no_file_and_no_output(
+    bench, provider, cert, home, tmp_path  # noqa: F811
+):
+    """One run completes and one stops at its limit, each with replies that hold the key in a form
+    that only model-bench's own filter finds, so that filter too reads the key in the session."""
+    since = time.time() - 1
+    env = provider(reply())
+    env.standin.replies = [raw(reply("said PLACE"), PLACE=escaped(env.key))]
+    env.cafile = cert[0]
+    bench.confirm(CHAT)
+    argv = ("run", "--pack", CHAT, "--hosted-model", MODEL)
+    agent = {"CLAUDE_CODE_CHILD_SESSION": "1"}
+
+    code, good = launch(tmp_path, env, bench, *argv, **agent)
+    assert code == 0 and b"stored: " in good, good
+    save_limits(home, run=3 * ONE_REPLY)
+    code, stopped = launch(tmp_path, env, bench, *argv, **agent)
+    assert code == 3 and b"stopped after 3 replies" in stopped, stopped
+
+    [stored] = (bench.root / "results" / "runs").glob("*.json")
+    [kept_file] = stopped_files(bench)
+    assert "said [redacted]" in stored.read_text() and "said [redacted]" in kept_file.read_text()
+    (tmp_path / "outputs").write_bytes(good + stopped)
+    places = [REPOSITORY, tmp_path, env.record.parent]
+    assert env.record.is_file()
+    assert files_with(env.key.encode(), places, since, skip={env.key_file}) == []
 
 
 def test_the_real_private_folder_is_blocked_here_and_in_a_child(tmp_path):

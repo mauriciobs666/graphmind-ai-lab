@@ -212,6 +212,13 @@ def test_in_an_agent_session_nothing_is_sent(provider, monkeypatch):
     assert stopped(env, options={"environ": None}) == "key-unsafe"
 
 
+def test_a_client_made_for_an_agents_run_sends_in_an_agent_session(provider, monkeypatch):
+    env = provider()
+    monkeypatch.setenv("CLAUDE_CODE_CHILD_SESSION", "1")
+    assert exchange(env, options={"environ": None, "agent_may_run": True}).status == 200
+    assert env.connections == 1 and len(env.rows()) == 1
+
+
 @pytest.mark.parametrize("case", CASES["test_key"]["cases"])
 def test_the_test_key_never_goes_to_the_real_address(home, network, case):
     save_limits(home)

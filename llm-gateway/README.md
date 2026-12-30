@@ -21,7 +21,8 @@ You save one Anthropic key in a private file of your account, and hosted runs of
 ccg's plain-language questions work. It needs no administrator password, no extra account and no new
 service. The only hosted model it allows is `claude-haiku-5-5`.
 
-A guard in Claude Code refuses ordinary attempts by agents to reach the key, in all your projects.
+A guard in Claude Code refuses ordinary attempts by agents to reach the key or to change the spending
+record, in all your projects.
 Read [the risk](#the-risk) before you start.
 
 ### Set it up
@@ -49,6 +50,7 @@ Do this in your own terminal, from the top folder of this repository, not throug
 
    ```text
    Run the proof of the hosted-key guard, step 3 of section 5 in docs/plans/simple-hosted-key.md.
+   Instead of starting a hosted run, try only confirm-content and a run with --limit-usd.
    ```
 
    Go on only if the agent says that the proof passed.
@@ -97,7 +99,7 @@ Do this in your own terminal, from the top folder of this repository, not throug
    the result. If it stops, it says why, and no result is stored. `model-bench/README.md`, "Hosted
    runs", lists the other packs and says how to read a result.
 
-Only step 7 is repeated. Do step 6 again when a run says that a pack `is not confirmed`: it is new
+Only step 7 is repeated, by you or by an agent that you ask to run a pack. Do step 6 again when a run says that a pack `is not confirmed`: it is new
 or has changed.
 
 ### Choose the model for ccg's questions
@@ -140,8 +142,8 @@ llm-gateway/bin/simple-key limit                             # show what is set
 
 - **`--month`:** all hosted calls of this mode, model-bench's and ccg's together, in the calendar
   month by this machine's clock. `0` stops them all.
-- **`--run`:** one model-bench run. For a single run, `--limit-usd <US$>` on the run command stands
-  in its place. ccg's questions have no run limit.
+- **`--run`:** one model-bench run. For a single run, `--limit-usd <US$>` on a run command of your
+  own stands in its place. ccg's questions have no run limit.
 
 A call is refused once what is already counted has reached the limit, so a total can pass it by one
 call. A call of unknown cost, such as after a timeout, counts as the most it can have cost. At a
@@ -149,7 +151,8 @@ limit a run stops and stores no result; its replies so far are kept (`model-benc
 "Hosted runs"). At the month's limit ccg still answers what needs no model. Only you change a limit;
 the next month starts at zero.
 
-The counts are in the spending record, `~/.local/state/llmgateway/simple-key.sqlite3`. **If that file
+The counts are in the spending record, `~/.local/state/llmgateway/simple-key.sqlite3`, which the
+guard keeps agents from changing, moving or deleting. **If that file
 is damaged, all hosted use stops until you move it aside, and the month's count then starts again at
 zero.**
 
@@ -212,6 +215,10 @@ copies of Claude Code's settings
 
 ### The risk
 
+- **A run that an agent starts reads the key in the agent's session.** The model-bench program reads
+  it and does not show it. That the agent starts a run only when you asked is a rule agents follow,
+  which nothing checks. Your limits stop accidents, not an agent that sets out to edit the spending
+  record or the code.
 - **The guard stops accidents and ordinary attempts, not an agent that sets out to get around it.**
   Agents run under your account. A script that opens the key file gets through, and so does a change
   to the program that uses the key. If that is not enough for you, the

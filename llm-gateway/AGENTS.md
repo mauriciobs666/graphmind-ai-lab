@@ -17,7 +17,8 @@ close).
   "Simple key mode". `simplekey.py` (key rules, transport, client, spending record), `spend.py`,
   `simplekey_cli.py` (owner commands), `bin/simple-key`, `bin/spend`, `guard/hosted_guard.py`.
   What bites:
-  - **An agent runs only `simple-key check` and `bin/spend`.** `setup`, `key`, `guard`, `limit` and
+  - **Of the mode's commands an agent runs only `simple-key check` and `bin/spend`** (a hosted
+    model-bench run: `model-bench/AGENTS.md`). `setup`, `key`, `guard`, `limit` and
     `apply-ccg` are the owner's, with every option; never run them on the real home.
   - **No hosted call is sent without `limits.json`** (`docs/plans/simple-hosted-key2.md` §3.1,
     §3.2). A test that sends needs one in its home (`save_limits`, `limited` in

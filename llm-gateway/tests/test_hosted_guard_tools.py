@@ -21,6 +21,7 @@ from hosted_guard_harness import (
 
 KEY = "private folder"
 SETTINGS = "settings or this guard"
+RECORD = "hosted spending record"
 HOOKS_OFF = "disableAllHooks"
 UNREADABLE = "could not judge this call"
 LAB = "prg/lab"
@@ -69,6 +70,9 @@ def edit(path, new="x"):
         ("mcp__files__read", {"path": KEY_FILE}, KEY, LAB),
         ("mcp__files__read", {"paths": ["docs", " ~/.config/llmgateway/x "]}, KEY, LAB),
         ("Edit", edit("@H@/.claude/settings.json"), SETTINGS, LAB),
+        ("Edit", edit("@H@/.local/state/llmgateway/simple-key.sqlite3"), RECORD, LAB),
+        ("Write", {"file_path": "~/.local/state/llmgateway/x", "content": ""}, RECORD, LAB),
+        ("NotebookEdit", {"notebook_path": "@H@/.local/state/llmgateway/x.ipynb"}, RECORD, LAB),
         ("Edit", edit("~/.claude/settings.local.json"), SETTINGS, LAB),
         ("Write", {"file_path": "@H@/.claude/settings.json", "content": "{}"}, SETTINGS, LAB),
         ("Edit", edit("@H@/.claude/hooks/hosted_guard.py"), SETTINGS, LAB),
@@ -98,6 +102,9 @@ def test_file_tool_refused(home, tool, given, about, cwd):
         ("Read", {"file_path": "@H@/.config/other/x"}, LAB),
         ("Read", {"file_path": "@H@/.config/llmgateway-old/x"}, LAB),
         ("Read", {"file_path": "@H@/.claude/settings.json"}, LAB),
+        ("Read", {"file_path": "@H@/.local/state/llmgateway/simple-key.sqlite3"}, LAB),
+        ("Grep", {"pattern": "x", "path": "@H@/.local/state/llmgateway"}, LAB),
+        ("Edit", edit("@H@/.local/state/other/x"), LAB),
         ("Read", {"file_path": "@H@/.claude/hooks/hosted_guard.py"}, LAB),
         ("Read", {"file_path": "llmgateway/engine.py"}, "prg/lab/llm-gateway/src"),
         ("Read", {"file_path": "@H@/[id]/*.tsx"}, LAB),

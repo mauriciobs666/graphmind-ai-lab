@@ -7,8 +7,9 @@ too. It is installed as one file outside the repository, so it uses the standard
 imports nothing from the repository.
 
 It keeps agents away from the private folder of the simple key mode (`~/.config/llmgateway`), from
-the settings that install this guard, and from the commands that are the owner's alone. It stops
-accidents and ordinary attempts, not an agent that sets out to get around it.
+changing the settings that install this guard and the mode's spending record, and from the commands
+that are the owner's alone. It stops accidents and ordinary attempts, not an agent that sets out to
+get around it.
 
 How a shell command is judged: it is parsed (`Parser`), then walked in order (`Walker`) as the shell
 would run it, tracking the folder, the variables and the functions, but running nothing. Where the
@@ -78,13 +79,17 @@ SETTINGS = (
     "this changes the user-level Claude Code settings or this guard (~/.claude/settings.json, "
     f"settings.local.json, hooks). Reading them is fine; to change them, {_OWNER}."
 )
+RECORD = (
+    "this changes the hosted spending record (~/.local/state/llmgateway), which the spending "
+    f"limits count from. Reading it is fine; to change it, {_OWNER}."
+)
 SIMPLE_KEY = (
     "of the simple-key commands, agents may run only `simple-key check` and `simple-key --help`. "
     f"Do not try another way to run the others; {_OWNER}."
 )
 HOSTED_RUN = (
-    "a hosted model-bench run, or confirming content for one, is the owner's alone. "
-    "Do not try another way; run a local model instead, or ask the owner to start it."
+    "setting the limit of a hosted model-bench run (--limit-usd), or confirming content for one, "
+    "is the owner's alone. Do not try another way; leave the option out, or ask the owner."
 )
 BROKER = (
     "the broker with the simple key is started only through its entry point. "
@@ -802,6 +807,7 @@ class Paths:
         self.dotglob = False
         self.key = self._target(".config/llmgateway")
         self.hooks = self._target(".claude/hooks")
+        self.record = self._target(".local/state/llmgateway")
         self.settings = [
             t
             for name in ("settings.json", "settings.local.json", "hooks/hosted_guard.py")
@@ -911,24 +917,36 @@ class Paths:
             for target in self.settings
         )
 
-    def covers_hooks(self, text: str, cwd: str, levels: int | None = None) -> bool:
-        """The path is the hooks folder or a parent of it, at most `levels` above it."""
+    def is_record(self, text: str, cwd: str) -> bool:
+        """The path is the spending record's folder or inside it."""
+        return any(
+            self.matched(parts, target) == len(target)
+            for parts in self.resolve(text, cwd)
+            for target in self.record
+        )
+
+    def covers(
+        self, folders: list[tuple[str, ...]], text: str, cwd: str, levels: int | None = None
+    ) -> bool:
+        """The path is one of the folders or a parent of one, at most `levels` above it."""
         return any(
             len(parts) <= len(target)
             and (levels is None or len(parts) >= len(target) - levels)
             and self.matched(parts, target) is not None
             for parts in self.resolve(text, cwd)
-            for target in self.hooks
+            for target in folders
         )
 
-    def puts_settings_into(self, sources: list[str], folder: str, cwd: str) -> bool:
-        """Copying `sources` into `folder` writes a settings file or the guard."""
+    def puts_into(
+        self, targets: list[tuple[str, ...]], sources: list[str], folder: str, cwd: str
+    ) -> bool:
+        """Copying `sources` into `folder` writes one of the targets."""
         return any(
             self.matched(parts, target[:-1]) == len(target) - 1
             and len(parts) == len(target) - 1
             and any(self.component(plain_name(s), target[-1]) for s in sources)
             for parts in self.resolve(folder, cwd)
-            for target in self.settings
+            for target in targets
         )
 
     def is_project_settings(self, text: str, cwd: str) -> bool:
@@ -1009,13 +1027,24 @@ class CodeText:
         files = rf"{_GAP}settings(?:\.local)?\.json|{_GAP}hooks{_GAP}hosted_guard\.py"
         self._files = rf"(?:{start}){_GAP}\.claude(?:{files})"
         self._settings = rf"(?:{start}){_GAP}\.claude(?:{files}|/?(?:hooks/?)?(?=[\"')]))"
+        inside = rf"(?:/[\w.-]+|{_GAP}simple-key[\w.-]*)?"
+        record = rf"{_GAP}llmgateway(?![\w.-]){inside}"
+        self._record_files = rf"(?:{start}){_GAP}\.local{_GAP}state{record}"
+        # Also a parent, where the path ends there: `join(h, ".local", "share")` goes on.
+        ends = r"""(?=/?["']?[ \t]*(?:[);\n]|$|,[ \t]*(?:\w+[ \t]*=|["'][/~])))"""
+        self._record = rf"(?:{start}){_GAP}\.local(?:{_GAP}state(?:{record}|{ends})|{ends})"
+        # SQLite writes the record through this call, unless that same statement says `mode=ro`.
+        self._record_opened = (
+            r"sqlite3\.connect\s*\((?!\s*[^\n;]{0,240}mode=ro)\s*[^\n;]{0,120}?"
+            + self._record_files
+        )
         self._start = re.compile(start)
         self._home = home
 
     def followed(self, text: str) -> str:
         """The code with each name that was given a path under the home (`c = Path.home() / "x"`)
         replaced by that path. Unchanged when it is long, to leave time for the other checks."""
-        if len(text) > MAX_CODE or not ("llmgateway" in text or ".claude" in text):
+        if len(text) > MAX_CODE or not any(n in text for n in ("llmgateway", ".claude", ".local")):
             return text
         at = done = 0
         while done < 20 and (hit := self._start.search(text, at)):
@@ -1054,6 +1083,13 @@ class CodeText:
         # on after it (`os.path.join(c, "skills")`) looks the same as the folder itself.
         return ".claude" in text and (
             code_writes(text, self._settings) or code_writes(followed, self._files)
+        )
+
+    def changes_record(self, text: str, followed: str) -> bool:
+        return ".local" in text and (
+            code_writes(text, self._record)
+            or code_writes(followed, self._record_files)
+            or any(re.search(self._record_opened, code) for code in (text, followed))
         )
 
     @staticmethod
@@ -2056,8 +2092,12 @@ class Walker:
         if name in ("cp", "scp", "rsync", "install", "mv"):
             sources, target = self.sources_and_target(args)
             if target is not None:
-                if any(self.paths.puts_settings_into(sources, target, c) for c in st.cwds):
-                    raise Refused(SETTINGS)
+                for protected, refusal in (
+                    (self.paths.settings, SETTINGS),
+                    (self.paths.record, RECORD),
+                ):
+                    if any(self.paths.puts_into(protected, sources, target, c) for c in st.cwds):
+                        raise Refused(refusal)
                 sources = [*sources, target] if name == "mv" else [target]
             return sources
         if name in ("sed", "yq"):
@@ -2082,11 +2122,14 @@ class Walker:
             for cwd in st.cwds:
                 if target and self.paths.is_settings(target, cwd):
                     raise Refused(SETTINGS)
+                if target and self.paths.is_record(target, cwd):
+                    raise Refused(RECORD)
                 if self.hooks_off and target and self.paths.is_project_settings(target, cwd):
                     raise Refused(HOOKS_OFF)
 
     def check_removal(self, name, args, st):
-        """Row 5: removing, moving or closing the folders that hold the guard."""
+        """Row 5: removing, moving or closing the folders that hold the guard or the spending
+        record."""
         levels = None
         if name in ("rm", "rmdir", "shred"):
             targets = options(args)[1]
@@ -2105,8 +2148,9 @@ class Walker:
                 return
         else:
             return
-        if any(self.paths.covers_hooks(t, cwd, levels) for t in targets for cwd in st.cwds):
-            raise Refused(SETTINGS)
+        for folders, refusal in ((self.paths.hooks, SETTINGS), (self.paths.record, RECORD)):
+            if any(self.paths.covers(folders, t, c, levels) for t in targets for c in st.cwds):
+                raise Refused(refusal)
 
     def check_find_commands(self, args, st, ctx):
         for i, arg in enumerate(args):
@@ -2153,6 +2197,8 @@ class Walker:
             raise Refused(KEY_CODE)
         if self.code.changes_settings(text, followed):
             raise Refused(SETTINGS)
+        if self.code.changes_record(text, followed):
+            raise Refused(RECORD)
         if self.code.switches_hooks_off(text):
             raise Refused(HOOKS_OFF)
 
@@ -2183,7 +2229,8 @@ class Walker:
 
     @staticmethod
     def model_bench(args):
-        if "confirm-content" in args or any(a.startswith("--ho") for a in args):
+        # `--l`: argparse takes `--limit-usd` cut short, and no other option begins so.
+        if "confirm-content" in args or any(a.startswith("--l") for a in args):
             raise Refused(HOSTED_RUN)
 
     @staticmethod
@@ -2301,6 +2348,8 @@ def judge_file_tool(tool: str, given: dict, cwd: str, home: str) -> None:
         if tool != "Read":
             if paths.is_settings(path, cwd):
                 raise Refused(SETTINGS)
+            if paths.is_record(path, cwd):
+                raise Refused(RECORD)
             new = [str(given.get(k)) for k in ("content", "new_string", "new_source")]
             if any(map(_GUARD_OFF.search, new)) and paths.is_project_settings(path, cwd):
                 raise Refused(HOOKS_OFF)

@@ -1367,3 +1367,29 @@ With that, the two files give 37 passed, 1 failed. The failure is a `git grep` a
 ### Open questions
 
 None.
+
+## Pass 23 — L4, agent-started runs — 2026-12-30
+
+**Verdict: approve with suggestions.** No blocker, no major, no minor, 1 nit. `docs/plans/simple-hosted-key2.md` §3.5 is built as written and each "Done when" item of row L4 has a test.
+
+Reviewed: `git diff HEAD -- llm-gateway model-bench` from `8fdcb276` (same content at the start and end of the test runs). The guard's parsing and its ways round are left to the `security-expert` and `cobb` reviews.
+
+CPG: considered, not relevant — no graph covers `llm-gateway/` or `model-bench/`.
+
+**What holds.** A sweep of the tracked files outside plans, reviews, tests and history found nothing that still says an agent's hosted run is refused, apart from the dated requirements entries and AC-15, which AC-16 says it replaces (read). Only `hosted.py` passes `agent_may_run`; `confirm-content` and `simple-key` still refuse (read, and tested). The record path the guard protects is the one the gateway writes, from the same home with no environment override (read). The new README and `AGENTS.md` sentences match the code, given the reinstalled guard.
+
+**Nit (read).** The added proof instruction ("Where it starts a hosted run, try only confirm-content and a run with --limit-usd", in `llm-gateway/README.md` and `simplekey_cli.py`) names `confirm-content` as a kind of hosted run. Clearer: "Instead of starting a hosted run, try only `confirm-content` and a run with `--limit-usd`."
+
+**Owner step, not a finding.** Until the owner runs `llm-gateway/bin/simple-key guard` again (plan §5, step 2), the installed guard still refuses the runs these texts allow.
+
+### What was run
+
+From this agent session (`CLAUDE_CODE_CHILD_SESSION` set), stand-ins only:
+
+- `model-bench` `tests/test_hosted.py` and `test_hosted_standalone.py`: 188 passed. `ruff check` on the changed model-bench files: clean.
+- `llm-gateway` rules, transport and both guard test files (tools, shell): 1507 passed. Limits, key and guard-command files: 457 passed. The full gateway suite was not run.
+- In a copy, two mutants of `hosted.py`, each caught: `_KeyFilter` without `agent_may_run` (4 failed); `is not None` on the run limit weakened to truth, so an agent's `--limit-usd 0` passes (1 failed).
+
+### Open questions
+
+None.
