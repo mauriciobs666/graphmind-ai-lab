@@ -184,3 +184,10 @@ def test_the_shop_rules():
     assert pricing.SHIPPING_CHARGE == 15
     assert pricing.RETURN_DAYS == 7
     assert pricing.WARRANTY_YEARS == 2
+
+
+@pytest.mark.parametrize(("subtotal", "missing"), [
+    (149.99, 0.01), (150.00, 0.0), (150.01, 0.0), (0.0, 150.0), (69.33, 80.67),
+])
+def test_what_is_missing_for_free_shipping(subtotal, missing):
+    assert pricing.missing_for_free_shipping(subtotal) == missing

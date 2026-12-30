@@ -15,7 +15,7 @@ import shop_graph_helpers as graph
 import test_shop_turn as shop_turn_tests
 from conftest import TEST_EMBEDDING_DIM
 from fastapi.testclient import TestClient
-from test_shop_turn import ADDRESS, ASK_ORDER, CART_MOUSE, MOUSE, ORDER, add
+from test_shop_turn import ADDRESS, ASK_ORDER, CART_MOUSE, MOUSE, ORDER, THANKS, add
 from test_spend_wiring import PRICE, REF, FakeProvider, _answer
 
 from falkorchat import app as app_mod
@@ -141,10 +141,10 @@ def test_a_visitor_orders_by_chat_and_checkout(server, model, tmp_path, recorded
         for number in range(1, 7):
             assert ada.say(f"question {number}", f"answer {number}") == f"answer {number}"
 
-        # the policy: the shop writes the facts, the agent only its words
+        # the policy: of a change the shop alone writes
         del model.requests[:]
         assert ada.say("Add the wireless mouse", *([call] for call in add(MOUSE)), "Sure.") == (
-            f"Added 1 × Wireless Mouse Pro\n\n{CART_MOUSE}\n\nSure.")
+            f"Added 1 × Wireless Mouse Pro\n\n{CART_MOUSE}")
 
         # the window: of 15 messages the agent is sent the latest 12, and the one that the
         # first of them answers; it is told that there are more
@@ -163,7 +163,7 @@ def test_a_visitor_orders_by_chat_and_checkout(server, model, tmp_path, recorded
         text = ada.say("yes", ORDER, "Thanks!")
         assert _context(model.requests[0])["pendingQuestion"] == shown.agent_text
         assert text.startswith("Order placed:\n- 1 × Wireless Mouse Pro: $29.99\n")
-        assert text.endswith("\n\nThanks!")
+        assert text.endswith(f"\nDelivery address: {ADDRESS}\n{THANKS}")
         state = ada.state()
         assert state["order"]["total"] == 44.99 and state["cart"]["items"] == []
 
@@ -184,11 +184,13 @@ def _is_the_record_of_the_run(path):
                                        for t in turns.values())
     last = list(turns.values())[-1]
     assert [line["event"] for line in last] == [
-        "turn_start", "request", "answer", "tool", "request", "answer", "check", "reply",
-        "request", "answer", "turn_end"]
+        "turn_start", "request", "answer", "tool", "request", "answer", "check",
+        "request", "answer", "reply", "turn_end"]
     assert last[0]["visitorMessage"] == "yes" and last[0]["orders"] == []
     assert (last[3]["name"], last[3]["status"]) == ("place_order", "done")
-    assert last[7]["ownWords"] == "Thanks!" and last[7]["facts"][0].startswith("Order placed:")
+    assert (last[6]["original"], last[6]["leftOut"]) == ("Thanks!", "Thanks!")
+    assert (last[9]["ownWords"], last[9]["alone"]) == ("", "acted")
+    assert last[9]["facts"][0].startswith("Order placed:")
     assert last[-1]["failure"] is None and last[-1]["orders"][0]["total"] == 44.99
 
 

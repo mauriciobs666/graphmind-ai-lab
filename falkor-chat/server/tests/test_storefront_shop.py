@@ -289,8 +289,10 @@ def test_a_language_change_rewrites_the_opener_from_the_live_cart(shop):
     question = f"Endereço de entrega: {ADDRESS}\nPosso finalizar este pedido?"
     assert row["msgId"] == opener["msgId"]
     assert row["text"] == (
-        "Seu carrinho:\n- 3 × Pebble Mouse: $59.97\nSubtotal: $59.97\nFrete: $15.00\n"
-        f"Total: $74.97\n\n{question}"
+        "Vamos concluir o seu pedido.\n\n"
+        "Seu carrinho:\n- 3 × Pebble Mouse: $59.97 ($19.99 cada)\n"
+        "Subtotal: $59.97\nFrete: $15.00\n"
+        f"Total: $74.97\nFalta para o frete grátis: $90.03\n\n{question}"
     )
     assert (row["shopFacts"], row["agentText"]) == ("carrinho mostrado", question)
     summary = _summary(shop, who)
@@ -359,7 +361,7 @@ def test_a_language_change_that_meets_an_opener_translates_it(shop, products):
     assert staged_shop.change_language(who, "es") == "es"
     staged.assert_all_steps_ran()
     [row] = _thread(shop, who)
-    assert row["text"].startswith("Tu carrito:")
+    assert row["text"].startswith("Vamos a completar tu pedido.\n\nTu carrito:")
 
 
 def test_a_language_change_that_meets_the_first_message_is_refused(shop, products):
@@ -413,8 +415,10 @@ def test_a_first_checkout_opens_the_conversation(shop):
         "mentions": [],
     }
     assert posted["text"] == (
-        "Tu carrito:\n- 2 × Pebble Mouse: $39.98\nSubtotal: $39.98\nEnvío: $15.00\n"
-        f"Total: $54.98\n\n{question}"
+        "Vamos a completar tu pedido.\n\n"
+        "Tu carrito:\n- 2 × Pebble Mouse: $39.98 ($19.99 cada uno)\n"
+        "Subtotal: $39.98\nEnvío: $15.00\n"
+        f"Total: $54.98\nFalta para el envío gratis: $110.02\n\n{question}"
     )
     assert (row["shopFacts"], row["agentText"]) == ("carrito mostrado", question)
     assert _summary(shop, who) == {
@@ -724,7 +728,7 @@ def test_a_checkout_uses_the_language_of_now(shop):
     _click(shop, who)
     shop.change_language(who, "es")
     assert who.language == "en"  # the record is older than the change
-    assert shop.checkout(who)["text"].startswith("Tu carrito:")
+    assert shop.checkout(who)["text"].startswith("Vamos a completar tu pedido.\n\nTu carrito:")
 
 
 def test_a_checkout_without_the_demo_agent_is_the_operators_fault(shop, products):

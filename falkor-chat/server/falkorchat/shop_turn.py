@@ -1,16 +1,16 @@
 """How the shop's agent takes a turn: `ShopTurnPolicy`, the storefront's `executor.TurnPolicy`
 (`docs/plans/cyber-storefront.md` §3.2 and §3.6; method note §7.2).
 
-The agent decides what to do and says it in its own words. Everything that has to be exact is
-the shop's: it shows names, prices, cart and orders as facts blocks above the agent's words,
-asks the questions a yes will be held to, and holds the calls nobody asked for. The checks of
-`shop_checks` run on the agent's words only; the blocks are exact because they are printed
-from the services' results.
+The agent decides what to do. Everything that has to be exact is the shop's: it shows names,
+prices, cart and orders as facts blocks printed from the services' results, asks the questions a
+yes will be held to, and holds the calls nobody asked for.
 
-A reply is `facts blocks`, `the agent's words`, `at most one question of the shop`, in this
-order, with a blank line between them.
-
-Below a held order that came alone, the agent's words are left out (`_shop_stands_alone`).
+**A reply about the visitor's cart, order or address is the shop's alone** (`_alone`): facts
+blocks and at most one question of the shop, posted once by `finish`. The agent's words are kept
+for the record only. Any other reply is `facts blocks`, `the agent's words`, `at most one
+question of the shop`, in this order, with a blank line between them. There `shop_topic` ends
+the agent's words before the first sentence about cart, order or address, and `shop_checks`
+tests what is left.
 
 `ShopTurnPolicy` keeps nothing between turns. All of a turn is in its `_State`.
 """
@@ -25,24 +25,28 @@ import unicodedata
 from bisect import bisect_right
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
-from itertools import accumulate, groupby
-from typing import Any
+from itertools import accumulate
+from typing import Any, Literal
 
 from .config import CallContext
 from .executor import SHOP_LINE_START, Hold, Post, Retry
 from .llm import ToolCall
 from .querygen import expression_property
 from .services import CATALOG_INDEX_LIMIT
-from .shop_checks import LANGUAGES, Sentence, ShopChecks, TurnFacts
-from .shop_order_message import asks_only_for_the_order
+from .shop_checks import LANGUAGES, Sentence, ShopChecks, TurnFacts, split_sentences
 from .shop_replies import (
     TEXTS,
+    address_block,
     cart_block,
-    checkout_reply,
+    last_order_block,
     money,
+    one_line,
+    order_question,
+    receipt_block,
     shown_summary,
     texts_of,
 )
+from .shop_topic import before_the_cart, is_mere_answer, unaccented
 from .tools import ORDER_CART_CHANGED, ORDER_CART_EMPTY, coerce_price_bound
 
 _log = logging.getLogger(__name__)
@@ -56,8 +60,35 @@ _MAX_QUOTED = 300
 #: run's reader knows it by this text (`agent_record.NO_ADDRESS` in `salesperson/scripts/`).
 _ADDRESS_MISSING = "address missing"
 
-#: Tools that a plain order may use. With any other the agent did or looked for something else.
-_FOR_AN_ORDER = frozenset({"place_order", "save_profile", "get_profile", "view_cart"})
+#: Tools that only read the visitor's cart, latest order or address.
+_LOOKS = frozenset({"view_cart", "view_order", "get_profile"})
+
+#: What `post_message` can say beside its text (`ShopTurnPolicy.schemas`).
+_ABOUT_CART = "cart_order_address"
+_DECLARATIONS = {
+    "about": {
+        "type": "string", "enum": ["product", "shop", _ABOUT_CART],
+        "description": (
+            "What the message is about. `product`: products, search results, sections, or "
+            "something the shop does not sell. `shop`: returns, warranty, shipping rules, a "
+            "greeting, thanks, a \"no\", anything else. `cart_order_address`: the customer asked "
+            "about his cart, its total, an order or his address, or the message speaks of one "
+            "of them; then the shop writes the whole answer and `text` is not shown."),
+    },
+    "ask": {
+        "type": "string", "enum": ["add", "which", "how_many", "address"],
+        "description": (
+            "A question the shop asks below the message in its own words, so do not write it "
+            "in `text`. `add`: whether to add the product in `askProducts` to the cart. "
+            "`which`: which of the products in `askProducts` the customer means. `how_many`: "
+            "how many of the product in `askProducts`. `address`: which new delivery address "
+            "to save."),
+    },
+    "askProducts": {
+        "type": "array", "items": {"type": "string"},
+        "description": "The `productId`s that `ask` is about.",
+    },
+}
 
 # ── what the model is told ───────────────────────────────────────────────────
 
@@ -66,29 +97,23 @@ _ALREADY_ORDERED = (
     "Do not call place_order again."
 )
 _NOTHING_TO_ORDER = (
-    "This call placed no order: the cart is empty, and the shop tells the customer so. It says "
-    "nothing about an earlier order. Help the customer choose a product."
-)
-_JUST_ASKED = (
-    "No order was placed. The customer was just asked and has not answered yet. "
-    "End your turn and wait for the answer."
+    "This call placed no order: the cart is empty. The shop tells the customer so, with their "
+    "latest order if there is one. This says nothing about an earlier order. End your turn."
 )
 _NO_ADDRESS = (
-    "No order was placed: there is no delivery address. The shop shows the customer the cart "
-    "and asks for the address below your words, so do not ask for it or write about it. If the "
-    "customer has given an address, save it with save_profile."
+    "No order was placed: there is no delivery address. If the customer has given one in this "
+    "message, save it with save_profile and call place_order again. Otherwise end your turn: the "
+    "shop shows the customer the cart and asks for the address."
 )
 _ASK_FIRST = (
     "No order was placed yet. The shop shows the customer the cart with the total and the "
-    "address, and asks whether to place this order, below your words. So do not ask it and do not "
-    "write about it: say something short, answer anything else they asked, and end your turn. "
-    "Call place_order again after the customer has agreed, in the next turn."
+    "address, and asks whether to place this order. End your turn. Call place_order again after "
+    "the customer has agreed, in the next turn."
 )
 _ALREADY_IN_CART = (
     "Not added: {name} was already in the cart before this message, and the message does not "
     "name it. Do not add it, unless the customer asks for more of it. If nothing else changes "
-    "in the cart, the shop asks the customer below your words whether to add more, so do not ask "
-    "it yourself."
+    "in the cart, the shop asks the customer whether to add more, so do not ask it yourself."
 )
 # It stands in the CONTEXT block, never in the visitor's message, which the guards read.
 _CLICKED = (
@@ -116,8 +141,8 @@ _REWRITE = (
     "Not sent. This is the shop's automatic check, not the customer. The customer has not seen "
     "your message. What is wrong in it:\n{faults}\n"
     "Write the whole message again without these mistakes. Copy product names exactly from the "
-    "catalog, and use only prices and totals that the tools returned. The shop already shows "
-    "names, prices and the cart above your words, so you can say \"it\" instead."
+    "catalog, and use only prices that the tools returned. The shop already shows names and "
+    "prices above your words, so you can say \"it\" instead."
 )
 
 # ── reading the agent's words ────────────────────────────────────────────────
@@ -125,19 +150,9 @@ _REWRITE = (
 _COPIED_LABEL = re.compile(SHOP_LINE_START, re.IGNORECASE)
 _MARKS = re.compile(r"[*_`~]+")
 _LIST_MARK = re.compile(r"^\s*(?:[-+•‣–—>]|\d{1,2}[.)])\s+")
-# A sentence that only says yes, no or nothing, on text without accents and capitals: the short
-# answers to "is it …?", "do I have …?", "how much more …?" and "how many …?". The kinds of fault
-# that make the statement after it untrue; a wrongly spelled name does not.
-_MERE_ANSWER = re.compile(
-    r"[\W_]*(?:(?:yes|yeah|yep|sure|no|nope|of course|absolutely|exactly|correct|definitely"
-    r"|that['’]?s (?:right|correct)|you bet|no problem|not (?:yet|at all)"
-    r"|(?:it|they|you) (?:is|are|does|do|has|have)(?: not|n['’]t)?"
-    r"|(?:nothing|none)(?: at all| more)?|zero"
-    r"|sim|claro|isso(?: mesmo)?|exato|exatamente|com certeza|nao|ainda nao"
-    r"|(?:voce )?(?:ja )?(?:e|esta|tem)|nada(?: mais)?|nenhum|nenhuma"
-    r"|si|por supuesto|exacto|exactamente|correcto|asi es|efectivamente|que si"
-    r"|(?:todavia|aun) no|(?:ya )?(?:lo|la|los|las) (?:es|son|esta|estan|tienes)"
-    r"|nada mas|ningun[oa]|cero)(?![^\W_])[\W_]*)+")
+# The kinds of fault that the agent may correct; a sentence with another one is left out.
+_REWRITABLE = frozenset({"name", "amount"})
+# Those that make the statement untrue, and with it a short answer before it ("Yes, it is!").
 _UNTRUE = frozenset({"amount", "count", "compare", "shipping"})
 _LEANS_BACK = re.compile(
     r"[\W_]*(?:(?:that|this|it)(?:'s| is) (?:because|why)|(?:that|this) means"
@@ -146,117 +161,6 @@ _LEANS_BACK = re.compile(
     r"|(?:eso|esto) (?:es )?porque|es porque|(?:eso|esto) (?:quiere decir|significa)"
     r"|(?:y )?(?:es )?por eso)\b")
 _QUESTION_END = re.compile(r"\?[\s*_`~\"'”’»)\]]*$")
-
-# The agent's own question for the order counts as the shop's only in one of these forms, on
-# text without accents and capitals (`asks_to_order`). A question that is missed is asked twice;
-# one taken for the shop's by mistake makes a yes to something else an order. So the list is
-# closed: the whole sentence asks for this order and for nothing else, naming it ("Shall I go
-# ahead?" and "that order" may be about anything said before). `_HERE` is the saved address.
-_HERE = "\ue000"
-_ORDER_QUESTIONS = {
-    "en": (
-        r"(?:(?:great|perfect|ok|okay|so), )?",
-        [r"(?:(?:shall|should|may|can) (?:i|we)|(?:do|would) you (?:want|like) me to"
-         r"|(?:do you want|would you like|are you ready) to)"
-         r" (?:go ahead and |now )?(?:place|submit|complete|confirm|finali[sz]e)"],
-        r"(?:the|this|your) order(?: now| for you)?(?: and (?:send|ship|deliver) it)?"
-        rf"(?: to (?:this address|{_HERE}))?"),
-    "pt-BR": (
-        r"(?:(?:otimo|perfeito|certo|entao|pronto|ok), )?",
-        [r"(?:posso|podemos|devo|(?:voce )?(?:quer|deseja)) (?:ja )?"
-         r"(?:fazer|fechar|confirmar|finalizar|concluir)",
-         r"(?:quer|deseja|gostaria) que eu (?:ja )?(?:faca|feche|confirme|finalize|conclua)",
-         r"(?:ja )?(?:faco|fecho|confirmo|finalizo|concluo)", r"(?:voce )?confirma"],
-        r"(?:o|este|seu|o seu) pedido(?: agora| para voce)?"
-        r"(?: e (?:envio|envie|enviar|mando|mande|mandar|entregar))?"
-        rf"(?: (?:para|em) (?:este endereco|{_HERE}))?"),
-    "es": (
-        r"(?:(?:perfecto|genial|listo|bien|entonces|ok), )?",
-        [r"(?:(?:puedo|podemos|debo|quieres|quiere|deseas|desea)"
-         r"|confirmas? que (?:quieres|quiere|deseas|desea)) (?:ya )?"
-         r"(?:hacer|realizar|confirmar|finalizar|completar)",
-         r"(?:quieres|quiere|deseas|desea|te gustaria) que (?:ya )?"
-         r"(?:haga|realice|confirme|finalice|complete)",
-         r"(?:ya )?(?:hago|realizo|confirmo|finalizo|completo)", r"confirmas?"],
-        r"(?:el|este|tu|su) pedido(?: ahora| por ti)?(?: y lo (?:envio|envie|mando|mande))?"
-        rf"(?: a (?:esta direccion|{_HERE}))?"),
-}
-_ASKS_TO_ORDER = {
-    language: re.compile(rf"(?P<before>.*?){well}¿?(?:{'|'.join(asks)}) {order}\?\s*",
-                         re.DOTALL)
-    for language, (well, asks, order) in _ORDER_QUESTIONS.items()
-}
-# The mark of a list item or an option: "-", "2.", "b)", "iii.". With one of them, or "etc.", at
-# its end, a line is not finished.
-_NUMBER = r"(?:\w|\d\d|[ivx]{2,4})"
-_ITEM = re.compile(rf"[-+*•‣–—>#(]|{_NUMBER}[.)]\s")
-_UNFINISHED = re.compile(rf"[^\w$]*(?:{_NUMBER}|etc)[.!]")
-# Words that offer or ask something else, for which the yes may be meant.
-_OFFERS = {
-    "en": r"\b(?:i|we) (?:can|could|will|would)\b|\b(?:i|we)'(?:d|ll)\b"
-          r"|\byou (?:can|could|may|need|prefer)\b"
-          r"|\b(?:do|would|did|are|have) you\b|\bif you\b|\byou'd (?:like|rather|prefer)\b"
-          r"|\b(?:shall|should) (?:i|we)\b|\b(?:let me know|tell me)\b"
-          r"|\bfeel free\b|\b(?:how|what) about\b|\balternatively\b|\botherwise\b|\binstead\b"
-          r"|\b(?:options?|maybe|perhaps|happy to|want|suggest|recommend|reply|say)\b"
-          r"|(?:^|[.!]\s+|\n\s*)or\b|\bor[.!]",
-    "pt-BR": r"\b(?:posso|podemos|poderia|podia|quer|quiser|deseja|desejar|gostaria|prefere"
-             r"|preferir|caso)\b|\bse (?:voce|precisar)\b|\bvoce pode\b|\bque tal\b"
-             r"|\bme (?:diga|avise|fale)\b|\be so (?:me )?(?:avisar|dizer|pedir|falar)\b"
-             r"|\b(?:fique a vontade|opcao|opcoes|talvez|vou|adiciono|coloco|incluo|mostro|sugiro"
-             r"|recomendo|responda)\b|(?:^|[.!]\s+|\n\s*)ou\b|\bou[.!]",
-    "es": r"\b(?:puedo|podemos|podria|puedes|puede|quieres|quiere|deseas|desea|prefieres"
-          r"|prefiere|gustaria|necesitas|necesita)\b|\bsi (?:lo|te|le|gustas|gusta)\b"
-          r"|\b(?:dime|digame|avisame|aviseme)\b|\bque tal\b"
-          r"|\b(?:opcion|opciones|tal vez|quizas?|voy a|agrego|anado|pongo|muestro|sugiero"
-          r"|recomiendo|responde)\b"
-          r"|(?:^|[.!]\s+|\n\s*)o\b",
-}
-# Words that make a sentence about the address something else than the question for it.
-_NOT_THE_QUESTION = {
-    "en": r"\b(?:before|after|else|too|also|more|another|other|add|remove|change|cancel)\b",
-    "pt-BR": r"\b(?:antes|depois|mais|outr\w+|tambem|adicion\w+|remov\w+|mud\w+|alter\w+"
-             r"|cancel\w+)\b",
-    "es": r"\b(?:antes|despues|mas|otr\w+|tambien|agreg\w+|anad\w+|quit\w+|cambi\w+"
-          r"|cancel\w+)\b",
-}
-_ASKS_ADDRESS = {
-    "en": (r"\bwhere\b.*\b(?:send|ship|deliver)|\baddress\b",
-           r"\b(?:tell|give|send|share|provide|need|let me know|type|enter)\b.*\baddress\b"),
-    "pt-BR": (r"\bonde\b.*\b(?:entreg|envi|mand)\w*|\bendereco\b",
-              r"\b(?:diga|informe|passe|mande|envie|preciso|compartilhe|escreva)\b.*\bendereco\b"),
-    "es": (r"\bdonde\b.*\b(?:entreg|envi|mand)\w*|\bdireccion\b",
-           r"\b(?:dime|dame|indica\w*|pasame|envia\w*|necesito|comparte|escribe)\b"
-           r".*\bdireccion\b"),
-}
-
-
-def _fold(text: str) -> str:
-    """Lower case without accents."""
-    decomposed = unicodedata.normalize("NFD", text.casefold())
-    return "".join(c for c in decomposed if not unicodedata.combining(c))
-
-
-def asks_to_order(own: str, language: str, address: str | None) -> bool:
-    """Whether a yes to the agent's words `own` can only mean this order: they end in one of
-    the plain questions for it, and all before that is finished sentences without another
-    question or an offer. `own` is without the lines that the shop shows itself."""
-    language = language if language in TEXTS else "en"
-    text = _MARKS.sub("", re.sub(r"(?m)^\s*\*\s", "- ", _fold(own))).replace("’", "'")
-    if address:
-        text = text.replace(_fold(_one_line(address)), _HERE)
-        shown = _fold(texts_of(language)["address"]).format(address=_HERE)
-        text = "\n".join(line for line in text.splitlines() if line.strip() != shown)
-    found = _ASKS_TO_ORDER[language].fullmatch(text)
-    if found is None:
-        return False
-    before = found["before"]
-    if re.search(r"[?¿؟？…]|\.\.", before) or re.search(_OFFERS[language], before):
-        return False
-    return all(line[-1] in ".!" and not _ITEM.match(line)
-               and not _UNFINISHED.fullmatch(line.split()[-1])
-               for line in map(str.strip, before.splitlines()) if line)
-
 
 def _tokens(text: str) -> list[str]:
     """The words and numbers of `text`, ignoring case, spacing and punctuation."""
@@ -294,27 +198,11 @@ def _price_limit(arguments: dict[str, Any]) -> tuple[float, float] | None:
     return (low, high) if low <= high else None
 
 
-def _one_line(text: str | None) -> str:
-    return " ".join((text or "").split())
-
-
 def _plain_line(line: str) -> str:
     """A line without its list mark, bold marks and spacing, to compare it with a fact."""
     text = _LIST_MARK.sub("", _MARKS.sub("", line))
     text = re.sub(r"(?<=\d)\s*[x×]\s+", " × ", text, flags=re.IGNORECASE)
-    return _one_line(text).casefold()
-
-
-# A line of the shop's with a product and its price, in a cart, an order or a list; and with the
-# quantity, as only a cart or an order has it.
-_PRODUCT_LINE = re.compile(
-    r"(?!(?:{}): )(?P<quantity>\d+ × )?(?P<name>.+): \$[\d.,]+".format("|".join(sorted({
-        re.escape(texts[key].casefold())
-        for texts in TEXTS.values() for key in ("subtotal", "shipping", "total")}))))
-# What a line of a cart may say beside the name of the product: how many, and its price.
-_BARE = re.compile(
-    r"(?:[\s\d$.,:;()×x=+-]|\b(?:units?|unidad(?:es)?|unidades?|pieces?|each|cada|una?|one|uma?"
-    r"|um|an?|the|el|la|los|las|os?|as?|of|de|do|da|at|por|price|preço|precio)\b)*")
+    return one_line(text).casefold()
 
 
 def _cart_quantities(lines: Any) -> dict[str, tuple[str, int]]:
@@ -365,6 +253,33 @@ def _changes_between(before: dict[str, tuple[str, int]], now: dict[str, tuple[st
           if key in before and before[key][1] != quantity)])
 
 
+# ── the answer to a question of the shop ─────────────────────────────────────
+
+_POSITIONS = (
+    (0, r"\b(?:first|1st|former|primeir[oa]|primer[oa]?)\b"),
+    (1, r"\b(?:second|2nd|latter|segund[oa])\b"),
+    (2, r"\b(?:third|3rd|terceir[oa]|tercer[oa]?)\b"),
+    (-1, r"\b(?:last|ultim[oa])\b"),
+)
+_ALL = r"\b(?:both|all|ambos|ambas|(?:os|los) (?:dois|dos)|(?:as|las) (?:duas|dos)|todos|todas)\b"
+
+
+def _chosen(names: list[str], answer: str) -> set[str]:
+    """Those of `names` that `answer` picks after "Do you mean A or B?": by a word that only
+    this one has ("the Pro"), by its place, or all. After "Do you mean A?" it is that one."""
+    if len(names) == 1:
+        return set(names)
+    text = unaccented(answer)
+    if re.search(_ALL, text):
+        return set(names)
+    said = set(re.findall(r"\w+", text))
+    words = [set(re.findall(r"\w+", unaccented(name))) for name in names]
+    return {name for name, own in zip(names, words, strict=True)
+            if said & {word for word in own if sum(word in other for other in words) == 1}
+            } | {names[place] for place, pattern in _POSITIONS
+                 if place < len(names) and re.search(pattern, text)}
+
+
 def _json(result: str) -> dict[str, Any]:
     """A tool's JSON answer, or `{}` for one in words."""
     try:
@@ -372,6 +287,13 @@ def _json(result: str) -> dict[str, Any]:
     except ValueError:
         return {}
     return value if isinstance(value, dict) else {}
+
+
+def _declaring(schema: dict[str, Any]) -> dict[str, Any]:
+    function = schema["function"]
+    parameters = function["parameters"]
+    return {**schema, "function": {**function, "parameters": {
+        **parameters, "properties": {**parameters["properties"], **_DECLARATIONS}}}}
 
 
 # ── the state of one turn ────────────────────────────────────────────────────
@@ -388,9 +310,9 @@ class _Draft:
     products: set[str]
     #: Set when the message asks to confirm this cart, or for the missing address.
     asks_for: dict[str, Any] | None
-    #: Set when it asks whether to add more.
-    asks_again: tuple[dict[str, Any], int] | None
     address: str | None
+    #: Why the shop wrote it alone (`ShopTurnPolicy._alone`).
+    alone: str | None
 
 
 @dataclass
@@ -398,12 +320,27 @@ class _Check:
     """The check of one message, until its line can be recorded (plan §3.10)."""
 
     original: str
-    faults: list[dict[str, str]]
-    copied: list[str]
-    #: The agent's words, when the shop's question stands alone (`_shop_stands_alone`).
+    #: What the agent declared, as it wrote it.
+    about: Any = None
+    ask: Any = None
+    faults: list[dict[str, str]] = field(default_factory=list)
+    copied: list[str] = field(default_factory=list)
+    #: All the agent's words, when the reply shows none of them …
     left_out: str | None = None
+    #: … or the end that speaks of cart, order or address, when it shows the rest.
+    cut_end: str | None = None
+    #: The words that `_before_the_cart` left, for `finish`.
+    own: str = ""
     #: What was raised, when the check itself failed; then none of the words are shown.
     error: str | None = None
+
+
+@dataclass(frozen=True)
+class _Ask:
+    """A question that the agent has the shop ask, with the known ones of its products."""
+
+    kind: Literal["add", "which", "how_many", "address"]
+    products: list[dict[str, Any]]
 
 
 @dataclass(frozen=True)
@@ -434,8 +371,6 @@ class _State:
     window_cut: bool
     start_cart: dict[str, Any]
     summary: dict[str, Any] | None      # what a yes in this turn agrees to
-    #: The message just before the visitor's, if there is one.
-    before: dict[str, Any] | None = None
     agreed_again: set[str] = field(default_factory=set)  # products the shop asked about
     catalog: list[dict[str, Any]] | None = None
     clicked: str = ""                   # what the visitor changed since the agent's last reply
@@ -450,8 +385,18 @@ class _State:
     lists: list[_List] = field(default_factory=list)
     looked_up: list[dict[str, Any]] = field(default_factory=list)
     show_cart: bool = False
+    order_if_empty: bool = False        # beside an empty cart, show the latest order if any
+    show_order: bool = False            # the latest order, or that there is none
+    show_address: bool = False          # the address on file, or that there is none
+    address_saved: bool = False
     ask_order: bool = False
     ask_again: tuple[dict[str, Any], int] | None = None
+
+    # who writes the reply (`_alone`)
+    acted: bool = False
+    declared: bool = False              # a message was declared to be about cart, order, address
+    nothing_left: bool = False          # a message had no other words
+    called: set[str] = field(default_factory=set)       # the tools the agent called
 
     # the whole turn
     changed: set[str] = field(default_factory=set)      # products whose cart line changed
@@ -460,22 +405,20 @@ class _State:
     results: dict[str, dict[str, Any]] = field(default_factory=dict)
     limits: list[_Limit] = field(default_factory=list)
     selected: bool = False              # a tool returned a list of products
+    product_result: bool = False        # a product tool returned something
     looked_at: set[str] = field(default_factory=set)    # products looked up one by one
     product_texts: list[str] = field(default_factory=list)
     figures: set[float] = field(default_factory=set)    # averages, highest and lowest prices
     orders: list[dict[str, Any]] = field(default_factory=list)
-    order_held: bool = False            # `place_order` was held and the shop asks
-    called: set[str] = field(default_factory=set)       # the tools the agent called
     order_address: str | None = None
     order_unknown: bool = False         # `place_order` ran and has not answered
     cart_unknown: bool = False          # the same for a call that changes the cart
 
+    ask: _Ask | None = None             # the agent's latest question that can be asked
+    ask_shown: bool = False             # it is in the latest message
+
     # what was posted
     sending: _Draft | None = None
-    asked: dict[str, Any] | None = None
-    asked_again: set[str] = field(default_factory=set)
-    open_again: tuple[dict[str, Any], int] | None = None    # the last question about more
-    open: str | None = None     # what the latest message asks: "order" (or the address), "again"
     posted_ids: set[str] = field(default_factory=set)
     said: set[str] = field(default_factory=set)
     shown_lines: set[str] = field(default_factory=set)
@@ -516,8 +459,9 @@ class ShopTurnPolicy:
         return _State(
             ctx=ctx, thread_id=run_ctx.get("threadId"), language=run_ctx.get("language") or "en",
             message=asked.get("text") or "", message_id=asked.get("msgId"),
-            window_cut=window_cut, start_cart=cart, summary=summary, before=before,
-            agreed_again=self._asked_about(cart, latest.get("text") or ""),
+            window_cut=window_cut, start_cart=cart, summary=summary,
+            agreed_again=self._asked_about(
+                cart, latest.get("text") or "", asked.get("text") or ""),
             clicked=self._clicked_since(before, summary, cart),
             notes=_earlier_clicks(thread_msgs),
             without_clicks=_cart_quantities(cart["items"]),
@@ -548,36 +492,38 @@ class ShopTurnPolicy:
             return ""
 
     @staticmethod
-    def _asked_about(cart: dict[str, Any], text: str) -> set[str]:
-        """The products of the cart for which `text` ends in the shop's own question about
-        adding more, in any language and with any numbers."""
+    def _asked_about(cart: dict[str, Any], text: str, answer: str) -> set[str]:
+        """The products of the cart for which `text`, the agent's latest message, ends in a
+        question of the shop that `answer` settles: whether to add more, how many, or which of
+        some products, if the answer picks this one. In any language, with any numbers."""
+        def ending(question: str, **parts: str) -> re.Match[str] | None:
+            pattern = re.escape(question)
+            for name, part in parts.items():
+                pattern = pattern.replace(re.escape(f"{{{name}}}"), part)
+            return re.search(rf"(?:^|\n){pattern}\s*\Z", text)
         found = set()
-        for line in cart["items"]:
-            for texts in TEXTS.values():
-                pattern = re.escape(texts["ask_again"].format(
-                    have="HAVE", name=line["name"], quantity="QUANTITY"))
-                pattern = pattern.replace("HAVE", r"\d+").replace("QUANTITY", r"\d+")
-                if re.search(rf"(?:^|\n){pattern}\s*\Z", text):
+        for texts in TEXTS.values():
+            which = ending(texts["ask_which"], names="(?P<names>.+)")
+            picked = _chosen(re.split(f", |{re.escape(texts['or'])}", which["names"]),
+                             answer) if which else set()
+            for line in cart["items"]:
+                name = re.escape(line["name"])
+                if (line["name"] in picked or ending(texts["ask_how_many"], name=name)
+                        or ending(texts["ask_again"], name=name, have=r"\d+", quantity=r"\d+")):
                     found.add(line["productId"])
         return found
 
     def context(self, state: _State) -> dict[str, Any]:
-        """The cart in words, what the visitor changed in it by clicking since the agent's last
-        reply, the open question, and whether the window cut the thread. No
-        ids: the cart must not authorise a write (K-058)."""
-        cart = state.start_cart
-        shown: dict[str, Any] = {"cart": {
-            "items": [{"name": line["name"], "quantity": line["quantity"]}
-                      for line in cart["items"]],
-            **{key: money(cart[key]) for key in ("subtotal", "shipping", "total")},
-        }}
+        """What the cart holds, what the visitor changed in it by clicking since the agent's
+        last reply, the open question, and whether the window cut the thread. No ids: the cart
+        must not authorise a write (K-058). No amounts: only the shop writes about them."""
+        shown: dict[str, Any] = {"cart": {"items": [
+            {"name": line["name"], "quantity": line["quantity"]}
+            for line in state.start_cart["items"]]}}
         if state.clicked:
             shown["cartChangedByCustomer"] = _CLICKED.format(changes=state.clicked)
         if state.summary is not None:
-            shown["pendingQuestion"] = checkout_reply(
-                {**state.summary, "items": state.summary["lines"]},
-                state.summary["address"], state.language,
-            ).agent_text
+            shown["pendingQuestion"] = order_question(state.summary["address"], state.language)
         if state.window_cut:
             shown["earlierMessagesNotShown"] = True
         return shown
@@ -585,6 +531,12 @@ class ShopTurnPolicy:
     def notes(self, state: _State) -> dict[str, str]:
         """What the visitor changed by clicking before earlier messages, where it happened."""
         return state.notes
+
+    def schemas(self, state: _State, offered: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """`post_message` with what the agent declares about its message (§3.6 d1). None of it
+        is required: refusing a message for want of it would cost a call."""
+        return [_declaring(schema) if schema["function"]["name"] == "post_message" else schema
+                for schema in offered]
 
     # ── tool calls (§3.2, §3.6 b) ──
 
@@ -610,20 +562,20 @@ class ShopTurnPolicy:
     def _before_order(self, state: _State) -> Hold | dict[str, Any]:
         """The rules of §3.2. The one way out that lets the call run returns the summary the
         visitor agreed to: `place_order(shown=None)` would order without any confirmation."""
+        state.acted = True
         if state.orders:
             return Hold(_ALREADY_ORDERED, "already placed in this turn")
         cart = self._services.get_cart(state.ctx)
         address = self._address(state)
         if not cart["items"]:
-            state.show_cart, state.ask_order = True, False
+            state.show_cart = state.order_if_empty = True
+            state.ask_order = False
             return Hold(_NOTHING_TO_ORDER, "cart is empty")
-        if state.asked is not None and self._same(state.asked, cart, address):
-            return Hold(_JUST_ASKED, _ADDRESS_MISSING if address is None else "just asked")
         if address is not None and self._agreed(state, cart, address):
             state.ask_order = False
             state.order_address, state.order_unknown = address, True
             return {"shown": state.summary}
-        state.show_cart = state.ask_order = state.order_held = True
+        state.show_cart = state.ask_order = True
         if address is None:
             return Hold(_NO_ADDRESS, _ADDRESS_MISSING)
         return Hold(_ASK_FIRST, "not confirmed")
@@ -658,20 +610,19 @@ class ShopTurnPolicy:
         if (line is None or product_id in state.taken_out or product_id in state.agreed_again
                 or self._names(state, line["name"])):
             return None
-        if product_id not in state.asked_again:
-            state.ask_again = (line, arguments.get("quantity") or 1)
+        state.acted, state.ask_again = True, (line, arguments.get("quantity") or 1)
         return Hold(_ALREADY_IN_CART.format(name=line["name"]), "already in the cart")
 
     def _names(self, state: _State, name: str) -> bool:
         """Whether the visitor's message has a word of `name` of three letters or more, apart
         from the full names of other products. "Pro" is none: Portuguese says it for "para o"."""
-        rest = _fold(state.message)
+        rest = unaccented(state.message)
         for other in sorted((p["name"] for p in self._catalog(state)), key=len, reverse=True):
             if other != name:
-                words = map(re.escape, re.findall(r"\w+", _fold(other)))
+                words = map(re.escape, re.findall(r"\w+", unaccented(other)))
                 rest = re.sub(rf"\b{r'[\W_]+'.join(words)}\b", " ", rest)
         letters = re.compile(r"[^\W\d_]{3,}")
-        words = set(letters.findall(_fold(name))) - {"pro"}
+        words = set(letters.findall(unaccented(name))) - {"pro"}
         return not words.isdisjoint(re.findall(r"\w+", rest))
 
     def after_call(self, state: _State, call: ToolCall, result: str) -> None:
@@ -680,7 +631,9 @@ class ShopTurnPolicy:
         handler = {
             "add_to_cart": self._added, "remove_from_cart": self._removed,
             "clear_cart": self._cleared, "view_cart": self._viewed,
-            "place_order": self._ordered, "lookup_product_fact": self._looked_up,
+            "view_order": self._viewed_order, "get_profile": self._viewed_address,
+            "save_profile": self._saved, "place_order": self._ordered,
+            "lookup_product_fact": self._looked_up,
             "filter_products": self._listed, "query_graph_data": self._queried,
         }.get(call.name)
         if handler is not None:
@@ -705,7 +658,10 @@ class ShopTurnPolicy:
 
     def _removed(self, state: _State, arguments: dict[str, Any], answer: dict[str, Any],
                  _result: str) -> None:
-        if not answer.get("found") or "quantity" not in answer:     # it was not in the cart
+        if not answer.get("found"):
+            return
+        if "quantity" not in answer:        # it was not in the cart: that is all to show
+            state.acted = state.show_cart = True
             return
         texts, left, asked = texts_of(state.language), answer["quantity"], arguments.get("quantity")
         if left <= 0:
@@ -717,21 +673,43 @@ class ShopTurnPolicy:
             else texts["removed"].format(quantity=asked + min(left, 0), name=answer["name"])))
 
     def _cleared(self, state: _State, _arguments: Any, _answer: Any, _result: str) -> None:
-        state.show_cart = True
+        state.acted = state.show_cart = True
         state.without_clicks = {}
         if state.cleared:
+            self._settle(state, state.cleared)
             state.changes.append(texts_of(state.language)["cleared"])
             state.changed |= state.cleared
             state.taken_out |= state.cleared
 
-    @staticmethod
-    def _change(state: _State, product_id: str, line: str) -> None:
+    def _change(self, state: _State, product_id: str, line: str) -> None:
         state.changes.append(line)
         state.changed.add(product_id)
-        state.show_cart = True
+        state.acted = state.show_cart = True
+        self._settle(state, {product_id})
+
+    @staticmethod
+    def _settle(state: _State, changed: set[str]) -> None:
+        """What the agent asked about these products before it changed them is answered."""
+        if state.ask is not None and any(
+                product["productId"] in changed for product in state.ask.products):
+            state.ask = None
 
     def _viewed(self, state: _State, _arguments: Any, _answer: Any, _result: str) -> None:
-        state.show_cart = True
+        state.show_cart = state.order_if_empty = True
+
+    def _viewed_order(self, state: _State, _arguments: Any, _answer: Any, _result: str) -> None:
+        state.show_order = True
+
+    def _viewed_address(self, state: _State, _arguments: Any, _answer: Any,
+                        _result: str) -> None:
+        state.show_address = True
+
+    def _saved(self, state: _State, arguments: dict[str, Any], _answer: Any,
+               _result: str) -> None:
+        if str(arguments.get("deliveryAddress") or "").strip():     # a name alone shows nothing
+            state.acted = state.address_saved = True
+            if state.ask is not None and state.ask.kind == "address":
+                state.ask = None
 
     def _ordered(self, state: _State, _arguments: Any, answer: dict[str, Any],
                  result: str) -> None:
@@ -744,13 +722,15 @@ class ShopTurnPolicy:
             state.show_cart = True      # shown only if something is left in it
             state.ask_order, state.ask_again = False, None
         else:
-            assert result in (ORDER_CART_CHANGED, ORDER_CART_EMPTY)
-            state.show_cart = state.ask_order = True    # an empty cart is only shown
+            assert result.startswith((ORDER_CART_CHANGED, ORDER_CART_EMPTY))
+            # An empty cart is only shown.
+            state.show_cart = state.order_if_empty = state.ask_order = True
 
     def _looked_up(self, state: _State, _arguments: Any, answer: dict[str, Any],
                    _result: str) -> None:
         if not answer.get("found"):
             return
+        state.product_result = True
         self._keep_products(state, [answer])
         state.looked_up.append(answer)
         state.looked_at.add(answer["productId"])
@@ -771,6 +751,7 @@ class ShopTurnPolicy:
         if prices is not None:
             state.limits.append(_Limit(*prices, category))
         if products:
+            state.product_result = True
             self._keep_products(state, products)
             state.lists.append(_List(products, category))
             state.selected = True
@@ -783,6 +764,7 @@ class ShopTurnPolicy:
         rows = answer.get("items")
         if not isinstance(rows, list) or not rows:
             return
+        state.product_result = True
         state.figures |= {value for row in rows if isinstance(row, dict)
                           for value in row.values() if type(value) is float}
         named = {key.casefold(): product for product in self._catalog(state)
@@ -816,40 +798,97 @@ class ShopTurnPolicy:
 
     # ── writing a message (§3.6 c, d) ──
 
-    def compose(self, state: _State, text: str, *, can_retry: bool) -> Post | Retry | None:
-        original = "" if text is None else str(text)
+    @staticmethod
+    def _alone(state: _State) -> str | None:
+        """Why the shop writes this turn's reply without the agent's words, or `None`. The
+        first that holds, for the whole turn: what the agent declares can silence it and never
+        lets it speak."""
+        if state.acted or state.cart_unknown or state.order_unknown:
+            return "acted"
+        if state.declared:
+            return "declared"
+        if state.called & _LOOKS:
+            return "looked"
+        return "nothing left" if state.nothing_left else None
+
+    def compose(self, state: _State, arguments: dict[str, Any], *,
+                can_retry: bool) -> Post | Retry | None:
+        """The message with the agent's words, or `None` when the shop writes the reply alone;
+        then `finish` posts it, with everything the turn did."""
+        text = arguments.get("text")
+        check = _Check("" if text is None else str(text),
+                       about=arguments.get("about"), ask=arguments.get("ask"))
         previous, state.rewriting = state.rewriting, None
         if previous is not None:
-            self._write_check(previous, rewrite=original)
+            previous.cut_end = None         # nothing of that message was shown
+            self._write_check(previous, rewrite=check.original)
+        self._declare(state, arguments)
+        words, check.copied = self._without_copied_labels(check.original)
+        if self._alone(state) is not None:
+            return self._keep_back(check, words)
         cart = self._services.get_cart(state.ctx)
-        own, copied = self._without_copied_labels(original)
-        if self._shop_stands_alone(state):
-            left_out = self._without_lines(own, self._shown(state, cart))
-            return self._message(state, cart, "", [], _Check(original, [], copied, left_out),
-                                 rewrite=None)
-        sentences, error = self._check_words(state, own, cart)
-        check = _Check(original, [
+        try:
+            own = self._before_the_cart(state, check, words)
+        except Exception as exc:  # noqa: BLE001 — whatever it is, nobody knows what they are about
+            _log.exception("the topic of the agent's words is unknown; they are not shown")
+            check.error = f"{type(exc).__name__}: {exc}"
+            return self._message(state, cart, words, [], check, rewrite=None)
+        if own is None:
+            return self._keep_back(check, words)
+        check.own = own
+        sentences, check.error = self._check_words(state, own, cart)
+        check.faults = [
             {"sentence": s.text, "check": f.check, "found": f.found, "message": f.message}
-            for s in sentences for f in s.faults], copied, error=error)
-        if check.faults and can_retry and not state.rewrite_used:
+            for s in sentences for f in s.faults]
+        wrong = [f for f in check.faults if f["check"] in _REWRITABLE]
+        if wrong and can_retry and not state.rewrite_used:
             state.rewrite_used, state.rewriting = True, check
-            faults = [f"- \"{f['sentence'][:_MAX_QUOTED]}\": {f['message']}" for f in check.faults]
-            if state.figures and any(f["check"] == "amount" for f in check.faults):
+            faults = [f"- \"{f['sentence'][:_MAX_QUOTED]}\": {f['message']}" for f in wrong]
+            if state.figures and any(f["check"] == "amount" for f in wrong):
                 faults.append(_FIGURE_ALONE)
             return Retry(_REWRITE.format(faults="\n".join(faults)))
         return self._message(state, cart, own, sentences, check, rewrite=None)
 
-    def _shop_stands_alone(self, state: _State) -> bool:
-        """Whether the shop's cart and question are the whole answer, without words of the
-        agent: its `place_order` was held, the visitor asked for the order and nothing else,
-        and the agent did nothing else either. In any doubt its words stay."""
-        if not state.order_held or state.orders or not state.called <= _FOR_AN_ORDER:
-            return False
-        before = state.before or {}
-        if before and before.get("role") != "assistant":
-            return False        # an earlier message of the visitor has no answer yet
-        asked = before.get("agentText", before.get("text"))
-        return asks_only_for_the_order(state.message, self._address(state), asked=asked)
+    def _declare(self, state: _State, arguments: dict[str, Any]) -> None:
+        """Keep what the agent says about its message (§3.6 d1). A value that is not offered
+        counts as none, and a product that the shop does not have is left out."""
+        state.declared = state.declared or arguments.get("about") == _ABOUT_CART
+        kind = arguments.get("ask")
+        if kind not in ("add", "which", "how_many", "address"):
+            return
+        wanted = arguments.get("askProducts")
+        wanted = [wanted] if isinstance(wanted, str) else wanted
+        known = {product["productId"]: product for product in self._catalog(state)}
+        products = [known[product_id] for product_id in dict.fromkeys(
+            value for value in (wanted if isinstance(wanted, list) else [])
+            if isinstance(value, str)) if product_id in known]
+        if products or kind != "add":
+            state.ask, state.ask_shown = _Ask(kind, products), False
+
+    def _keep_back(self, check: _Check, own: str) -> None:
+        """The shop writes the reply alone: keep the agent's words for the record only."""
+        check.left_out, check.cut_end = own.strip() or None, None
+        self._write_check(check, rewrite=None)
+
+    def _before_the_cart(self, state: _State, check: _Check, own: str) -> str | None:
+        """`own` up to the first sentence about the visitor's cart, order or address, or `None`
+        when the shop has to answer instead: nothing is left, and what was cut was a statement,
+        or there is neither a product nor a question to show in its place."""
+        sentences = split_sentences(own)
+        kept, cut = before_the_cart(
+            [s.text for s in sentences], product_result=state.product_result,
+            declared_product=check.about == "product")
+        if kept == len(sentences):
+            return own
+        end = own[sentences[kept].start:].strip()
+        rest = self._cut(own, sentences, [n >= kept for n in range(len(sentences))])
+        cart = state.start_cart         # only what is asked about a product can depend on it
+        if not rest and (cut == "statement" or not (
+                self._facts(state, cart)[0] or self._agents_question(state, cart))):
+            state.nothing_left = True
+            return None
+        check.left_out, check.cut_end = (None, end) if rest else (own.strip(), None)
+        return rest
 
     def _message(
         self, state: _State, cart: dict[str, Any], own: str, sentences: list[Sentence],
@@ -868,48 +907,24 @@ class ShopTurnPolicy:
         own = self._without_lines(own, self._shown(state, cart))
         if own in state.said:
             own = ""
-        address = self._address(state)
-        blocks, shorts, products = self._facts(state, cart)
+        address, alone = self._address(state), self._alone(state)
         kind, question = self._question(state, cart, address)
-        if question is None and state.open and not state.orders:
-            # The visitor answers the latest message, so that one must hold the shop's question.
-            moved = state.open == "order" and state.asked["address"] != address
-            if blocks or own or moved:
-                if state.open == "order":
-                    state.show_cart = state.ask_order = True
-                else:
-                    state.ask_again = state.open_again
-                blocks, shorts, products = self._facts(state, cart)
-                kind, question = self._question(state, cart, address)
-            else:
-                lost_question = False       # nothing takes its place: the shop has just asked
-        # Not beside an order of this turn: the visitor did not ask for what is left in the cart.
-        if question is None and cart["items"] and not state.orders and not state.order_unknown:
-            shown = cart_block(cart, state.language).splitlines()
-            words = self._without_lines(own, state.shown_lines | set(map(_plain_line, shown)))
-            if asks_to_order(words, state.language, address):
-                # The agent asks by itself. A yes may only order what this message shows.
-                own, state.show_cart, state.ask_order = words, True, True
-                blocks, shorts, products = self._facts(state, cart)
-                kind, question = self._question(state, cart, address)
-        # What takes the place of a faulty question is the shop's own: a yes must answer that.
-        if question is not None and not lost_question and kind in ("order", "address") and (
-                self._asks(kind, own, state.language, address)):
-            # The address in the agent's words may be there as the one not to use. Only the shop's
-            # whole question, copied at the end, shows it as clearly as the shop's own line.
-            question = None if kind == "address" or own.endswith(question) else (
-                texts_of(state.language)["address"].format(address=_one_line(address)))
         replaced = None
         if lost_question:
             question = replaced = question or self._which_product(state)
-        if not (blocks or own or question or state.posted_ids or only_facts) and any(
+        if kind in ("order", "address"):
+            state.show_cart = True          # a yes orders what stands above the question
+        elif not (own or question or state.posted_ids or only_facts) and any(
                 fault.of_cart for s in sentences for fault in s.faults):
-            # The agent was wrong about the cart twice, or about its shipping: the shop's own
-            # answers the question.
-            state.show_cart = True
-            blocks, shorts, products = self._facts(state, cart)
+            # The agent was wrong about the cart, or about its shipping: the shop's own cart
+            # answers the question, unless there are other facts.
+            state.show_cart = not self._facts(state, cart)[0]
+        blocks, shorts, products = self._facts(state, cart, address, kind)
         if check is not None:
             self._write_check(check, rewrite=rewrite, removed=removed, replaced=replaced)
+        if (kind == "ask" and state.ask_shown and not (blocks or own)
+                or only_facts and alone is None and not blocks):
+            return None         # the question is asked already; or nothing was done
 
         parts = [*blocks, *([own] if own else []), *([question] if question else [])]
         if not parts:
@@ -928,33 +943,39 @@ class ShopTurnPolicy:
         state.sending = _Draft(
             post=post, own=own, question=question, facts=blocks,
             lines={_plain_line(line) for block in blocks for line in block.splitlines()},
-            products=products, address=address,
+            products=products, address=address, alone=alone,
             asks_for=cart if kind in ("order", "address") else None,
-            asks_again=state.ask_again if kind == "again" else None,
         )
         return post
 
-    def _facts(self, state: _State, cart: dict[str, Any]
-               ) -> tuple[list[str], list[str], set[str]]:
+    def _facts(self, state: _State, cart: dict[str, Any], address: str | None = None,
+               kind: str | None = None) -> tuple[list[str], list[str], set[str]]:
         """The blocks not yet posted, their short forms for the model (method note §7.2), and
-        the products whose price they show."""
+        the products whose price they show. `address` is the one on file, and `kind` that of the
+        question below: the question for the order shows the address itself."""
         texts, blocks, shorts = texts_of(state.language), [], []
-        for order, address in state.receipts:
-            lines = order["lines"]
-            amounts = cart_block({**order, "items": lines}, state.language).splitlines()[1:]
-            blocks.append("\n".join([
-                texts["receipt"], *amounts,
-                texts["address"].format(address=_one_line(address))]))
-            shorts.append(texts["facts_receipt"].format(
-                lines=", ".join(f"{line['quantity']} × {line['name']}" for line in lines),
-                total=money(order["total"])))
+        for order, sent_to in state.receipts:
+            blocks.append(receipt_block(order, sent_to, state.language))
+            shorts.append(texts["facts_receipt"])
+        if not state.orders and (
+                state.show_order or state.order_if_empty and not cart["items"]):
+            latest = self._services.get_current_order(state.ctx)
+            if latest is not None or state.show_order:
+                blocks.append(last_order_block(latest, state.language))
+                shorts.append(texts["facts_last_order" if latest else "facts_no_order"])
         if state.show_cart and (cart["items"] or not state.receipts):
             if state.changes:
                 blocks.append("\n".join(state.changes))
                 shorts.append("; ".join(state.changes))
-            reply = checkout_reply(cart, None, state.language)
             blocks.append(cart_block(cart, state.language))
-            shorts.append(reply.shop_facts)
+            shorts.append(texts["facts_cart" if cart["items"] else "facts_empty"])
+        said = kind == "order" or any(
+            one_line(address) == one_line(sent_to) for _order, sent_to in state.receipts)
+        if not said and (state.show_address or state.address_saved):
+            blocks.append(address_block(address, state.language))
+            shorts.append(texts["facts_no_address" if address is None else
+                                "facts_address_saved" if state.address_saved else
+                                "facts_address"])
 
         shown: set[str] = set()
         def new(products: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -984,55 +1005,65 @@ class ShopTurnPolicy:
 
     def _question(self, state: _State, cart: dict[str, Any], address: str | None
                   ) -> tuple[str | None, str | None]:
-        """What the shop has to ask, and its kind: the last `place_order` result first, then a
-        held addition, if nothing else happened to the cart."""
+        """What the shop has to ask, and its kind. The first that applies: what the last
+        `place_order` calls for; a held addition, if nothing else happened to the cart; the
+        agent's question; and the question for the order that was open when the turn began, if
+        the visitor has looked at his cart or address."""
         if state.order_unknown:
             return None, None
+        order = "address" if address is None else "order", order_question(address, state.language)
         if state.ask_order and cart["items"]:
-            return ("address" if address is None else "order",
-                    checkout_reply(cart, address, state.language).agent_text)
+            return order
         if state.ask_again and not state.changed and not state.orders:
             line, quantity = state.ask_again
-            have = next((item["quantity"] for item in cart["items"]
-                         if item["productId"] == line["productId"]), 0)
-            if have:
-                return "again", texts_of(state.language)["ask_again"].format(
-                    have=have, name=line["name"], quantity=quantity)
+            again = self._ask_again(state, cart, line, quantity)
+            if again:
+                return "again", again
+        asked = self._agents_question(state, cart)
+        if asked:
+            return "ask", asked
+        if (state.summary is not None and cart["items"] and not state.orders
+                and state.called & {"view_cart", "get_profile"}):
+            return order
         return None, None
 
     @staticmethod
-    def _which_product(state: _State) -> str | None:
-        """In place of a faulty question, when the shop has none of its own to ask."""
-        settled = {line["name"] for order in state.orders for line in order["lines"]}
-        names = [product["name"] for product_id, product in state.results.items()
-                 if product_id not in state.changed and product["name"] not in settled]
-        texts = texts_of(state.language)
-        if not names:
+    def _ask_again(state: _State, cart: dict[str, Any], product: dict[str, Any],
+                   quantity: int) -> str | None:
+        """Whether to add more of a product, if the cart has it."""
+        have = next((line["quantity"] for line in cart["items"]
+                     if line["productId"] == product["productId"]), 0)
+        return texts_of(state.language)["ask_again"].format(
+            have=have, name=product["name"], quantity=quantity) if have else None
+
+    def _agents_question(self, state: _State, cart: dict[str, Any]) -> str | None:
+        """The question that the agent chose, in the shop's words (§3.6 d1). `add` and
+        `how_many` can name one product, the first."""
+        if state.ask is None:
             return None
-        if len(names) > _MAX_NAMED:
+        texts, products = texts_of(state.language), state.ask.products
+        if state.ask.kind == "address":
+            return texts["ask_new_address"]
+        if state.ask.kind == "which" or not products:
+            return self._which_of([product["name"] for product in products], texts)
+        [first, *_] = products
+        if state.ask.kind == "how_many":
+            return texts["ask_how_many"].format(name=first["name"])
+        return self._ask_again(state, cart, first, 1) or texts["ask_add"].format(
+            name=first["name"])
+
+    @staticmethod
+    def _which_of(names: list[str], texts: dict[str, str]) -> str:
+        if not names or len(names) > _MAX_NAMED:
             return texts["ask_which_any"]
         listed = ", ".join(names[:-1])
         return texts["ask_which"].format(
             names=f"{listed}{texts['or']}{names[-1]}" if listed else names[-1])
 
-    @staticmethod
-    def _asks(kind: str, own: str, language: str, address: str | None) -> bool:
-        """Whether the agent's own words already ask what the shop is about to ask: for the
-        order (`asks_to_order`) or for the address. A plain sentence may follow the question
-        for the address, because no yes can answer that one."""
-        if kind == "order":
-            return asks_to_order(own, language, address)
-        language = language if language in TEXTS else "en"
-        text = _MARKS.sub("", _fold(own))
-        question, request = _ASKS_ADDRESS[language]
-        for sentence in reversed(re.split(r"(?<=[.!?…])\s+|\n+", text)):
-            asking = "?" in sentence
-            if not re.search(_NOT_THE_QUESTION[language], sentence) and re.search(
-                    question if asking else request, sentence):
-                return True
-            if asking:
-                return False
-        return False
+    def _which_product(self, state: _State) -> str | None:
+        """In place of a faulty question, when the shop has none of its own to ask."""
+        names = [product["name"] for product in state.results.values()]
+        return self._which_of(names, texts_of(state.language)) if names else None
 
     @staticmethod
     def _without_copied_labels(text: str) -> tuple[str, list[str]]:
@@ -1077,22 +1108,12 @@ class ShopTurnPolicy:
     @staticmethod
     def _repeats(own: str, facts: set[str]) -> set[int]:
         """The numbers of the lines of `own` that are in `facts`, and of a heading with nothing
-        left under it. From a list that loses the line of a product the other lines go too that
-        say no more than how many of a product are in the cart or the order that the shop shows:
-        half a list would look like all of it."""
+        left under it."""
         lines = own.splitlines()
         plain = [_plain_line(line) for line in lines]
         gone = {n for n, text in enumerate(plain) if text and text in facts}
-        products = {n for n in gone if _PRODUCT_LINE.fullmatch(plain[n])}
-        held = [m["name"] for m in map(_PRODUCT_LINE.fullmatch, facts) if m and m["quantity"]]
-        in_list = [n in products or bool(_LIST_MARK.match(_MARKS.sub("", line)))
+        in_list = [n in gone or bool(_LIST_MARK.match(_MARKS.sub("", line)))
                    for n, line in enumerate(lines)]
-        for is_list, group in groupby(range(len(lines)), key=in_list.__getitem__):
-            members = set(group)
-            if is_list and members & products:
-                gone |= {n for n in members if any(
-                    name in plain[n] and _BARE.fullmatch(plain[n].replace(name, " ", 1))
-                    for name in held)}
         heading, lost = None, False     # the last line with words that stays; if one below it went
         for n, text in enumerate([*plain, None]):
             if n in gone:
@@ -1120,10 +1141,10 @@ class ShopTurnPolicy:
         for n, sentence in enumerate(sentences):
             if any(fault.check in _UNTRUE for fault in sentence.faults):
                 for before in range(n - 1, -1, -1):         # "Yes! It is!"
-                    if not _MERE_ANSWER.fullmatch(_fold(sentences[before].text)):
+                    if not is_mere_answer(sentences[before].text):
                         break
                     cut[before] = True
-            if n and cut[n - 1] and _LEANS_BACK.match(_fold(sentence.text)):
+            if n and cut[n - 1] and _LEANS_BACK.match(unaccented(sentence.text)):
                 cut[n] = True
         return cut
 
@@ -1152,12 +1173,9 @@ class ShopTurnPolicy:
         return "".join((space or " ") + core for space, core in kept).strip()
 
     def _turn_facts(self, state: _State, cart: dict[str, Any]) -> TurnFacts:
-        """What the agent's words are held against. The latest order counts as known also
-        when it is not of this turn: the visitor may ask about it."""
-        orders = state.orders
-        if not orders:
-            latest = self._services.get_current_order(state.ctx)
-            orders = [latest] if latest else []
+        """What the agent's words are held against. The latest order counts as known: the
+        visitor may ask about it."""
+        latest = self._services.get_current_order(state.ctx)
         return TurnFacts(
             language=state.language if state.language in LANGUAGES else "en",
             visitor_message=state.message, product_texts=tuple(state.product_texts),
@@ -1166,10 +1184,8 @@ class ShopTurnPolicy:
                           for p in state.results.values()]
                          + [{"name": f"figure {n}", "price": value}
                             for n, value in enumerate(sorted(state.figures))]),
-            cart=cart, orders=tuple(orders),
-            cart_shown=state.show_cart and not (state.lists or state.looked_up),
-            # What was only looked up to change the cart is no answer about the shop.
-            selection=state.selected or len(state.looked_at - state.changed) > 1,
+            cart=cart, orders=(latest,) if latest else (),
+            selection=state.selected or len(state.looked_at) > 1,
         )
 
     # ── after a message, and at the end (§3.6 c) ──
@@ -1181,12 +1197,9 @@ class ShopTurnPolicy:
         assert draft is not None and draft.post is post
         state.sending = None
         state.changes, state.receipts, state.lists, state.looked_up = [], [], [], []
-        state.show_cart = state.ask_order = False
-        if state.ask_again is not None:
-            state.asked_again.add(state.ask_again[0]["productId"])
-            state.ask_again = None
-        state.open_again = draft.asks_again
-        state.open = "order" if draft.asks_for else "again" if draft.asks_again else None
+        state.show_cart = state.order_if_empty = state.show_order = False
+        state.show_address = state.address_saved = state.ask_order = False
+        state.ask_again, state.ask_shown = None, state.ask is not None
         state.posted_ids.add(msg_id)
         state.shown_products |= draft.products
         state.shown_lines |= draft.lines
@@ -1194,9 +1207,9 @@ class ShopTurnPolicy:
             state.said.add(draft.own)
         stored = False
         if draft.asks_for is not None:
-            state.asked = shown_summary(draft.asks_for, draft.address, msg_id)
+            summary = shown_summary(draft.asks_for, draft.address, msg_id)
             try:
-                stored = self._services.save_shown_summary(state.ctx, summary=state.asked)
+                stored = self._services.save_shown_summary(state.ctx, summary=summary)
             except Exception:  # noqa: BLE001 — the message stands
                 _log.exception("the summary shown in message %s was not stored", msg_id)
             else:
@@ -1205,35 +1218,49 @@ class ShopTurnPolicy:
         if self._record is not None:
             self._record.write(
                 "reply", replyId=msg_id, facts=draft.facts, ownWords=draft.own,
-                question=draft.question,
-                # Whoever asked: this message shows the cart, and a yes orders it, or an answer
+                question=draft.question, alone=draft.alone,
+                # This message shows the cart, and a yes orders it, or an answer
                 # with the missing address does.
                 orderQuestionOpen=bool(stored) and draft.address is not None,
                 addressQuestionOpen=bool(stored) and draft.address is None)
 
     def finish(self, state: _State, *, failed: bool) -> Post | None:
-        """The facts not posted yet, with the question if one is due. A turn that did not
-        fail also says something when it has not: the sound part of a message whose rewrite
-        never came, else the fixed sentence."""
+        """The shop's own reply, if this turn's is the shop's alone; else the facts not posted
+        yet, with the question if one is due. A turn that did not fail also says something when
+        it has not: the sound part of a message whose rewrite never came, else the fixed
+        sentence."""
         if state.sending is not None:
             self._find_lost_post(state, state.sending)
         check, state.rewriting = state.rewriting, None
         own, sentences = "", []
-        cart = self._services.get_cart(state.ctx)
+        cart, alone = self._services.get_cart(state.ctx), self._alone(state)
         if failed:
             # The change may be saved: the visitor sees the cart, or would ask for it again.
             state.show_cart = state.show_cart or state.cart_unknown
-            if check is not None:
-                self._write_check(check, rewrite="")
-                check = None
-        elif check is not None:
-            own, _copied = self._without_copied_labels(check.original)
-            if self._shop_stands_alone(state):
-                check.left_out, own = self._without_lines(own, self._shown(state, cart)), ""
+        if check is not None:
+            if alone is not None:
+                check.left_out = self._without_copied_labels(check.original)[0].strip()
+            if alone is not None or failed:
+                check.cut_end = None        # the reply shows none of it
             else:
+                own = check.own
                 sentences, check.error = self._check_words(state, own, cart)
+        if alone in ("declared", "nothing left") and not state.called & _LOOKS:
+            self._answer_unasked(state, cart)
         return self._message(state, cart, own, sentences, check, rewrite="",
                              only_facts=failed)
+
+    def _answer_unasked(self, state: _State, cart: dict[str, Any]) -> None:
+        """The reply is the shop's, and the agent looked at nothing the shop could show: its
+        question is the whole reply, with the address on file if it asks for another; else
+        whatever there is of the latest order, the cart and the address."""
+        on_file = self._address(state) is not None
+        if not state.ask_shown and self._agents_question(state, cart) is not None:
+            state.show_address = on_file and state.ask.kind == "address"
+            return
+        state.show_order = self._services.get_current_order(state.ctx) is not None
+        state.show_cart = bool(cart["items"]) or not state.show_order
+        state.show_address = on_file
 
     def _find_lost_post(self, state: _State, draft: _Draft) -> None:
         """A message can be saved although its answer was lost. Then it is in the thread after
@@ -1261,7 +1288,8 @@ class ShopTurnPolicy:
             self._record.write(
                 "check", original=check.original, faults=check.faults, rewrite=rewrite,
                 removedSentences=list(removed), copiedLabels=check.copied,
-                replacedQuestion=replaced, leftOut=check.left_out, error=check.error)
+                replacedQuestion=replaced, about=check.about, ask=check.ask,
+                leftOut=check.left_out, cutEnd=check.cut_end, error=check.error)
 
     # ── small reads ──
 

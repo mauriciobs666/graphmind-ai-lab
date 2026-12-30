@@ -1,6 +1,7 @@
 // Whether a message is only the shop's own report, without a word of the agent. The server
-// posts such a message when the agent's model falls silent after it has looked something up
-// or changed something (`shop_turn.py`, `finish`), and `/messages` does not say which one it is.
+// posts such a message for whatever is about the cart, an order or the address, and when the
+// agent's model fails after it has looked something up or changed something (`shop_turn.py`,
+// `finish`). `/messages` does not say which one it is.
 //
 // The sentences are those of `falkor-chat`'s `shop_replies.py`; a test compares them. A
 // message that is not wholly made of them counts as an answer of the agent.
@@ -21,6 +22,25 @@ export const SHOP_SENTENCES = {
     cleared: 'Removed all products',
     receipt: 'Order placed:',
     ask_again: 'You already have {have} × {name}. Add {quantity} more?',
+    each: '({price} each)',
+    to_free: 'Missing for free shipping: {amount}',
+    last_order: 'Your last order:',
+    status: 'Status: {status}',
+    placed: 'Placed',
+    fulfilled: 'Shipped',
+    delivered: 'Delivered',
+    cancelled: 'Cancelled',
+    can_cancel: 'You can cancel it on the order page.',
+    no_order: 'You have no order yet.',
+    address_next: 'Delivery address for your next order: {address}',
+    no_address: 'No delivery address is saved.',
+    thanks: 'Thank you for your order! If you need anything else, just write.',
+    checkout: "Let's complete your order.",
+    ask_add: 'Shall I add 1 × {name} to your cart?',
+    ask_how_many: 'How many: {name}?',
+    ask_new_address: 'Which delivery address should I save?',
+    ask_which: 'Do you mean {names}?',
+    ask_which_any: 'Which product do you mean?',
   },
   'pt-BR': {
     cart: 'Seu carrinho:',
@@ -38,6 +58,25 @@ export const SHOP_SENTENCES = {
     cleared: 'Todos os produtos removidos',
     receipt: 'Pedido feito:',
     ask_again: 'Você já tem {have} × {name}. Adiciono mais {quantity}?',
+    each: '({price} cada)',
+    to_free: 'Falta para o frete grátis: {amount}',
+    last_order: 'Seu último pedido:',
+    status: 'Situação: {status}',
+    placed: 'Feito',
+    fulfilled: 'Enviado',
+    delivered: 'Entregue',
+    cancelled: 'Cancelado',
+    can_cancel: 'Você pode cancelá-lo na página do pedido.',
+    no_order: 'Você ainda não tem nenhum pedido.',
+    address_next: 'Endereço de entrega do seu próximo pedido: {address}',
+    no_address: 'Nenhum endereço de entrega está salvo.',
+    thanks: 'Agradecemos o seu pedido! Se precisar de mais alguma coisa, é só escrever.',
+    checkout: 'Vamos concluir o seu pedido.',
+    ask_add: 'Adiciono 1 × {name} ao seu carrinho?',
+    ask_how_many: 'Quantas unidades: {name}?',
+    ask_new_address: 'Qual endereço de entrega devo salvar?',
+    ask_which: 'Você quer dizer {names}?',
+    ask_which_any: 'De qual produto você está falando?',
   },
   es: {
     cart: 'Tu carrito:',
@@ -55,6 +94,25 @@ export const SHOP_SENTENCES = {
     cleared: 'Todos los productos quitados',
     receipt: 'Pedido realizado:',
     ask_again: 'Ya tienes {have} × {name}. ¿Agrego {quantity} más?',
+    each: '({price} cada uno)',
+    to_free: 'Falta para el envío gratis: {amount}',
+    last_order: 'Tu último pedido:',
+    status: 'Estado: {status}',
+    placed: 'Realizado',
+    fulfilled: 'Enviado',
+    delivered: 'Entregado',
+    cancelled: 'Cancelado',
+    can_cancel: 'Puedes cancelarlo en la página del pedido.',
+    no_order: 'Todavía no tienes ningún pedido.',
+    address_next: 'Dirección de entrega de tu próximo pedido: {address}',
+    no_address: 'No hay ninguna dirección de entrega guardada.',
+    thanks: '¡Gracias por tu pedido! Si necesitas algo más, solo escribe.',
+    checkout: 'Vamos a completar tu pedido.',
+    ask_add: '¿Agrego 1 × {name} a tu carrito?',
+    ask_how_many: '¿Cuántas unidades: {name}?',
+    ask_new_address: '¿Qué dirección de entrega guardo?',
+    ask_which: '¿Te refieres a {names}?',
+    ask_which_any: '¿A qué producto te refieres?',
   },
 };
 type Sentences = (typeof SHOP_SENTENCES)['en'];
@@ -66,20 +124,39 @@ const like = (sentence: string) =>
 /** The parts of a message, between its blank lines. */
 function patternsOf(words: Sentences) {
   const money = '\\$[\\d,]+\\.\\d\\d';
+  const anyOf = (...sentences: string[]) => `(${sentences.map(like).join('|')})`;
+  const each = words.each.split('{price}').map(like).join(money);
   const amounts =
-    `(\\n- \\d+ × .+: ${money})+\\n${like(words.subtotal)}: ${money}` +
+    `(\\n- \\d+ × .+: ${money}( ${each})?)+\\n${like(words.subtotal)}: ${money}` +
     `\\n${like(words.shipping)}: (${money}|${like(words.free)})\\n${like(words.total)}: ${money}`;
-  const change = `(${[words.added, words.removed, words.removed_line, words.cleared].map(like).join('|')})`;
+  const change = anyOf(words.added, words.removed, words.removed_line, words.cleared);
+  const status = words.status.replace('{status}', '');
+  const states = anyOf(words.placed, words.fulfilled, words.delivered, words.cancelled);
   const address = like(words.address);
   const whole = (pattern: string) => new RegExp(`^(${pattern})$`);
   return {
-    receipt: whole(`${like(words.receipt)}${amounts}\\n${address}`),
+    receipt: whole(`${like(words.receipt)}${amounts}\\n${address}\\n${like(words.thanks)}`),
+    lastOrder: whole(
+      `${like(words.last_order)}${amounts}\\n${like(status)}${states}(\\n${like(words.can_cancel)})?` +
+        `|${like(words.no_order)}`,
+    ),
     changes: whole(`${change}(\\n${change})*`),
-    cart: whole(`${like(words.cart)}${amounts}|${like(words.empty)}`),
-    /** Products with their prices, or a question of the shop. */
+    cart: whole(`${like(words.cart)}${amounts}(\\n${like(words.to_free)})?|${like(words.empty)}`),
+    /** The address, products with their prices, or a question of the shop. */
     rest: whole(
-      `(- )?.+: ${money}(\\n(- )?.+: ${money})*` +
-        `|(${address}\\n)?${like(words.ask_order)}|${like(words.ask_address)}|${like(words.ask_again)}`,
+      `(- )?.+: ${money}(\\n(- )?.+: ${money})*|(${address}\\n)?${like(words.ask_order)}|` +
+        anyOf(
+          words.address_next,
+          words.no_address,
+          words.checkout,
+          words.ask_address,
+          words.ask_again,
+          words.ask_add,
+          words.ask_how_many,
+          words.ask_new_address,
+          words.ask_which,
+          words.ask_which_any,
+        ),
     ),
   };
 }
@@ -88,18 +165,20 @@ const PATTERNS = Object.values(SHOP_SENTENCES).map(patternsOf);
 export type ShopReport =
   | 'order'
   | 'cartChange'
-  /** The cart, products with their prices, or a question; it says of no change. */
+  /** The cart, the last order, the address, products with their prices, or a question; it says
+   * of no change. */
   | 'facts';
 
 /** What the shop alone reports in `text`; `undefined` for any other message. */
 export function shopReport(text: string): ShopReport | undefined {
-  for (const { receipt, changes, cart, rest } of PATTERNS) {
+  for (const { receipt, lastOrder, changes, cart, rest } of PATTERNS) {
     const parts = text.split('\n\n');
     let report: ShopReport = 'facts';
     while (receipt.test(parts[0])) {
       parts.shift();
       report = 'order';
     }
+    if (lastOrder.test(parts[0])) parts.shift();
     if (parts.length > 1 && changes.test(parts[0]) && cart.test(parts[1])) {
       parts.splice(0, 2);
       if (report === 'facts') report = 'cartChange';

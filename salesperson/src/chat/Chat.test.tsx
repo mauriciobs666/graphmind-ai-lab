@@ -154,7 +154,7 @@ describe('the conversation', () => {
       },
     });
     await user.selectOptions(screen.getByRole('combobox', { name: 'Language' }), 'es');
-    await waitFor(() => expect(shown()[0]).toMatch(/^Vendedor: Tu carrito:\n- 1 × mouse: \$10\.00\n/));
+    await waitFor(() => expect(shown()[0]).toMatch(/^Vendedor: Vamos a completar tu pedido\.\n\nTu carrito:\n- 1 × mouse: \$10\.00\n/));
   });
 
   it('is read as soon as the turn has ended, not at the next poll', async () => {
@@ -848,21 +848,21 @@ const FACTS = {
     change:
       'Added 1 × Mouse\n\nYour cart:\n- 1 × Mouse: $29.99\nSubtotal: $29.99\nShipping: $15.00\nTotal: $44.99',
     order:
-      'Order placed:\n- 1 × Mouse: $29.99\nSubtotal: $29.99\nShipping: $15.00\nTotal: $44.99\nDelivery address: 12 Elm Street',
+      'Order placed:\n- 1 × Mouse: $29.99\nSubtotal: $29.99\nShipping: $15.00\nTotal: $44.99\nDelivery address: 12 Elm Street\nThank you for your order! If you need anything else, just write.',
     cart: 'Your cart:\n- 1 × Mouse: $29.99\nSubtotal: $29.99\nShipping: $15.00\nTotal: $44.99',
   },
   'pt-BR': {
     change:
       'Adicionado: 1 × Mouse\n\nSeu carrinho:\n- 1 × Mouse: $29.99\nSubtotal: $29.99\nFrete: $15.00\nTotal: $44.99',
     order:
-      'Pedido feito:\n- 1 × Mouse: $29.99\nSubtotal: $29.99\nFrete: $15.00\nTotal: $44.99\nEndereço de entrega: Rua das Flores, 12',
+      'Pedido feito:\n- 1 × Mouse: $29.99\nSubtotal: $29.99\nFrete: $15.00\nTotal: $44.99\nEndereço de entrega: Rua das Flores, 12\nAgradecemos o seu pedido! Se precisar de mais alguma coisa, é só escrever.',
     cart: 'Seu carrinho:\n- 1 × Mouse: $29.99\nSubtotal: $29.99\nFrete: $15.00\nTotal: $44.99',
   },
   es: {
     change:
       'Agregado: 1 × Mouse\n\nTu carrito:\n- 1 × Mouse: $29.99\nSubtotal: $29.99\nEnvío: $15.00\nTotal: $44.99',
     order:
-      'Pedido realizado:\n- 1 × Mouse: $29.99\nSubtotal: $29.99\nEnvío: $15.00\nTotal: $44.99\nDirección de entrega: Calle Mayor 12',
+      'Pedido realizado:\n- 1 × Mouse: $29.99\nSubtotal: $29.99\nEnvío: $15.00\nTotal: $44.99\nDirección de entrega: Calle Mayor 12\n¡Gracias por tu pedido! Si necesitas algo más, solo escribe.',
     cart: 'Tu carrito:\n- 1 × Mouse: $29.99\nSubtotal: $29.99\nEnvío: $15.00\nTotal: $44.99',
   },
 };

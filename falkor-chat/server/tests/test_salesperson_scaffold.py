@@ -33,7 +33,7 @@ import json
 import re
 from pathlib import Path
 
-from falkorchat import proof_defs
+from falkorchat import proof_defs, shop_turn
 from falkorchat.config import CallContext
 from falkorchat.executor import WorkflowExecutor
 from falkorchat.llm import ChatResult, ToolCall
@@ -150,6 +150,14 @@ _SCHEMAS = {
         "function": {
             "name": "place_order",
             "description": "Place an order for everything currently in the cart.",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+    },
+    "view_order": {
+        "type": "function",
+        "function": {
+            "name": "view_order",
+            "description": "Show the customer's latest order.",
             "parameters": {"type": "object", "properties": {}, "required": []},
         },
     },
@@ -307,12 +315,13 @@ def test_salesperson_def_publishes_clean_through_validate_def_spec(wf_repo):
     assert stored == SALESPERSON_DEF["steps"][0]["config"]
 
 
-#: The tools granted since `v4`. Written out, so that a bump which drops one fails here:
-#: `config.tools` is create-only, and nothing complains about a missing one at run time.
+#: The tools granted since `v4`, and `view_order` since `v10`. Written out, so that a bump which
+#: drops one fails here: `config.tools` is create-only, and nothing complains about a missing
+#: one at run time.
 TOOLS = [
     "post_message", "lookup_product_fact", "filter_products",
     "view_cart", "add_to_cart", "remove_from_cart", "clear_cart",
-    "place_order", "get_profile", "save_profile", "query_graph_data",
+    "place_order", "view_order", "get_profile", "save_profile", "query_graph_data",
 ]
 
 
@@ -320,9 +329,9 @@ def _config():
     return next(s for s in SALESPERSON_DEF["steps"] if s["key"] == "assistant")["config"]
 
 
-def test_v10_changes_the_prompt_and_drops_the_model_and_nothing_else():
+def test_v10_changes_the_prompt_drops_the_model_and_grants_view_order_and_nothing_else():
     """The model is chosen per deployment (`docs/plans/cyber-storefront.md` §3.8), so the def
-    names none. Topology and tools stay those of v9: another topology under a new version is
+    names none. The topology stays that of v9: another topology under a new version is
     fine for the graph, but nothing in the plan asks for it."""
     assert SALESPERSON_DEF["version"] == "v10"
     config = _config()
@@ -374,7 +383,7 @@ def test_the_prompt_names_the_id_sources_the_guard_accepts():
 
 def test_the_prompt_says_what_the_shop_already_shows():
     shown = _sentence("The shop itself shows", "above your words")
-    for part in ("names", "prices", "cart", "total"):
+    for part in ("names", "prices"):
         assert part in shown
     said = _sentence("do not repeat")
     assert "\"it\"" in said and "\"these\"" in said
@@ -383,10 +392,43 @@ def test_the_prompt_says_what_the_shop_already_shows():
         "unless you say which products there are or were found: then use their exact names.")
 
 
+def test_the_prompt_leaves_cart_order_and_address_to_the_shop():
+    """`shop_turn._alone`: the agent's words are not shown there, so it calls the tool that lets
+    the shop answer, and says nothing."""
+    alone = _sentence("The shop answers everything about")
+    for part in ("cart", "total", "free shipping", "order", "address", "not shown"):
+        assert part in alone
+    call = _sentence("call the tool that fits")
+    assert all(tool in call for tool in ("`view_cart`", "`view_order`", "`get_profile`"))
+    assert _sentence("Then end your turn without a message.")
+    other = _sentence("In any other answer")
+    assert "do not mention" in other and "do not call the cart tools" in other
+    assert "CONTEXT names what is in the cart" in other
+    assert "`view_order`" in _sentence("To cancel an order")
+    assert "never `place_order`" in _sentence("about an earlier order")
+
+
+def test_the_prompt_names_every_question_the_shop_asks_for_the_agent():
+    """Those of `post_message`'s `ask` (`shop_turn._DECLARATIONS`), and what goes in `about`."""
+    paragraph = next(p for p in _config()["systemPrompt"].split("\n\n") if "`ask`" in p)
+    for value in shop_turn._DECLARATIONS["ask"]["enum"]:
+        assert f"`{value}`" in paragraph
+    assert "`product`" in _sentence("does not sell") and "does not have it" in _sentence(
+        "does not sell")
+    assert "`shop`" in _sentence("thanks", "greeting") and "one short sentence" in _sentence(
+        "thanks", "greeting")
+    assert set(re.findall(r"`about` `(\w+)`", paragraph)) <= set(
+        shop_turn._DECLARATIONS["about"]["enum"])
+
+
+def test_the_prompt_gives_a_rating_or_figure_as_it_is_written():
+    rule = _sentence("a rating or a figure")
+    assert "as it is written" in rule and "what it means or allows" in rule
+
+
 def test_the_prompt_says_what_the_shop_does_not_show():
     """The agent has to say it then (`shop_turn._facts`)."""
-    gaps = _sentence("It does not show")
-    assert "added or removed" in gaps and "`query_graph_data`" in gaps
+    assert "`query_graph_data`" in _sentence("It does not show")
     alone = _sentence("sentence of its own")        # or the check ties it to the product (V-11)
     assert all(w in alone for w in ("average", "highest", "lowest", "without a product name"))
 
@@ -425,24 +467,19 @@ def test_the_prompt_reads_the_shop_rules_from_the_constants():
 
 def test_the_prompt_sends_every_order_through_the_shops_question():
     """The shop asks, not the agent (`shop_turn`), so the agent must call `place_order` at the
-    first request too, and must not say that an order was placed when it was held."""
+    first request too."""
     order = _sentence("call `place_order`", "wants to order")
     assert "agrees" in order
     assert "`save_profile` first" in _sentence("delivery address in the same message")
-    placed = _sentence("Never say that an order was placed unless")
-    assert "in this turn" in placed and "a note from the shop" in placed
     assert "Never invent a delivery address." in _config()["systemPrompt"]
 
 
-def test_the_prompt_asks_for_one_message_that_leaves_the_shops_part_alone():
-    """All seen in the paid trials: a second message that took the shop's question away, a
-    retelling of what the shop shows and asks, and a receipt with its ID said twice."""
-    assert "end your turn" in _sentence("one message")
-    aside = _sentence("Do not tell the customer what the shop shows")
-    assert "asks" in aside
-    receipt = _sentence("After an order")
-    assert "order ID" in receipt and "receipt" in receipt
-    assert "answer anything else" in receipt        # "yes, and when does it arrive?" (V-16)
+def test_the_prompt_asks_for_one_message_at_most():
+    """Seen in the paid trials: a second message that corrected or repeated the first, and a
+    retelling of what the shop shows and asks."""
+    one = _sentence("at most one message")
+    assert "end your turn" in one and "never send a second one" in one
+    assert "asks" in _sentence("Do not tell the customer what the shop shows")
 
 
 def test_the_prompt_says_what_a_placed_order_does_not_tell():
@@ -538,7 +575,7 @@ def test_v1_and_v2_coexist_in_the_same_workspace_without_conflict(wf_repo):
     assert "add_to_cart" in v2_tools and "add_to_cart" not in v1_tools
     assert "get_profile" in v2_tools and "get_profile" not in v1_tools
     assert "query_graph_data" in v2_tools and "query_graph_data" not in v1_tools
-    assert len(v2_tools) == len(v1_tools) + 8
+    assert len(v2_tools) == len(v1_tools) + 9
 
 
 # ── 3. the safety-critical property: ordinary conversation never ends itself ──

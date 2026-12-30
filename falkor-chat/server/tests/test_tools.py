@@ -264,7 +264,7 @@ def test_registry_jsonifies_nonstring_results():
     assert json.loads(reg.dispatch("d", {}, ctx=CTX, run={})) == {"a": 1}
 
 
-def test_build_builtin_registry_registers_all_thirteen():
+def test_build_builtin_registry_registers_all_fourteen():
     # K-052/K-053/K-054/K-055 M6: the salesperson-demo catalog + cart/order +
     # profile + structured-query tools are all registered into this same
     # shared registry (the AC-6 fence is per-node config.tools, not registry
@@ -275,7 +275,7 @@ def test_build_builtin_registry_registers_all_thirteen():
         "post_message", "graphrag_retrieve", "human_handoff",
         "lookup_product_fact", "filter_products",
         "view_cart", "add_to_cart", "remove_from_cart", "clear_cart", "place_order",
-        "get_profile", "save_profile", "query_graph_data",
+        "view_order", "get_profile", "save_profile", "query_graph_data",
     }
 
 

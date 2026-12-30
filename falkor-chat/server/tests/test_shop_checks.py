@@ -1018,6 +1018,8 @@ def test_check_reply_names_the_faulty_sentences(checks):
     ("I like it, e.g. for travel. Yes.", ["I like it, e.g. for travel.", "Yes."]),
     ("Records in 1080p. 2 left.", ["Records in 1080p.", "2 left."]),
     ("Nice! 🎉 Anything else?", ["Nice!", "🎉 Anything else?"]),
+    ("No. Would you like one?", ["No.", "Would you like one?"]),
+    ("Send it to No. 5 Oak Road. Ok?", ["Send it to No. 5 Oak Road.", "Ok?"]),
     ("", []), ("  \n ", []),
 ])
 def test_split_sentences(text, expected):

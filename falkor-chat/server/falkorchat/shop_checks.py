@@ -145,8 +145,9 @@ class Sentence:
 _LIST_MARKER = r"[ \t]*(?:[-*•‣–—+][ \t]+|\d{1,2}[.)][ \t]+|#{1,6}[ \t]+|>[ \t]*)"
 _SENTENCE_END = re.compile(r"(?<![.!?…])[.!?…]++[\"'”’»)\]*_`]*+(?=\s)")
 _ABBREVIATION = re.compile(
-    r"(?:^|[\s(])(?:av|avda|ave|st|rd|dr|dra|sr|sra|mr|mrs|ms|no|nº|n|apt|apto|dpto|vs|approx|aprox"
+    r"(?:^|[\s(])(?:av|avda|ave|st|rd|dr|dra|sr|sra|mr|mrs|ms|nº|n|apt|apto|dpto|vs|approx|aprox"
     r"|e\.g|i\.e|p\.ej|p\.\s?ex|ej|ex|tel|cra|col|r)\.$", re.IGNORECASE)
+_BEFORE_A_NUMBER = re.compile(r"(?:^|[\s(])no\.$", re.IGNORECASE)     # else it is the answer "No."
 
 
 def split_sentences(text: str) -> list[Sentence]:
@@ -163,7 +164,8 @@ def split_sentences(text: str) -> list[Sentence]:
         for end in _SENTENCE_END.finditer(line, search):
             rest = line[end.end():].lstrip()
             word = line[max(start, end.start() - 12):end.start() + 1]
-            if not rest or rest[0].islower() or _ABBREVIATION.search(word):
+            if (not rest or rest[0].islower() or _ABBREVIATION.search(word)
+                    or rest[0].isdigit() and _BEFORE_A_NUMBER.search(word)):
                 continue
             stop = end.end() + len(line[end.end():]) - len(rest)
             spans.append((position + start, position + stop))

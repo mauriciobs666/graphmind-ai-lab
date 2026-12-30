@@ -19,14 +19,24 @@ from falkorchat.tools import (
     QUERY_CATALOG_MISS_FINDING,
     QUERY_CATALOG_MISS_HINT,
     FilterProductsTool,
+    AddToCartTool,
+    ClearCartTool,
     LookupProductFactTool,
     PlaceOrderTool,
     QueryGraphDataTool,
+    RemoveFromCartTool,
+    SaveProfileTool,
+    ViewCartTool,
+    ViewOrderTool,
 )
 
 catalogue = shop_turn_tests.catalogue
 CTX = CallContext(ws="test", actor="ada")
 EVERYTHING = "This is everything the shop knows about this product."
+AS_WRITTEN = ("Give a rating or a figure as it is written there, without saying what it means or "
+              "allows, unless the page itself says so.")
+SHOWN = ("The shop shows this to the customer. End your turn unless he asked for another "
+         "change.")
 
 
 @pytest.fixture()
@@ -49,8 +59,16 @@ def test_a_lookup_returns_the_whole_product_page_in_the_visitors_language(
     told = {k: v for k, v in page.items() if v is not None}
     if language is not None:        # in the shop the category has one name, the page's
         told["category"] = told.pop("categoryLabel")
-    assert out == {"found": True, **told, "note": EVERYTHING}
+    assert out == {"found": True, **told,
+                   "note": EVERYTHING if language is None else f"{EVERYTHING} {AS_WRITTEN}"}
     assert out["productId"] == MOUSE and out["price"] == 29.99 and out["category"] == label
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+@pytest.mark.parametrize("product_id", NAMES)
+def test_every_product_page_comes_with_the_note_on_ratings(services, product_id, language):
+    out = _run(LookupProductFactTool(services), {"name": NAMES[product_id]}, language)
+    assert out["productId"] == product_id and AS_WRITTEN in out["note"]
 
 
 def test_a_badge_is_told_and_a_missing_one_is_left_out(services):
@@ -563,3 +581,76 @@ def test_only_the_server_says_which_summary_is_ordered():
     tool.run({"shown": {"total": 1}}, ctx=CTX,
              run={"ctx": "{}", "serverArguments": {"shown": {"total": 2}}})
     assert asked == [{}, {"shown": {"total": 2}}]
+
+
+# ── who tells the customer what a tool did ───────────────────────────────────
+
+ORDER = {"orderId": "o1", "status": "placed", "lines": [{"productId": MOUSE}], "total": 5.0}
+CART = {"items": [], "subtotal": 0.0, "shipping": 0.0, "total": 0.0}
+
+
+class Outcomes:
+    """Services that answer every call of the tools below, without a graph."""
+
+    def __init__(self, order=ORDER, placed="placed"):
+        self._order, self._placed = order, placed
+
+    def get_cart(self, _ctx):
+        return CART
+
+    def add_cart_item(self, _ctx, *, product_id, quantity):
+        return {"productId": product_id, "quantity": quantity} if product_id == MOUSE else None
+
+    remove_cart_item = add_cart_item
+
+    def clear_cart(self, _ctx):
+        return None
+
+    def place_order(self, _ctx):
+        return {"outcome": self._placed, "order": self._order}
+
+    def get_current_order(self, _ctx):
+        return self._order
+
+    def save_profile(self, _ctx, *, name, delivery_address):
+        return {"name": name, "deliveryAddress": delivery_address}
+
+
+def _raw(tool, arguments, language):
+    return tool.run(arguments, ctx=CTX, run={"ctx": json.dumps({"language": language})})
+
+
+SHOWN_CALLS = [
+    (ViewCartTool, {}), (AddToCartTool, {"productId": MOUSE}),
+    (RemoveFromCartTool, {"productId": MOUSE}), (ClearCartTool, {}), (PlaceOrderTool, {}),
+    (ViewOrderTool, {}), (SaveProfileTool, {"deliveryAddress": "Elm 1"}),
+]
+
+
+@pytest.mark.parametrize(("tool", "arguments"), SHOWN_CALLS, ids=lambda v: getattr(v, "name", ""))
+def test_the_agent_of_the_shop_is_told_that_the_shop_shows_the_result(tool, arguments):
+    in_shop = json.loads(_raw(tool(Outcomes()), arguments, "es"))
+    elsewhere = json.loads(_raw(tool(Outcomes()), arguments, None))
+    assert list(in_shop.items())[-1] == ("note", SHOWN)
+    assert in_shop == {**elsewhere, "note": SHOWN} and "note" not in elsewhere
+
+
+@pytest.mark.parametrize("outcome", ["empty", "cart_changed"])
+def test_an_order_that_was_not_placed_ends_with_the_same_words(outcome):
+    tool = PlaceOrderTool(Outcomes(placed=outcome))
+    assert _raw(tool, {}, "en") == f"{_raw(tool, {}, None)} {SHOWN}"
+
+
+@pytest.mark.parametrize(("tool", "arguments"), [
+    (AddToCartTool, {"productId": "x"}), (RemoveFromCartTool, {"productId": "x"}),
+    (SaveProfileTool, {"name": "Ada"}), (SaveProfileTool, {"deliveryAddress": "  "})])
+def test_what_the_shop_does_not_show_has_no_such_note(tool, arguments):
+    assert "note" not in json.loads(_raw(tool(Outcomes()), arguments, "en"))
+
+
+def test_the_latest_order_can_be_read():
+    out = json.loads(_raw(ViewOrderTool(Outcomes()), {}, None))
+    assert out == {"found": True, **ORDER}
+    out = json.loads(_raw(ViewOrderTool(Outcomes(order=None)), {}, "en"))
+    assert out == {"found": False, "reason": "the customer has no order yet", "note": SHOWN}
+    assert ViewOrderTool(None).schema["function"]["parameters"]["properties"] == {}

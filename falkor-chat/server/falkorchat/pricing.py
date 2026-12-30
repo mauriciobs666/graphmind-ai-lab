@@ -80,6 +80,11 @@ def order_totals(lines: Iterable[dict[str, Any]], *, shipping: float) -> dict[st
     }
 
 
+def missing_for_free_shipping(subtotal: float) -> float:
+    """What a cart with this subtotal still needs to ship free, in dollars; 0 if nothing."""
+    return max(FREE_SHIPPING_FROM * 100 - _to_cents(subtotal), 0) / 100
+
+
 def _subtotal_cents(lines: Iterable[dict[str, Any]]) -> int:
     cents = 0
     for line in lines:

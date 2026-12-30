@@ -1407,7 +1407,7 @@ def test_a_configured_locale_without_texts_gets_the_shops_english_ones(seeded, m
         catalog = client.get(f"{API_PREFIX}/catalog", params={"language": "de"})
 
     assert session["language"] == "de"
-    assert posted.json()["text"].startswith("Your cart:")
+    assert posted.json()["text"].startswith("Let's complete your order.\n\nYour cart:")
     assert catalog.status_code == 200
     assert {row["tagline"] for row in catalog.json()["products"]} == {None}
 
@@ -1951,8 +1951,10 @@ def test_a_checkout_answers_with_the_message_the_chat_shows(client):
         key: row[key] for key in body if key != "mentions"}
     assert (body["role"], body["authorId"], body["mentions"]) == ("assistant", AGENT, [])
     assert body["text"] == (
+        "Let's complete your order.\n\n"
         "Your cart:\n- 1 × Widget 001: $11.00\nSubtotal: $11.00\nShipping: $15.00\n"
-        "Total: $26.00\n\nWhat is your delivery address? I will place the order once I have it."
+        "Total: $26.00\nMissing for free shipping: $139.00\n\n"
+        "What is your delivery address? I will place the order once I have it."
     )
     # the two parts are for the model, never for the page
     assert not {"shopFacts", "agentText"} & (set(body) | set(row))
@@ -1964,7 +1966,8 @@ def test_a_language_change_translates_the_checkout_message(client):
     client.post(f"{API_PREFIX}/checkout", headers=_bearer(session))
     assert _set_language(client, session, "es").json()["languageLocked"] is False
     [row] = client.get(f"{API_PREFIX}/messages", headers=_bearer(session)).json()
-    assert row["text"].startswith("Tu carrito:\n- 1 × Widget 001: $11.00")
+    assert row["text"].startswith(
+        "Vamos a completar tu pedido.\n\nTu carrito:\n- 1 × Widget 001: $11.00")
 
 
 def test_a_checkout_of_an_empty_cart_is_409(client):

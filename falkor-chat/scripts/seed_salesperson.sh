@@ -95,7 +95,8 @@
 #                           `v10` (the cyber storefront, docs/plans/
 #                           cyber-storefront.md §3.6/§3.8): new `systemPrompt`,
 #                           no `config.model` any more (the deployment
-#                           chooses the model), tools and topology as v9.
+#                           chooses the model), one more tool (`view_order`),
+#                           topology as v9.
 #   order-fulfillment@v1  — kind `process`, the LLM-FREE order-lifecycle proof
 #                           flow (K-053, docs/plans/workflow-cart-and-totals.md
 #                           §3.4): four `human`/`decision` steps, three

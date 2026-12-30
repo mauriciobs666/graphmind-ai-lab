@@ -33,12 +33,12 @@ describe('reading the conversation', () => {
     const click = { opId: 'op-1', visit: visitor.visit, productId: 'mouse', op: 'add' as const };
     expect(await changeCart(auth, click)).toMatchObject({ applied: true, total: 25 });
     const opener = await checkout(auth);
-    expect(opener.text).toMatch(/^Tu carrito/);
+    expect(opener.text).toMatch(/^Vamos a completar tu pedido\.\n\nTu carrito/);
     expect(await putLanguage(auth, 'pt-BR')).toEqual({ language: 'pt-BR', languageLocked: false });
     const [message, ...others] = await getMessages(auth);
     expect(others).toEqual([]);
     expect(message).toMatchObject({ msgId: opener.msgId, createdAt: opener.createdAt });
-    expect(message.text).toMatch(/^Seu carrinho/);
+    expect(message.text).toMatch(/^Vamos concluir o seu pedido\.\n\nSeu carrinho/);
   });
 });
 

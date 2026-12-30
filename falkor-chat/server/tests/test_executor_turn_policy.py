@@ -15,6 +15,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from falkorchat import executor as executor_module
 from falkorchat.config import CallContext
 from falkorchat.executor import NEUTRAL_USER_TURN, Hold, Post, Retry, WorkflowExecutor
 from falkorchat.llm import ChatResult, OpenAICompatibleLLM, ToolCall
@@ -67,9 +68,11 @@ class Model:
     def __init__(self, *results):
         self._results = list(results)
         self.requests: list[list[dict]] = []
+        self.offered: list[list[dict]] = []
 
     def chat(self, messages, tools):
         self.requests.append([dict(m) for m in messages])
+        self.offered.append(tools)
         result = self._results.pop(0)
         if isinstance(result, Exception):
             raise result
@@ -95,7 +98,8 @@ class FakePolicy:
     """Does what its attributes say and keeps a diary of the calls."""
 
     def __init__(self, *, context=None, notes=None, before=None, compose=None,
-                 finish=None):
+                 finish=None, schemas=None):
+        self._schemas = schemas
         self._notes = notes or {}
         self._context = context or {}
         self._before = before or {}
@@ -120,6 +124,10 @@ class FakePolicy:
     def notes(self, state):
         return self._notes
 
+    def schemas(self, state, offered):
+        assert state is self.state
+        return offered if self._schemas is None else self._schemas(offered)
+
     def before_call(self, state, call):
         self._say(state, "before", call.name)
         return self._before.get(call.name)
@@ -127,9 +135,10 @@ class FakePolicy:
     def after_call(self, state, call, result):
         self._say(state, "after", call.name, result)
 
-    def compose(self, state, text, *, can_retry):
-        self._say(state, "compose", text, can_retry)
-        return self._compose.pop(0) if self._compose else Post(text, None, None)
+    def compose(self, state, arguments, *, can_retry):
+        self._say(state, "compose", arguments, can_retry)
+        return (self._compose.pop(0) if self._compose
+                else Post(arguments["text"], None, None))
 
     def posted(self, state, post, msg_id):
         self._say(state, "posted", post, msg_id)
@@ -428,7 +437,7 @@ def test_the_composed_post_is_stored_with_its_parts_and_confirmed(answer):
         "thread_id": "t1", "text": POST.text, "mentions": None,
         "shop_facts": "cart shown", "agent_text": "Hello!"})]
     assert policy.said("compose", "posted", "finish") == [
-        ("compose", "Hello", True), ("posted", POST, "m1"), ("finish", False)]
+        ("compose", {"text": "Hello"}, True), ("posted", POST, "m1"), ("finish", False)]
     assert result.emissions == ["m1"]
 
 
@@ -480,15 +489,54 @@ def test_the_policy_knows_when_no_answer_is_left_for_a_rewrite(answer):
     policy = FakePolicy()
     _run(Model(_calls(_call("view_cart")), answer), Thread([_user("hi")]), policy=policy,
          tools=[Tool("view_cart")], max_iterations=2)
-    assert policy.said("compose") == [("compose", "Hello", False)]
+    assert policy.said("compose") == [("compose", {"text": "Hello"}, False)]
 
 
-def test_a_post_with_nothing_in_it_is_not_sent():
+def test_what_the_policy_keeps_back_is_not_sent_and_the_agent_is_told_who_answers():
     policy, thread = FakePolicy(compose=[POST, None]), Thread([_user("hi")])
     model = Model(_say("Hello"), _say("Hello"), ChatResult(text="done"))
     _run(model, thread, policy=policy)
     assert len(thread.posts) == 1
-    assert "nothing new" in model.requests[2][-1]["content"]
+    assert model.requests[2][-1]["content"] == (
+        "not posted: the shop answers the customer itself when you end your turn; "
+        "end your turn now")
+
+
+def test_what_the_agent_mutters_after_a_message_kept_back_is_no_message():
+    """The policy answers at the end; "Done." after that is to nobody."""
+    policy, thread = FakePolicy(compose=[None], finish=LEFT), Thread([_user("hi")])
+    _run(Model(_say("Your cart has 2 items."), ChatResult(text="Done.")), thread, policy=policy)
+    assert policy.said("compose") == [("compose", {"text": "Your cart has 2 items."}, True)]
+    assert [post["text"] for _, post in thread.posts] == [LEFT.text]
+
+
+def test_the_policy_gets_every_argument_and_the_tool_only_its_own():
+    policy, thread = FakePolicy(), Thread([_user("hi")])
+    said = {"text": "Hello", "about": "shop", "ask": "add", "askProducts": ["x"]}
+    _run(Model(_calls(_call("post_message", **said)), ChatResult(text="")), thread, policy=policy)
+    assert policy.said("compose") == [("compose", said, True)]
+    assert thread.posts == [("assistant", {"thread_id": "t1", "text": "Hello", "mentions": None})]
+
+
+# ── the schemas ──────────────────────────────────────────────────────────────
+
+def test_the_policy_changes_the_offered_schemas_and_nothing_more_is_required():
+    def wider(offered):
+        [post, view] = json.loads(json.dumps(offered))
+        post["function"]["parameters"]["properties"]["about"] = {"type": "string"}
+        post["function"]["parameters"]["required"].append("about")
+        return [post, view]
+    model, thread = Model(_say("Hello"), ChatResult(text="")), Thread([_user("hi")])
+    _run(model, thread, policy=FakePolicy(schemas=wider), tools=[Tool("view_cart")])
+    assert "about" in json.dumps(model.offered[0])
+    assert len(thread.posts) == 1       # refusing a message without it would cost a call
+    assert "about" not in json.dumps(PostMessageTool(thread, agent_id="assistant").schema)
+
+
+def test_without_a_policy_the_schemas_are_the_tools_own():
+    model, thread, tool = Model(ChatResult(text="ok")), Thread([_user("hi")]), Tool("view_cart")
+    _run(model, thread, tools=[tool])
+    assert model.offered == [[PostMessageTool(thread, agent_id="assistant").schema, tool.schema]]
 
 
 # ── the end of a turn ────────────────────────────────────────────────────────
@@ -540,6 +588,16 @@ def test_finish_runs_once_when_it_fails_at_a_normal_end():
     policy = FakePolicy(finish=ValueError("finish"))
     with pytest.raises(ValueError, match="finish"):
         _run(Model(ChatResult(text="ok")), Thread([_user("hi")]), policy=policy)
+    assert len(policy.said("finish")) == 1
+
+
+def test_a_turn_that_fails_after_its_last_message_gets_no_second_one(monkeypatch):
+    monkeypatch.setattr(executor_module, "_missing_required_tools",
+                        lambda *_: (_ for _ in ()).throw(OSError("late")))
+    policy, thread = FakePolicy(finish=LEFT), Thread([_user("hi")])
+    with pytest.raises(OSError, match="late"):
+        _run(Model(ChatResult(text="ok")), thread, policy=policy)
+    assert [post["text"] for _, post in thread.posts] == ["ok", LEFT.text]
     assert len(policy.said("finish")) == 1
 
 

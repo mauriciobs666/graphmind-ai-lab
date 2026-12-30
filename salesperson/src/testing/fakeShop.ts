@@ -77,6 +77,9 @@ const TEXTS: Record<string, Record<string, string>> = {
     empty: 'Your cart is empty.',
     address: 'Delivery address: {address}',
     askOrder: 'Shall I place this order?',
+    each: '({price} each)',
+    toFree: 'Missing for free shipping: {amount}',
+    checkout: "Let's complete your order.",
     askAddress: 'What is your delivery address? I will place the order once I have it.',
   },
   'pt-BR': {
@@ -88,6 +91,9 @@ const TEXTS: Record<string, Record<string, string>> = {
     empty: 'Seu carrinho está vazio.',
     address: 'Endereço de entrega: {address}',
     askOrder: 'Posso finalizar este pedido?',
+    each: '({price} cada)',
+    toFree: 'Falta para o frete grátis: {amount}',
+    checkout: 'Vamos concluir o seu pedido.',
     askAddress: 'Qual é o seu endereço de entrega? Faço o pedido assim que você me informar.',
   },
   es: {
@@ -99,6 +105,9 @@ const TEXTS: Record<string, Record<string, string>> = {
     empty: 'Tu carrito está vacío.',
     address: 'Dirección de entrega: {address}',
     askOrder: '¿Confirmo este pedido?',
+    each: '({price} cada uno)',
+    toFree: 'Falta para el envío gratis: {amount}',
+    checkout: 'Vamos a completar tu pedido.',
     askAddress: '¿Cuál es tu dirección de entrega? Haré el pedido en cuanto la tenga.',
   },
 };
@@ -343,12 +352,20 @@ export class FakeShop {
     const { items, subtotal, shipping, total } = this.cartOf(who);
     const texts = TEXTS[who.language];
     if (items.length === 0) return texts.empty;
+    const missing = this.catalogue(who.language).policies.freeShippingFrom - subtotal;
+    const each = (price: number) => ` ${texts.each.replace('{price}', money(price))}`;
     return [
+      texts.checkout,
+      '',
       texts.cart,
-      ...items.map(({ quantity, name, lineTotal }) => `- ${quantity} × ${name}: ${money(lineTotal)}`),
+      ...items.map(
+        ({ quantity, name, price, lineTotal }) =>
+          `- ${quantity} × ${name}: ${money(lineTotal)}${quantity > 1 ? each(price) : ''}`,
+      ),
       `${texts.subtotal}: ${money(subtotal)}`,
       `${texts.shipping}: ${shipping > 0 ? money(shipping) : texts.free}`,
       `${texts.total}: ${money(total)}`,
+      ...(shipping > 0 ? [texts.toFree.replace('{amount}', money(missing))] : []),
       '',
       ...(who.address
         ? [texts.address.replace('{address}', who.address), texts.askOrder]

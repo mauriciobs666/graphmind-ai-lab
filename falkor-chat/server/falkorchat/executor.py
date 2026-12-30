@@ -244,20 +244,26 @@ class TurnPolicy(Protocol):
     def notes(self, state: Any) -> dict[str, str]:
         """Lines for the model alone, by the id of the thread message each stands before."""
 
+    def schemas(self, state: Any, offered: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """The tool schemas the model gets this turn, from the tools' own. What the policy adds
+        is for its `compose` to read; nothing it adds is refused when it is missing."""
+
     def before_call(self, state: Any, call: ToolCall) -> Hold | dict[str, Any] | None:
         """Hold the call, or hand the tool arguments the model has no part in, or neither."""
 
     def after_call(self, state: Any, call: ToolCall, result: str) -> None: ...
 
-    def compose(self, state: Any, text: str, *, can_retry: bool) -> Post | Retry | None:
-        """What to post for the agent's `text`; `None`: nothing new to say. Never a `Retry`
-        when `can_retry` is false."""
+    def compose(self, state: Any, arguments: dict[str, Any], *,
+                can_retry: bool) -> Post | Retry | None:
+        """What to post for the agent's `post_message` with these `arguments`; `None`: nothing,
+        and what the visitor is owed comes from `finish`. Never a `Retry` when `can_retry` is
+        false."""
 
     def posted(self, state: Any, post: Post, msg_id: str) -> None: ...
 
     def finish(self, state: Any, *, failed: bool) -> Post | None:
-        """What the turn still owes the visitor. Runs once, at the end of every turn, and
-        when it `failed` before the error is passed on."""
+        """What the turn still owes the visitor. Runs at the end of every turn, and when it
+        `failed` before the error is passed on; so also after a post of its own that failed."""
 
     def snapshot(self, state: Any) -> dict[str, Any]:
         """`{"cart", "orders", "address"}` as they are now, for a recorded run."""
@@ -296,6 +302,8 @@ class _Turn:
     can_retry: bool = False
     #: Whether the step has `post_message`; without it the policy only watches its tools.
     may_post: bool = False
+    #: Whether the policy kept a message back, because it answers itself at the end.
+    kept_back: bool = False
     #: The rewrite just asked for, until the loop has passed it on.
     rewrite: str | None = None
     finished: bool = False
@@ -1044,9 +1052,10 @@ class WorkflowExecutor:
         """One turn of an `agent` node: the loop (`_agent_loop`) inside its policy and its
         recording, if the executor has them.
 
-        The policy's `finish` runs once, however the turn ends. After an error it runs
-        first and the error is passed on then, so that what was already changed is told; a
-        second error meanwhile is logged and never replaces the first."""
+        The policy's `finish` runs however the turn ends. After an error it runs first and the
+        error is passed on then, so that what was already changed is told, also when the error
+        came from posting what `finish` gave; a second error meanwhile is logged and never
+        replaces the first."""
         thread_msgs, window_cut = self._read_window(ctx, run_ctx)
         turn = _Turn(policy=self._turn_policy, window_cut=window_cut)
         visitors = [m for m in thread_msgs if m.get("role") != "assistant"]
@@ -1101,7 +1110,9 @@ class WorkflowExecutor:
         turn.finished = True
         post = turn.policy.finish(turn.state, failed=failed)
         if post is not None:
+            turn.finished = failed      # so a post that raises is made up for, once
             self._send_post(ctx, run, turn, post, {}, emissions)
+            turn.finished = True
 
     def _send_post(
         self, ctx: CallContext, run: dict[str, Any], turn: _Turn, post: Post,
@@ -1188,10 +1199,10 @@ class WorkflowExecutor:
         off the richer `emissions` list instead (see `_missing_required_tools`'s
         docstring for why).
 
-        **With a turn policy** (`docs/plans/cyber-storefront.md` §3.6) its `context` joins the
-        CONTEXT block, each message goes through its `compose`, and a rewrite it asks for
-        continues the loop, also after an answer in plain text. Its `finish` runs at both
-        return points, before the must-post check.
+        **With a turn policy** (`docs/plans/cyber-storefront.md` §3.6) its `schemas` are
+        offered, its `context` joins the CONTEXT block, each message goes through its
+        `compose`, and a rewrite it asks for continues the loop, also after an answer in plain
+        text. Its `finish` runs at both return points, before the must-post check.
         """
         requested_model = config.get("model")
         llm, resolution = self._models.resolve_llm(
@@ -1214,6 +1225,8 @@ class WorkflowExecutor:
             name: self._required_params(schema)
             for name, schema in zip(granted, offered)
         }
+        if turn.policy is not None:
+            offered = turn.policy.schemas(turn.state, offered)
         max_iter = int(config.get("maxIterations", DEFAULT_MAX_ITERATIONS))
         # `& granted_set` is defense-in-depth against a hand-crafted graph write that
         # bypasses `services._validate_def_spec`'s publish-time check — a required tool
@@ -1274,7 +1287,8 @@ class WorkflowExecutor:
                 model_fallback = result.fallback
 
             if not result.is_tool_call:
-                if "post_message" in granted_set and result.text and not emissions:
+                if ("post_message" in granted_set and result.text and not emissions
+                        and not turn.kept_back):
                     # K-039 / mention-reply-delivery RCA #1 (immediate mitigation): the
                     # node was granted post_message but the turn ended without calling
                     # it — either plain prose, or a "recovery" after an earlier call's
@@ -1291,7 +1305,8 @@ class WorkflowExecutor:
                     # `not emissions` guards against a double-post: if the node already
                     # posted successfully on an earlier turn in this same loop (emissions
                     # is non-empty), a later plain-text turn is the model narrating that
-                    # it's done, not a second answer to deliver.
+                    # it's done, not a second answer to deliver. The same after a message
+                    # that the turn policy kept back: the policy answers in `finish`.
                     implicit_call = ToolCall(
                         id="implicit_post_message", name="post_message",
                         arguments={"text": result.text},
@@ -1425,7 +1440,7 @@ class WorkflowExecutor:
         into `surfaced`.
 
         **With a turn policy** (`TurnPolicy`), after all of the above: a `post_message` posts
-        what the policy composes from the text, or returns the rewrite it asks for; any other
+        what the policy composes from its arguments, or returns the rewrite it asks for; any other
         call can be held by the policy, or get arguments from it in `run["serverArguments"]`,
         apart from the model's own. Each outcome is recorded (`_record_call`), except a
         composed message, whose texts the policy records itself."""
@@ -1474,15 +1489,16 @@ class WorkflowExecutor:
         post: Post | None = None
         if turn.policy is not None and call.name == "post_message":
             composed = turn.policy.compose(
-                turn.state, call.arguments["text"], can_retry=turn.can_retry)
+                turn.state, call.arguments, can_retry=turn.can_retry)
             if isinstance(composed, Retry):
                 trace.append(("tool_call", f"REWRITE asked: {_short(composed.message)}"))
                 turn.rewrite = composed.message
                 return composed.message
             if composed is None:
-                trace.append(("tool_call", "NOT POSTED: nothing new"))
-                return ("not posted: there is nothing new in this message for the customer; "
-                        "end your turn now")
+                turn.kept_back = True
+                trace.append(("tool_call", "NOT POSTED: the turn policy answers at the end"))
+                return ("not posted: the shop answers the customer itself when you end your "
+                        "turn; end your turn now")
             post = composed
         elif turn.policy is not None:
             decision = turn.policy.before_call(turn.state, call)

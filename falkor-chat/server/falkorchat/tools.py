@@ -48,14 +48,15 @@ Built-ins (§4):
     with a JSON `{"found": false, "hint", "catalog"}` (K-078: the catalog as `{productId,
     name}` rows) / `{"items": [], "finding": ...}` shape rather than a fabricated answer —
     the same idiom `graphrag_retrieve`'s "no relevant context found" already uses.
-  * `view_cart` / `add_to_cart` / `remove_from_cart` / `clear_cart` / `place_order` (K-053 M6,
-    `docs/plans/workflow-cart-and-totals.md` §3.3) — the `salesperson` demo's cart/order
+  * `view_cart` / `add_to_cart` / `remove_from_cart` / `clear_cart` / `place_order` /
+    `view_order` (K-053 M6, `docs/plans/workflow-cart-and-totals.md` §3.3; `view_order`:
+    `docs/plans/cyber-storefront.md` §3.6) — the `salesperson` demo's cart/order
     capabilities, going through `services.get_cart`/`add_cart_item`/`remove_cart_item`/
-    `clear_cart`/`place_order`. `add_cart_item` owns the `ensure_customer`/`ensure_cart`
-    ordering, and every amount comes from `pricing` (FR-8) — no Cypher and no arithmetic
-    lives in this module. `add_to_cart`/`remove_from_cart` take the catalog's
-    `productId` (K-078), never a name, and abstain `{"found": false, "reason": ...}` on an ID
-    that doesn't resolve; `place_order` on an empty cart returns an explanatory **string**,
+    `clear_cart`/`place_order`/`get_current_order`. `add_cart_item` owns the
+    `ensure_customer`/`ensure_cart` ordering, and every amount comes from `pricing` (FR-8) — no
+    Cypher and no arithmetic lives in this module. `add_to_cart`/`remove_from_cart` take the
+    catalog's `productId` (K-078), never a name, and abstain `{"found": false, "reason": ...}`
+    on an ID that doesn't resolve; `place_order` on an empty cart returns an explanatory **string**,
     not a zero-line order.
   * `get_profile` / `save_profile` (K-054 M6, `docs/plans/workflow-durable-profile.md` §3.2) —
     the `salesperson` demo's durable customer-profile capabilities, going through
@@ -209,6 +210,16 @@ def _run_ctx_of(run: dict[str, Any]) -> dict[str, Any]:
         except (ValueError, TypeError):
             return {}
     return ctx if isinstance(ctx, dict) else {}
+
+
+def _in_shop(run: dict[str, Any]) -> bool:
+    """Whether the shop started the run: only its runs have a language."""
+    return bool(_run_ctx_of(run).get("language"))
+
+
+def _shown_by_shop(answer: dict[str, Any], run: dict[str, Any]) -> str:
+    """`answer` as JSON, in a chat of the shop with the note that the shop shows it."""
+    return json.dumps({**answer, "note": SHOP_SHOWS} if _in_shop(run) else answer)
 
 
 def _thread_id_of(run: dict[str, Any]) -> str | None:
@@ -416,6 +427,16 @@ SHOP_LOOKUP_MISS_HINT = (
 )
 #: Ends a found product's page: what is not in it, the shop does not know.
 LOOKUP_COMPLETE_NOTE = "This is everything the shop knows about this product."
+#: The same for a chat of the shop: "IP68" once became "you can swim with it".
+SHOP_LOOKUP_NOTE = (
+    f"{LOOKUP_COMPLETE_NOTE} Give a rating or a figure as it is written there, without saying "
+    "what it means or allows, unless the page itself says so."
+)
+#: Ends the result of a call whose outcome the shop itself shows to the customer
+#: (`shop_turn`, `docs/plans/cyber-storefront.md` §3.6 c).
+SHOP_SHOWS = (
+    "The shop shows this to the customer. End your turn unless he asked for another change."
+)
 
 #: `filter_products`' result when its `category` names no catalog category
 #: (K-078 id2 D8.2). Its own hint, not `LOOKUP_MISS_HINT`: no lookup preceded
@@ -636,7 +657,9 @@ class LookupProductFactTool:
             del row["categoryLabel"]
         known = {key: value for key, value in row.items() if value is not None}
         return json.dumps(
-            {"found": True, **known, "note": LOOKUP_COMPLETE_NOTE}, ensure_ascii=False)
+            {"found": True, **known,
+             "note": SHOP_LOOKUP_NOTE if _in_shop(run) else LOOKUP_COMPLETE_NOTE},
+            ensure_ascii=False)
 
 
 def coerce_price_bound(value: Any) -> Any:
@@ -823,7 +846,7 @@ class ViewCartTool:
 
     def run(self, arguments: dict[str, Any], *, ctx: CallContext,
             run: dict[str, Any]) -> str:
-        return json.dumps(self._services.get_cart(ctx))
+        return _shown_by_shop(self._services.get_cart(ctx), run)
 
 
 #: Told with a cart change whose cart could not be read. The change itself is saved.
@@ -834,7 +857,8 @@ _RETURNS_CART = (" Returns the cart as it is afterwards, with subtotal, shipping
 
 
 def _with_cart(
-    services: Any, ctx: CallContext, answer: dict[str, Any], *, changed: bool = True,
+    services: Any, ctx: CallContext, run: dict[str, Any], answer: dict[str, Any], *,
+    changed: bool = True,
 ) -> str:
     """`answer` of a call that changed the cart, with the cart as `view_cart` gives it, read
     after the change, so a click of the visitor in between is in it.
@@ -842,12 +866,13 @@ def _with_cart(
     A read that fails is told in `cartNotRead` and raises nothing: the change is saved, and a
     failed call would be made again."""
     try:
-        return json.dumps({**answer, "cart": services.get_cart(ctx)})
+        cart = services.get_cart(ctx)
     except Exception:  # noqa: BLE001 — whatever kept the cart from being read, the change stands
         _log.exception("the cart after a change could not be read")
         return json.dumps({
             **answer, "cartNotRead": f"The change was made. {CART_NOT_READ}" if changed
             else CART_NOT_READ})
+    return _shown_by_shop({**answer, "cart": cart}, run)
 
 
 class AddToCartTool:
@@ -912,7 +937,7 @@ class AddToCartTool:
         )
         if row is None:
             return _product_not_found(product_id)
-        return _with_cart(self._services, ctx, {"found": True, **row})
+        return _with_cart(self._services, ctx, run, {"found": True, **row})
 
 
 class RemoveFromCartTool:
@@ -980,7 +1005,7 @@ class RemoveFromCartTool:
         if row is None:
             return _product_not_found(product_id)
         # without a "quantity" nothing of it was in the cart
-        return _with_cart(self._services, ctx, {"found": True, **row},
+        return _with_cart(self._services, ctx, run, {"found": True, **row},
                           changed="quantity" in row)
 
 
@@ -1013,7 +1038,7 @@ class ClearCartTool:
     def run(self, arguments: dict[str, Any], *, ctx: CallContext,
             run: dict[str, Any]) -> str:
         self._services.clear_cart(ctx)
-        return _with_cart(self._services, ctx, {"cleared": True})
+        return _with_cart(self._services, ctx, run, {"cleared": True})
 
 
 #: What `place_order` answers when it ordered nothing.
@@ -1065,11 +1090,43 @@ class PlaceOrderTool:
     def run(self, arguments: dict[str, Any], *, ctx: CallContext,
             run: dict[str, Any]) -> str:
         result = self._services.place_order(ctx, **run.get("serverArguments", {}))
-        if result["outcome"] == "empty":
-            return ORDER_CART_EMPTY
-        if result["outcome"] == "cart_changed":
-            return ORDER_CART_CHANGED
-        return json.dumps(result["order"])
+        refusal = {"empty": ORDER_CART_EMPTY, "cart_changed": ORDER_CART_CHANGED}.get(
+            result["outcome"])
+        if refusal is not None:
+            return f"{refusal} {SHOP_SHOWS}" if _in_shop(run) else refusal
+        return _shown_by_shop(result["order"], run)
+
+
+class ViewOrderTool:
+    """The customer's latest order, whatever its status: lines, amounts and status, as
+    `services.get_current_order` gives it, or that there is none
+    (`docs/plans/cyber-storefront.md` §3.6)."""
+
+    name = "view_order"
+
+    def __init__(self, services: Any) -> None:
+        self._services = services
+
+    @property
+    def schema(self) -> dict[str, Any]:
+        return {
+            "type": "function",
+            "function": {
+                "name": self.name,
+                "description": (
+                    "View the customer's latest order: its products, quantities, amounts and "
+                    "status. It changes nothing and cancels nothing."
+                ),
+                "parameters": {"type": "object", "properties": {}, "required": []},
+            },
+        }
+
+    def run(self, arguments: dict[str, Any], *, ctx: CallContext,
+            run: dict[str, Any]) -> str:
+        order = self._services.get_current_order(ctx)
+        return _shown_by_shop(
+            {"found": False, "reason": "the customer has no order yet"} if order is None
+            else {"found": True, **order}, run)
 
 
 class GetProfileTool:
@@ -1159,6 +1216,8 @@ class SaveProfileTool:
             ctx, name=arguments.get("name"),
             delivery_address=arguments.get("deliveryAddress"),
         )
+        if str(arguments.get("deliveryAddress") or "").strip():     # a name is shown nowhere
+            return _shown_by_shop(result, run)
         return json.dumps(result)
 
 
@@ -1613,6 +1672,7 @@ def build_builtin_registry(
         RemoveFromCartTool(services),
         ClearCartTool(services),
         PlaceOrderTool(services),
+        ViewOrderTool(services),
         GetProfileTool(services),
         SaveProfileTool(services),
         QueryGraphDataTool(services, models=models),

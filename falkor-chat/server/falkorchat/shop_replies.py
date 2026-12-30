@@ -1,8 +1,8 @@
 """The messages the shop writes itself, in the visitor's language
 (`docs/plans/cyber-storefront.md` §3.5, §3.6; method note §7.2).
 
-Pure functions. They print amounts and never compute one: every total comes from
-`pricing.cart_totals`, by way of `services.get_cart`. Product names stay as the catalogue
+Pure functions. They print amounts and never compute one: every total comes from `pricing`, by
+way of `services.get_cart` and `services.get_current_order`. Product names stay as the catalogue
 has them, in every language.
 """
 
@@ -27,7 +27,25 @@ TEXTS: dict[str, dict[str, str]] = {
         "removed_line": "Removed {name}",
         "cleared": "Removed all products",
         "receipt": "Order placed:",
-        "facts_receipt": "Order placed: {lines}, total {total}",
+        "each": "({price} each)",
+        "to_free": "Missing for free shipping: {amount}",
+        "address_next": "Delivery address for your next order: {address}",
+        "no_address": "No delivery address is saved.",
+        "last_order": "Your last order:",
+        "status": "Status: {status}",
+        "placed": "Placed", "fulfilled": "Shipped", "delivered": "Delivered",
+        "cancelled": "Cancelled",
+        "can_cancel": "You can cancel it on the order page.",
+        "no_order": "You have no order yet.",
+        "thanks": "Thank you for your order! If you need anything else, just write.",
+        "checkout": "Let's complete your order.",
+        "ask_add": "Shall I add 1 × {name} to your cart?",
+        "ask_how_many": "How many: {name}?",
+        "ask_new_address": "Which delivery address should I save?",
+        "facts_receipt": "order placed, receipt shown",
+        "facts_last_order": "last order shown", "facts_no_order": "no order yet",
+        "facts_address_saved": "address saved", "facts_address": "address shown",
+        "facts_no_address": "no address saved",
         "ask_again": "You already have {have} × {name}. Add {quantity} more?",
         "ask_which": "Do you mean {names}?",
         "ask_which_any": "Which product do you mean?",
@@ -48,7 +66,25 @@ TEXTS: dict[str, dict[str, str]] = {
         "removed_line": "Removido: {name}",
         "cleared": "Todos os produtos removidos",
         "receipt": "Pedido feito:",
-        "facts_receipt": "Pedido feito: {lines}, total {total}",
+        "each": "({price} cada)",
+        "to_free": "Falta para o frete grátis: {amount}",
+        "address_next": "Endereço de entrega do seu próximo pedido: {address}",
+        "no_address": "Nenhum endereço de entrega está salvo.",
+        "last_order": "Seu último pedido:",
+        "status": "Situação: {status}",
+        "placed": "Feito", "fulfilled": "Enviado", "delivered": "Entregue",
+        "cancelled": "Cancelado",
+        "can_cancel": "Você pode cancelá-lo na página do pedido.",
+        "no_order": "Você ainda não tem nenhum pedido.",
+        "thanks": "Agradecemos o seu pedido! Se precisar de mais alguma coisa, é só escrever.",
+        "checkout": "Vamos concluir o seu pedido.",
+        "ask_add": "Adiciono 1 × {name} ao seu carrinho?",
+        "ask_how_many": "Quantas unidades: {name}?",
+        "ask_new_address": "Qual endereço de entrega devo salvar?",
+        "facts_receipt": "pedido feito, recibo mostrado",
+        "facts_last_order": "último pedido mostrado", "facts_no_order": "ainda sem pedido",
+        "facts_address_saved": "endereço salvo", "facts_address": "endereço mostrado",
+        "facts_no_address": "nenhum endereço salvo",
         "ask_again": "Você já tem {have} × {name}. Adiciono mais {quantity}?",
         "ask_which": "Você quer dizer {names}?",
         "ask_which_any": "De qual produto você está falando?",
@@ -69,7 +105,25 @@ TEXTS: dict[str, dict[str, str]] = {
         "removed_line": "Quitado: {name}",
         "cleared": "Todos los productos quitados",
         "receipt": "Pedido realizado:",
-        "facts_receipt": "Pedido realizado: {lines}, total {total}",
+        "each": "({price} cada uno)",
+        "to_free": "Falta para el envío gratis: {amount}",
+        "address_next": "Dirección de entrega de tu próximo pedido: {address}",
+        "no_address": "No hay ninguna dirección de entrega guardada.",
+        "last_order": "Tu último pedido:",
+        "status": "Estado: {status}",
+        "placed": "Realizado", "fulfilled": "Enviado", "delivered": "Entregado",
+        "cancelled": "Cancelado",
+        "can_cancel": "Puedes cancelarlo en la página del pedido.",
+        "no_order": "Todavía no tienes ningún pedido.",
+        "thanks": "¡Gracias por tu pedido! Si necesitas algo más, solo escribe.",
+        "checkout": "Vamos a completar tu pedido.",
+        "ask_add": "¿Agrego 1 × {name} a tu carrito?",
+        "ask_how_many": "¿Cuántas unidades: {name}?",
+        "ask_new_address": "¿Qué dirección de entrega guardo?",
+        "facts_receipt": "pedido realizado, recibo mostrado",
+        "facts_last_order": "último pedido mostrado", "facts_no_order": "aún sin pedido",
+        "facts_address_saved": "dirección guardada", "facts_address": "dirección mostrada",
+        "facts_no_address": "ninguna dirección guardada",
         "ask_again": "Ya tienes {have} × {name}. ¿Agrego {quantity} más?",
         "ask_which": "¿Te refieres a {names}?",
         "ask_which_any": "¿A qué producto te refieres?",
@@ -94,41 +148,94 @@ class ShopReply:
     agent_text: str
 
 
+def one_line(text: str | None) -> str:
+    """An address as it is printed."""
+    return " ".join((text or "").split())
+
+
 def money(amount: float) -> str:
     """`$1,234.56`, the one form in every language."""
     return f"${amount:,.2f}"
 
 
 def cart_block(cart: dict[str, Any], language: str) -> str:
-    """The cart of `services.get_cart`, one line per product, then the three amounts."""
+    """The cart of `services.get_cart`: one line per product, the three amounts, and what is
+    missing for free shipping if the cart is charged for it."""
+    from .pricing import missing_for_free_shipping  # here: this file is also loaded by path
+
     texts = texts_of(language)
     if not cart["items"]:
         return texts["empty"]
-    shipping = money(cart["shipping"]) if cart["shipping"] else texts["free"]
+    missing = [texts["to_free"].format(amount=money(missing_for_free_shipping(cart["subtotal"])))
+               ] if cart["shipping"] else []
+    return "\n".join([texts["cart"], *_amounts(cart, cart["items"], "price", texts), *missing])
+
+
+def receipt_block(order: dict[str, Any], address: str | None, language: str) -> str:
+    """An order just placed, the address it goes to, and the shop's thanks."""
+    texts = texts_of(language)
     return "\n".join([
-        texts["cart"],
-        *(f"- {line['quantity']} × {line['name']}: {money(line['lineTotal'])}"
-          for line in cart["items"]),
-        f"{texts['subtotal']}: {money(cart['subtotal'])}",
-        f"{texts['shipping']}: {shipping}",
-        f"{texts['total']}: {money(cart['total'])}",
+        texts["receipt"], *_amounts(order, order["lines"], "unitPrice", texts),
+        texts["address"].format(address=one_line(address)), texts["thanks"],
     ])
 
 
+def last_order_block(order: dict[str, Any] | None, language: str) -> str:
+    """The order of `services.get_current_order` with its status, or that there is none. The
+    order page offers to cancel it as long as it is only placed, so the shop says so then."""
+    texts = texts_of(language)
+    if order is None:
+        return texts["no_order"]
+    status = order["status"]
+    return "\n".join([
+        texts["last_order"], *_amounts(order, order["lines"], "unitPrice", texts),
+        texts["status"].format(status=texts[status]),
+        *([texts["can_cancel"]] if status == "placed" else []),
+    ])
+
+
+def address_block(address: str | None, language: str) -> str:
+    """The address on file, or that there is none. It speaks of the next order only: nobody
+    knows from it where an order that exists goes."""
+    texts, shown = texts_of(language), one_line(address)
+    return texts["address_next"].format(address=shown) if shown else texts["no_address"]
+
+
+def _amounts(sums: dict[str, Any], lines: list[dict[str, Any]], unit_price: str,
+             texts: dict[str, str]) -> list[str]:
+    """The lines of a cart or an order, then subtotal, shipping and total. `unit_price` is the
+    key of a line's price for one piece, which is said for more than one."""
+    return [
+        *(f"- {line['quantity']} × {line['name']}: {money(line['lineTotal'])}"
+          + (f" {texts['each'].format(price=money(line[unit_price]))}"
+             if line["quantity"] > 1 else "")
+          for line in lines),
+        f"{texts['subtotal']}: {money(sums['subtotal'])}",
+        f"{texts['shipping']}: {money(sums['shipping']) if sums['shipping'] else texts['free']}",
+        f"{texts['total']}: {money(sums['total'])}",
+    ]
+
+
+def order_question(address: str | None, language: str) -> str:
+    """The question that a yes orders on: whether to order, with the address. Without an
+    address it asks for that, and the order follows once it is there."""
+    texts, shown = texts_of(language), one_line(address)
+    if not shown:
+        return texts["ask_address"]
+    return f"{texts['address'].format(address=shown)}\n{texts['ask_order']}"
+
+
 def checkout_reply(cart: dict[str, Any], address: str | None, language: str) -> ShopReply:
-    """What the shop says at checkout: the cart, then its question. With an address it shows
-    it and asks whether to order; without one it asks for it. An empty cart is only said."""
+    """What the shop says at checkout: the cart, then its question. An empty cart is only
+    said."""
     texts = texts_of(language)
     block = cart_block(cart, language)
     if not cart["items"]:
         return ShopReply(text=block, shop_facts=texts["facts_empty"], agent_text="")
-    shown = " ".join((address or "").split())
-    question = (
-        f"{texts['address'].format(address=shown)}\n{texts['ask_order']}"
-        if shown else texts["ask_address"]
-    )
+    question = order_question(address, language)
     return ShopReply(
-        text=f"{block}\n\n{question}", shop_facts=texts["facts_cart"], agent_text=question,
+        text=f"{texts['checkout']}\n\n{block}\n\n{question}",
+        shop_facts=texts["facts_cart"], agent_text=question,
     )
 
 
