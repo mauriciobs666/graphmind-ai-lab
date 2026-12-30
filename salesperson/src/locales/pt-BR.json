@@ -201,7 +201,7 @@
       "placedAt": "Feito em",
       "statusLabel": "Situação",
       "status": {
-        "placed": "Feito",
+        "placed": "Registrado",
         "fulfilled": "Enviado",
         "delivered": "Entregue",
         "cancelled": "Cancelado"

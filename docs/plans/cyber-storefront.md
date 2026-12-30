@@ -136,7 +136,7 @@ The thread window becomes a setting, `FALKORCHAT_STOREFRONT_THREAD_WINDOW`, defa
 
 **(b) An item already in the cart is not added again by guesswork.** `add_to_cart` for a product that was in the cart when the turn started is held unless:
 - the visitor's message names it: after removing the full names of other products, a word of three or more letters of its name remains; or
-- the agent's previous message ends with a question of the shop that names this product and that its answer settles: "Add 1 more?", "How many: …?", or "Do you mean … or …?" if the message is then answered with one of the two (`_asked_about` knows all of them, in three languages). So "2" after "How many: Wireless Mouse Pro?" is not held.
+- the agent's previous message ends with a question of the shop that names this product and that its answer settles: "Add 1 more?", "…: how many would you like?", or "Do you mean … or …?" if the message is then answered with one of the two (`_asked_about` knows all of them, in three languages). So "2" after "Wireless Mouse Pro: how many would you like?" is not held.
 
 A held call tells the model not to add it. If the turn changed nothing else in the cart, the reply ends with the server's question: "You already have 1 × Wireless Mouse Pro. Add 1 more?" The K-085 case is blocked. Two gaps remain. "Add the gaming pad for my mouse" shares a word with the mouse in the cart, so a wrong re-add would pass; U6 includes such a script. And a product that the visitor removed by a click can be put back unasked: only the prompt and the notes of (a) forbid it. *Rejected:* holding such an addition unless the message names the product, because "put it back" or "the cheaper one, then" names nothing and would be held. Any addition of a product that an earlier note names as removed is looked at when the replies are read.
 
@@ -191,13 +191,13 @@ A declaration can silence the agent and never lets it speak: rows 1 and 2 hold f
 | `no_address` | No delivery address is saved. | Nenhum endereço de entrega está salvo. | No hay ninguna dirección de entrega guardada. |
 | `last_order` | Your last order: | Seu último pedido: | Tu último pedido: |
 | `status` | Status: {status} | Situação: {status} | Estado: {status} |
-| `placed`, `fulfilled`, `delivered`, `cancelled` | Placed, Shipped, Delivered, Cancelled | Feito, Enviado, Entregue, Cancelado | Realizado, Enviado, Entregado, Cancelado |
+| `placed`, `fulfilled`, `delivered`, `cancelled` | Placed, Shipped, Delivered, Cancelled | Registrado, Enviado, Entregue, Cancelado | Registrado, Enviado, Entregado, Cancelado |
 | `can_cancel` | You can cancel it on the order page. | Você pode cancelá-lo na página do pedido. | Puedes cancelarlo en la página del pedido. |
 | `no_order` | You have no order yet. | Você ainda não tem nenhum pedido. | Todavía no tienes ningún pedido. |
 | `thanks` | Thank you for your order! If you need anything else, just write. | Agradecemos o seu pedido! Se precisar de mais alguma coisa, é só escrever. | ¡Gracias por tu pedido! Si necesitas algo más, solo escribe. |
 | `checkout` | Let's complete your order. | Vamos concluir o seu pedido. | Vamos a completar tu pedido. |
 | `ask_add` | Shall I add 1 × {name} to your cart? | Adiciono 1 × {name} ao seu carrinho? | ¿Agrego 1 × {name} a tu carrito? |
-| `ask_how_many` | How many: {name}? | Quantas unidades: {name}? | ¿Cuántas unidades: {name}? |
+| `ask_how_many` | {name}: how many would you like? | {name}: quantas unidades você quer? | {name}: ¿cuántas unidades quieres? |
 | `ask_new_address` | Which delivery address should I save? | Qual endereço de entrega devo salvar? | ¿Qué dirección de entrega guardo? |
 
 | Key | Appears | True there because |

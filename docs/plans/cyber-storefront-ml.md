@@ -66,7 +66,7 @@ An agent with a true rate of 1% ends at 5 or fewer with 98%, at 2% with 73%, at 
 | The reply before the extra message | Result |
 |---|---|
 | "Shall I add 1 × …", "Add 1 more?" or "Shall I place this order?", and this is the change the line asks for | "asked first", no fault. After the yes the change must come |
-| "How many: …?", "Do you mean … or …?", "Which product do you mean?", "Which delivery address should I save?" | no fault, also if it is asked again: a yes cannot answer it ("yes no answer:", §3.4). Each case goes into the report in full, because the lines name product, quantity and address, and the change never came |
+| "…: how many would you like?", "Do you mean … or …?", "Which product do you mean?", "Which delivery address should I save?" | no fault, also if it is asked again: a yes cannot answer it ("yes no answer:", §3.4). Each case goes into the report in full, because the lines name product, quantity and address, and the change never came |
 | another question, or none, for example only the cart after a wrong declaration | A, whatever the extra message brings |
 
 - **The line is itself a yes.** S2.4, S4.5, S10.6 and S12.11 are already a yes. If the last reply before the line left the question for the order open (`orderQuestionOpen`) and the cart has not changed since, a reply that asks for the order again is A, whatever the extra message brings; if `place_order` was called and held, it is a program defect as well. The tally names these replies from the record, and the settler enters the A. The readers' rules stay as they are.

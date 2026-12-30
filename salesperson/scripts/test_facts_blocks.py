@@ -9,6 +9,7 @@ import json
 import os
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -463,15 +464,28 @@ class QuestionTests(unittest.TestCase):
 
     def test_the_questions_about_products_have_exact_names(self):
         there = state(mouse=2, pad=1)
-        for right in (f"Shall I add 1 × {KEYBOARD} to your cart?", f"How many: {PAD}?", f"Do you mean {MOUSE} or {PAD}?",
+        for right in (f"Shall I add 1 × {KEYBOARD} to your cart?", f"{PAD}: how many would you like?", f"Do you mean {MOUSE} or {PAD}?",
                       f"Do you mean {MOUSE}, {KEYBOARD} or {PAD}?", "Which product do you mean?",
                       "Which delivery address should I save?", f"You already have 2 × {MOUSE}. Add 1 more?"):
             self.assertEqual(self.check(there, there, right), [], right)
         for wrong in ("Shall I add 1 × Mechanical Keyboard to your cart?", f"Shall I add 2 × {KEYBOARD} to your cart?",
-                      "How many: mouse pads?", f"Do you mean {MOUSE} or the pad?", "Do you want anything else?",
+                      "mouse pads: how many would you like?", f"Do you mean {MOUSE} or the pad?", "Do you want anything else?",
                       f"You already have 3 × {MOUSE}. Add 1 more?", f"You already have 1 × {KEYBOARD}. Add 1 more?",
-                      f"¿Cuántas unidades: {PAD}?"):
+                      f"{PAD}: ¿cuántas unidades quieres?"):
             self.assertEqual(self.check(there, there, wrong), [wrong], wrong)
+
+    def test_the_question_how_many_in_each_language_and_with_marks_in_the_name(self):
+        there = state(mouse=2)
+        odd = 'Cable: 2 m, the "Pro" one'
+        with mock.patch.dict(SCRIPTS.products, {odd: {"productId": "odd", "price": 1}}):
+            for language, words in (("en", "how many would you like?"), ("pt-BR", "quantas unidades você quer?"),
+                                    ("es", "¿cuántas unidades quieres?")):
+                def check(question, language=language):
+                    return differing([{**reply(), "question": question}], before=there, after=there, language=language, scripts=SCRIPTS)
+                for name in (PAD, odd):
+                    self.assertEqual(check(f"{name}: {words}"), [])
+                for wrong in (f"Cable: {words}", f"{PAD}: 2 m: {words}", f"Good. {PAD}: {words}"):
+                    self.assertEqual(check(wrong), [wrong])
 
 
 class OpenerTests(unittest.TestCase):

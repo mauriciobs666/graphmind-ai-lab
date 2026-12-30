@@ -94,6 +94,18 @@ describe.each(Object.keys(MESSAGES) as Language[])('in %s', (language) => {
   });
 });
 
+it.each([
+  ['en', 'how many would you like?'],
+  ['pt-BR', 'quantas unidades você quer?'],
+  ['es', '¿cuántas unidades quieres?'],
+])('knows the question how many in %s, whatever marks the name has', (_, words) => {
+  for (const name of ['Wireless Mouse Pro', 'Cable: 2 m', 'The "Pro" Mouse']) {
+    expect(shopReport(`${name}: ${words}`), name).toBe('facts');
+    expect(shopReport(`${name}: $29.99\n\n${name}: ${words}`), name).toBe('facts');
+    expect(shopReport(`It is good.\n\n${name}: ${words}`), name).toBeUndefined();
+  }
+});
+
 // Without Node's types: with them, the page's own code could use Node unnoticed.
 type Files = { readFileSync: (path: string, encoding: 'utf8') => string };
 async function ofServer(path: string): Promise<string> {

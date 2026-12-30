@@ -305,6 +305,12 @@ class CompareTests(unittest.TestCase):
         fallback = "I could not answer that. Could you ask it another way?"
         self.assertNotEqual(turn(["Cart: 1"], ORDER, fallback), [])          # said only when there is nothing else
 
+    def test_the_question_how_many_is_known_in_each_language(self):
+        for words in ("how many would you like?", "quantas unidades você quer?", "¿cuántas unidades quieres?"):
+            for name in ("Webcam HD 1080p", 'Cable: 2 m, the "Pro" one'):
+                self.assertTrue(dry_run._is_question(f"{name}: {words}"), (name, words))
+            self.assertFalse(dry_run._is_question(f"Webcam HD 1080p: {words} Or two?"))
+
     def test_the_open_question_is_the_one_that_the_shop_asked(self):
         texts = dry_run.TEXTS["en"]
         shown = texts["address"].format(address="Elm")
