@@ -234,6 +234,8 @@ class Tree:
         self._own(self.key.parent)
         self.key.write_text(key + "\n")
         self.key.chmod(mode)
+        from simple_key_helpers import save_limits
+        save_limits(self.home)  # without them no hosted call is sent
 
     def install_guard(self, change=lambda settings: settings):
         from llmgateway.simplekey_cli import guard_settings_entries

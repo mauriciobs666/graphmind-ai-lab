@@ -6,6 +6,7 @@ import inspect
 import ipaddress
 import json
 import os
+import pwd
 import shutil
 import signal
 import socket
@@ -26,7 +27,7 @@ from ccg.broker.client import BrokerClient
 from ccg.broker.server import BrokerServer
 from simple_key_helpers import (  # noqa: F401
     CASES, CPG, OWNER, PUBLIC, StandIn, cert, home, messages_reply, private_dir_block, question_body, random_key, real_private_folder_untouched,
-    rows, save_key, summary_body)
+    rows, save_key, save_limits, summary_body)
 
 # pytest's fixtures are used by their argument names
 # ruff: noqa: F811
@@ -48,6 +49,7 @@ def status(hh):
 
 def test_status_says_whether_a_hosted_call_would_be_sent_and_why_not(tmp_path, home):
     key_file = save_key(home, random_key())
+    save_limits(home)
     hh = Harness(tmp_path, hosted_exchanger=exchanger(key_file))
     assert status(hh) == {"ok": True, "hosted": True, "reason": None, "detail": None, "openCalls": 0}
     key_file.chmod(0o644)
@@ -301,6 +303,10 @@ def test_the_manifests_local_addresses_reach_the_exchanger(box, monkeypatch, cap
     """`main` in this process, on a machine that seems to own the provider's public address. The exchanger is told of no such
     interface, so only the manifest's local entry can stop the call."""
     save_key(box.home, random_key())
+    save_limits(box.home)
+    real = pwd.getpwuid(os.getuid())
+    entry = pwd.struct_passwd((*real[:5], str(box.home), real[6]))
+    monkeypatch.setattr(simplekey.pwd, "getpwuid", lambda uid: entry)  # in process: the limits are the box's
     monkeypatch.delenv(simplekey.AGENT_SESSION, raising=False)
     monkeypatch.setenv("CCG_AUDIT_DIR", str(box.root / "audit"))
     monkeypatch.setattr(simplekey, "harden", lambda: None)
@@ -332,6 +338,7 @@ def files_with(root: Path, text: str) -> list[str]:
 def test_question_summary_and_failures_are_recorded_and_the_key_is_nowhere_but_in_its_file(box, cert):
     key = random_key()
     save_key(box.home, key)
+    save_limits(box.home)
     replies = [http_reply(200, messages_reply()), http_reply(200, messages_reply("s")),
                http_reply(401, json.dumps({"error": {"type": "authentication_error", "message": f"bad key {key}"}}).encode()), lambda conn: conn.close()]
     standin = StandIn(cert, lambda conn: replies[len(standin.requests) - 1](conn))
@@ -380,6 +387,7 @@ def wait_for(what, seconds=30):
 
 def test_a_call_whose_asker_went_away_is_still_completed_in_the_record(box, cert):
     save_key(box.home, random_key())
+    save_limits(box.home)
     go = threading.Event()
 
     def reply(conn):
@@ -401,6 +409,7 @@ def test_a_call_whose_asker_went_away_is_still_completed_in_the_record(box, cert
 
 def test_a_stop_during_a_call_ends_within_the_limit_and_leaves_the_call_unknown(box, cert):
     save_key(box.home, random_key())
+    save_limits(box.home)
     go = threading.Event()
     standin = StandIn(cert, lambda conn: go.wait(60))
     try:

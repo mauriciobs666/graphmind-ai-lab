@@ -359,6 +359,13 @@ built first ("Running a build and an answer", steps 1 to 3); step 4 there shows 
 **With Haiku each such question costs a little money, also when an agent asks.** It goes to Anthropic as it is typed, at most 1,000
 characters; ccg adds no source code, so put none into it. `python3 llm-gateway/bin/spend` shows the cost.
 
+**Haiku questions count toward the month's spending limit,** which ccg shares with model-bench; ccg has no limit per run. The owner
+sets both limits once, in a terminal of their own: `llm-gateway/bin/simple-key limit --run <US$> --month <US$>`
+(`llm-gateway/README.md`, "Spending limits"). While they are not set, cannot be read, or the month's limit is reached, the broker
+refuses a hosted question, sends nothing and says which (`simpleKeyReason` `limits-not-set`, `limits-unreadable` or `month-limit`).
+A question ccg reads by itself, and the local model, still answer. A damaged spending record stops all hosted use until the owner
+moves it aside, which starts the month's count again at zero.
+
 ccg and the broker use the owner's applied copy of `ccg/system.yaml`. A change of its `egress` or of a repository's policy counts only
 after the owner's next `setup`; until then refusals and the broker's `status` say that the settings are not applied. `simple-key`
 reads only a plain form of that file, which its head comment describes: keep to it, or `setup` leaves ccg's settings as they are.

@@ -1,8 +1,8 @@
 """The broker's side of the simple key mode: the hosted exchanger that sends ccg's own two requests with the owner's saved
-key (``docs/plans/simple-hosted-key.md`` §3.3, §3.5).
+key (``docs/plans/simple-hosted-key.md`` §3.3, §3.5), within the month's spending limit (``simple-hosted-key2.md`` §3.3).
 
-The broker never imports ``llmgateway``, so the key rules, the prices and the spending record of ``llmgateway.simplekey`` are
-repeated here; ``llm-gateway/tests/simple_key_cases.json`` holds the two equal. ``cpg/tests/test_broker_simplekey_front.py``
+The broker never imports ``llmgateway``, so the key rules, the limits, the prices and the spending record of
+``llmgateway.simplekey`` are repeated here; ``llm-gateway/tests/simple_key_cases.json`` holds the two equal. ``cpg/tests/test_broker_simplekey_front.py``
 holds the two requests below equal to what the front sends.
 """
 from __future__ import annotations
@@ -39,7 +39,8 @@ REFUSAL_STATUS = 499  # the key holder's form of a refusal, which the gateway tr
 REFUSAL_CONTENT_TYPE = "application/vnd.llmgateway.refusal+json"
 #: `simpleKeyReason` -> `holderRefusal`
 REASONS = {"no-key": "key_missing", "test-key": "key_missing", "unsafe-key": "key_missing", "code-changed": "key_missing",
-           "not-recorded": "key_missing", "not-a-ccg-request": "body_invalid"}
+           "not-recorded": "key_missing", "not-a-ccg-request": "body_invalid", "limits-not-set": "key_missing",
+           "limits-unreadable": "key_missing", "month-limit": "key_missing"}
 
 #: Shown for a pause whose own text is not to be had.
 PAUSED = "hosted use is paused until the broker is restarted: run `cpg/infra/ccg-broker.sh restart`"
@@ -150,8 +151,9 @@ def _in_git_tree(folder: Path) -> bool:
     return any(os.path.lexists(parent / ".git") for parent in (real, *real.parents))
 
 
-def _read_private(path: Path) -> HiddenBytes:
-    """The content of an own, private, regular file; at most one byte over the limit."""
+def _read_private(path: Path, longest: int = _LONGEST_KEY_FILE) -> HiddenBytes:
+    """The content of an own, private, regular file; at most one byte over ``longest``. The refusals speak of the key;
+    `read_limits` words its own."""
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
     except (FileNotFoundError, NotADirectoryError):
@@ -167,7 +169,7 @@ def _read_private(path: Path) -> HiddenBytes:
         if st.st_mode & 0o077:
             raise Refused("unsafe-key", f"{path} is open to other accounts: `chmod 600` closes it")
         with os.fdopen(fd, "rb", closefd=False) as file:
-            return HiddenBytes(file.read(_LONGEST_KEY_FILE + 1))
+            return HiddenBytes(file.read(longest + 1))
     finally:
         os.close(fd)
 
@@ -224,6 +226,54 @@ def _clean_body(data: bytes, key: str) -> bytes:
         return data
     cleaned = _without_key(plain, key)
     return data if cleaned == plain else cleaned
+
+
+# ------------------------------------------------------------------ the spending limits
+
+_AMOUNTS = ("run_nanousd", "month_nanousd")
+_LONGEST_LIMITS_FILE = 4096
+_SET_BOTH = "`llm-gateway/bin/simple-key limit --run <US$> --month <US$>`"
+_NOT_SET = f"hosted use is off: the spending limits are not set. The owner sets both with {_SET_BOTH}."
+_UNREADABLE = "hosted use is off: {path} cannot be read as the spending limits. The owner sets both with " + _SET_BOTH + "."
+_MONTH_REACHED = ("this month's spending limit of US${limit} is reached (US${counted} counted, an estimate): the call was not "
+                  "sent. The owner raises it with `llm-gateway/bin/simple-key limit --month <US$>`, or waits for next month.")
+
+
+def limits_path() -> Path:
+    return _home() / ".config" / "llmgateway" / "simple" / "limits.json"
+
+
+def _once(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    found = dict(pairs)
+    if len(found) != len(pairs):
+        raise ValueError("a member is there twice")
+    return found
+
+
+def read_limits(path: "str | os.PathLike[str] | None" = None) -> dict[str, int]:
+    """Both amounts in billionths of a dollar, or `Refused`: there is no default. Read for every call."""
+    path = limits_path() if path is None else Path(path)
+    found: Any = {}
+    try:
+        raw = _read_private(path, _LONGEST_LIMITS_FILE)
+        if len(raw) > _LONGEST_LIMITS_FILE or _in_git_tree(path.parent):
+            raise ValueError
+        found = json.loads(raw.decode("utf-8"), object_pairs_hook=_once)
+        if not isinstance(found, dict) or not set(found) <= set(_AMOUNTS):
+            raise ValueError
+        if not all(type(value) is int and value >= 0 for value in found.values()):
+            raise ValueError
+    except (Refused, OSError, ValueError, RecursionError) as exc:
+        if not (isinstance(exc, Refused) and exc.reason == "no-key"):  # no file: nothing is set
+            raise Refused("limits-unreadable", _UNREADABLE.replace("{path}", str(path))) from None
+    if len(found) != len(_AMOUNTS):
+        raise Refused("limits-not-set", _NOT_SET)
+    return found
+
+
+def format_usd(nanousd: int) -> str:
+    whole, fraction = divmod(nanousd, 10**9)
+    return f"{whole}.{fraction:09d}".rstrip("0").rstrip(".")
 
 
 # ------------------------------------------------------------------ prices and what a reply says
@@ -286,7 +336,15 @@ def read_figures(reply: Mapping[str, Any]) -> dict[str, Any]:
 
 # ------------------------------------------------------------------ the spending record
 
-RECORD_VERSION = 1
+RECORD_VERSION = 2
+BOUND_MARGIN_TOKENS = 1024  # covers the text the provider adds for tools
+UNBOUNDED_NANOUSD = 11_000_000  # what a row without a cost and without a bound counts
+# What one row adds to the month: its cost; nothing when the provider refused the call (408, 504 and 524 do not say
+# that); else its bound, as for a call in flight.
+_COUNTED = f"""SELECT COALESCE(SUM(CASE
+    WHEN cost_nanousd IS NOT NULL THEN cost_nanousd
+    WHEN http_status >= 400 AND http_status NOT IN (408, 504, 524) THEN 0
+    ELSE COALESCE(bound_nanousd, {UNBOUNDED_NANOUSD}) END), 0) FROM simple_key_calls WHERE ts >= ? AND ts < ?"""
 BUSY_WAIT_S = 5.0
 _TABLE = """CREATE TABLE simple_key_calls (
     id            TEXT    NOT NULL PRIMARY KEY,
@@ -300,7 +358,8 @@ _TABLE = """CREATE TABLE simple_key_calls (
     cost_nanousd  INTEGER,
     price_version TEXT    NOT NULL,
     http_status   INTEGER,
-    stop_reason   TEXT
+    stop_reason   TEXT,
+    bound_nanousd INTEGER
 )"""
 
 
@@ -320,12 +379,24 @@ def _settings_text(body: Mapping[str, Any]) -> str:
     return json.dumps({"max_tokens": limit, "thinking": THINKING_OFF}, separators=(",", ":"))
 
 
+def bound_nanousd(body_bytes: int, max_tokens: int) -> int:
+    """What a call can cost at most: a token is at least one byte of the body."""
+    return cost_nanousd(body_bytes + BOUND_MARGIN_TOKENS, max_tokens)
+
+
+def _month(now: float) -> tuple[float, float]:
+    """The first second of the calendar month of ``now`` in local time, and of the next one."""
+    year, month = time.localtime(now)[:2]
+    return tuple(time.mktime((year, m, 1, 0, 0, 0, 0, 0, -1)) for m in (month, month + 1))
+
+
 class SpendLog:
     """The spending record, shared with the gateway: one row per hosted call, written before it is sent and completed from its
     reply. Every method opens its own connection and waits up to `BUSY_WAIT_S` for a lock."""
 
-    def __init__(self, path: "str | os.PathLike[str] | None" = None):
+    def __init__(self, path: "str | os.PathLike[str] | None" = None, *, clock: Callable[[], float] = time.time):
         self._path = record_path() if path is None else Path(path)
+        self._clock = clock
 
     def _check_place(self) -> None:
         """Before anything is created: a link or a git tree would take the record elsewhere."""
@@ -359,6 +430,9 @@ class SpendLog:
                 if version == 0 and create:
                     db.execute(_TABLE)
                     db.execute(f"PRAGMA user_version={RECORD_VERSION}")
+                elif version == 1 and create:
+                    db.execute("ALTER TABLE simple_key_calls ADD COLUMN bound_nanousd INTEGER")
+                    db.execute(f"PRAGMA user_version={RECORD_VERSION}")
                 elif version != RECORD_VERSION:
                     raise NotRecorded(f"{self._path} has the unknown version {version}")
                 yield db
@@ -366,16 +440,26 @@ class SpendLog:
         except (OSError, sqlite3.Error) as exc:
             raise NotRecorded(f"{self._path}: {type(exc).__name__}: {exc}") from None
 
-    def begin(self, run_id: "str | None", body: Mapping[str, Any]) -> str:
-        """The row of a call about to be sent, its usage unknown. Returns its id."""
+    def begin(self, run_id: "str | None", body: Mapping[str, Any], *, body_bytes: int) -> str:
+        """The row of a call about to be sent, its usage unknown. Returns its id.
+
+        `Refused`, with no row, when the limits are not usable or the month's is reached. The sum and the row are one
+        transaction, so a call in flight counts for every other one. ccg has no limit for a run."""
         settings = _settings_text(body)
         if run_id is not None and not _NAME.fullmatch(run_id):
             raise NotRecorded("the run id must be a plain identifier")
+        limit = read_limits()["month_nanousd"]
+        bound = bound_nanousd(body_bytes, body["max_tokens"])
         call_id = uuid.uuid4().hex
         with self._writing(create=True) as db:
-            added = db.execute("INSERT INTO simple_key_calls (id, ts, component, run_id, model, settings, price_version)"
-                               " VALUES (?,?,?,?,?,?,?)",
-                               (call_id, time.time(), COMPONENT, run_id, MODEL, settings, PRICE_VERSION))
+            now = self._clock()
+            (counted,) = db.execute(_COUNTED, _month(now)).fetchone()
+            if counted >= limit:
+                reached = _MONTH_REACHED.replace("{limit}", format_usd(limit))
+                raise Refused("month-limit", reached.replace("{counted}", format_usd(counted)))
+            added = db.execute("INSERT INTO simple_key_calls (id, ts, component, run_id, model, settings, price_version,"
+                               " bound_nanousd) VALUES (?,?,?,?,?,?,?,?)",
+                               (call_id, now, COMPONENT, run_id, MODEL, settings, PRICE_VERSION, bound))
             if added.rowcount != 1:  # a trigger in the file can drop a row without an error
                 raise NotRecorded(f"{self._path} did not take the row")
         return call_id
@@ -419,7 +503,7 @@ class SimpleKeyExchanger:
     """The broker's ``hosted_exchanger`` with ``--simple-key``: ``(endpoint, method, path, body, gateway_run_id) -> Exchange``.
 
     The order of a call: that it is one of ccg's own two; that hosted use is not paused; the key, and that it is not the
-    test key; the address; the row; then the connection. Whatever stops it before the row leaves no row and nothing was
+    test key; the address; the limits and the row; then the connection. Whatever stops it before the row leaves no row and nothing was
     sent. From the row on there is exactly one, unknown until the reply completes it, and nothing here sends a call twice.
 
     ``local_entries`` are the manifests' ``egress.local``: a hosted name must not lead to one of them. Hosted
@@ -434,18 +518,19 @@ class SimpleKeyExchanger:
             raise ValueError("these arguments are for tests: give key_path with them")
         self._paused, self.log = paused, log
         self._egress = {"local": list(local_entries)}
-        self._key_path = key_path
-        self._record = SpendLog(record_path)
+        self._key_path, self._record_path = key_path, record_path
         self._set_seams(**seams)
 
     def _set_seams(self, *, endpoint: str = ENDPOINT, environ: "Mapping[str, str] | None" = None,
                    resolver: Callable[[str], list[str]] = addr_mod.default_resolver,
                    iface: Callable[[], addr_mod.IfaceData] = addr_mod.read_interfaces,
+                   clock: Callable[[], float] = time.time,
                    tls_factory: Callable[[], Any] = structured.make_tls_context,
                    exchanger: Callable[..., Exchange] = structured.exchange) -> None:
         if not endpoint.startswith("https://"):
             raise ValueError("this mode sends only over https")
         self._endpoint, self._environ = endpoint, environ
+        self._record = SpendLog(self._record_path, clock=clock)
         self._resolver, self._iface, self._tls_factory, self._exchanger = resolver, iface, tls_factory, exchanger
 
     def _pause_text(self) -> str:
@@ -498,7 +583,7 @@ class SimpleKeyExchanger:
         tls = self._tls_factory()
         host = urllib.parse.urlsplit(self._endpoint).hostname
         try:
-            call_id = self._record.begin(run_id, asked)
+            call_id = self._record.begin(run_id, asked, body_bytes=len(body))
         except NotRecorded as exc:
             raise Refused("not-recorded", f"the call could not be recorded and was not sent: {exc}") from None
         reply = self._exchanger("https", host, address.port, address.addr, method, path, body, tls_context=tls,

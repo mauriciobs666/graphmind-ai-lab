@@ -7,8 +7,8 @@ Plan (units, tests, owner steps): `docs/plans/simple-hosted-key2.md`. Requiremen
 | Unit | Owner | Agent id | Status | Deliverable | Gate → verdict | Cost |
 |---|---|---|---|---|---|---|
 | L1 Gateway limits | `tdd-engineer` | `adc9fa41e8763bb0a` | accepted | plan §4 L1 and impl Pass 20 m1; gateway suite 4051 passed, 3 failed (not L1); simple-key tests after the fix 1408 passed | `analyst` `a064cdaa0f8407c8e` → approve with suggestions (impl Pass 20); `security-expert` `acfcd55b050448dae` → approve with suggestions (security Pass 13) | 255k / 60; gates 146k, 131k |
-| L2 ccg broker | `tdd-engineer` | `ab77a9d60830300cf` | in-flight | plan §4 L2; after L1 delivered; restart of the broker after commit | `analyst` → — | — |
-| L3 model-bench | `coder` | `a19d0ef0fd73d5cef` | delivered | plan §4 L3; model-bench 5120 passed; also put `run-limit`/`month-limit` in `_NOTHING_SENT` | `analyst` `a064cdaa0f8407c8e` → in flight | 178k / 25 |
+| L2 ccg broker | `tdd-engineer` | `ab77a9d60830300cf` | accepted | plan §4 L2; simple-key, front and entry-code files 726 passed; whole cpg suite not run; broker restarted after the commit | `analyst` `a064cdaa0f8407c8e` → needs changes (impl Pass 22, M1 test-only), closed, gate final; m1 (status says hosted=on with no limits) open | 238k / 60 |
+| L3 model-bench | `coder` | `a19d0ef0fd73d5cef` | accepted | plan §4 L3; `b86e785c`; model-bench 5121 passed after the fixes (one survivor: turn and ending of a kept reply fixed to constants stays green) | `analyst` `a064cdaa0f8407c8e` → approve with suggestions (impl Pass 21) | 178k / 25; gate 195k |
 | L4 Agent-started runs, guard | `tdd-engineer` | — | queued | plan §4 L4; only after L1 to L3 passed review | `analyst` → —; `security-expert` → —; `cobb` (guard) → — | — |
 
 ## Standing limits

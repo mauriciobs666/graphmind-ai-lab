@@ -75,6 +75,18 @@ def save_key(home: Path, key: str, mode: int = 0o600) -> Path:
     return path
 
 
+ROOMY = 10**15  # a limit no test of something else comes near
+
+
+def save_limits(home: Path, *, run: int = ROOMY, month: int = ROOMY) -> Path:
+    """The limits file of a home, without which no hosted call is sent."""
+    path = home / CASES["paths"]["limits"]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"run_nanousd": run, "month_nanousd": month}))
+    path.chmod(0o600)
+    return path
+
+
 def rows(path: Path) -> list[dict]:
     if not path.exists():
         return []

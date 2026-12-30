@@ -1291,3 +1291,79 @@ When M1 and M2 are corrected as described; no new pass is needed. It reopens if 
 ### Open questions
 
 None.
+
+## Pass 20 — L1, the gateway's spending limits — 2026-12-29
+
+**Verdict: approve with suggestions.** No blocker, no major, 1 minor and one commit-order note. L1 does what `docs/plans/simple-hosted-key2.md` §3.1, §3.2, §4 (row L1) and §5 ask, and every "Done when" item has a test.
+
+Reviewed: the L1 diff from `8ccbefa0` (`llm-gateway/` sources, tests, `AGENTS.md`; the one-line edit in `model-bench/tests/test_hosted.py`) and `test_simplekey_limits.py`. Not reviewed: L2 and L3 work in the tree, the security pass, the guard (unchanged; its `simple_key` row refuses `limit`, read).
+
+CPG: considered, not relevant — no graph covers `llm-gateway/`.
+
+**m1. `setup` says nothing when the limits file is unreadable (read).** `_say_if_limits_not_set` in `simplekey_cli.py` prints only for `limits-not-set`. With a damaged, group-readable or linked `limits.json`, every hosted call is refused and `setup` finishes without a word. *Improve:* print the exception's message for `limits-unreadable`, which already names the file and the command; add a `"not JSON"` case to a `setup` test.
+
+**Commit order (verified).** L1 alone leaves ccg's suite red: `cpg/tests/test_broker_simplekey_rules.py` with HEAD's `cpg/` against L1's shared cases and `SpendLog.begin` gave 5 failed, 218 passed. That is expected until L2, but plan §4 asks for green suites at each commit. Commit L1 with L2, or back to back.
+
+### What was run
+
+In a copy of `8ccbefa0` plus the L1 files:
+
+- `tests/test_simplekey_*.py` and `tests/test_spend.py`: 1405 passed, 2 failed. Both failures need a `HEAD` commit that the copy does not have. The rest of the gateway suite was not run.
+- `model-bench` hosted tests (three files, with the one-line edit only): 232 passed.
+- Mutants on `test_simplekey_limits.py`, each turned it red: `>=` to `>`; the sum and the row in two transactions; a repeated member accepted; the git-tree check removed.
+
+### Open questions
+
+None.
+
+## Pass 21 — L3, model-bench at the limits — 2026-12-30
+
+**Verdict: approve with suggestions.** No blocker, no major, 2 minors, 2 nits. L3 does what `docs/plans/simple-hosted-key2.md` §3.1, §3.2 (Failures), §3.4 and §4 (row L3) ask, and every "Done when" item has a test.
+
+Reviewed: the diff from `8ccbefa0` of `model-bench/`, `llm-gateway/README.md` and `cpg/README.md` (the L1 line in `test_hosted.py` aside). `cpg/README.md` states nothing false of §3.3. Not reviewed: `cpg/` code.
+
+CPG: considered, not relevant — no graph covers `model-bench/`.
+
+**`run-limit` and `month-limit` in `_NOTHING_SENT`: right.** §3.2 names only the two configuration reasons, but §4 requires exit 4 for a month already at the limit, and §3.4 gives exit 4 to any refusal before sending. `_stopped` uses the set only with no reply and no row of the run. Removing the two reasons turns 2 tests red.
+
+**m1. Parts of the replies file are not tested (verified by mutants).** `test_hosted.py` and `test_hosted_standalone.py` stay green (182 passed) with: the turn and how it ended fixed to constants; the `(repeat)` label dropped; the "of unknown cost" suffix dropped; `SpendUnreadable` no longer caught in `_stopped_text`. No assertion reads the item id either (read), and §3.4 lists it. *Improve:* in `test_a_run_stops_at_its_limit_and_keeps_its_replies_apart`, require three matches of `r"\nitem [\w.-]+, turn \d+: whole \(end_turn\)\n  text:\n    first words\n"` (run: passes now, fails when `ended` is changed). Add one direct test of `_stopped_text` with a repeated item, a row of unknown cost, and an unreadable record.
+
+**m2. The new README section splits the pack table from its text (read).** In `model-bench/README.md`, "Spending limits" sits between the "Hosted runs" paragraph and the pack table, so the table and everything after it now read as part of "Spending limits". *Improve:* move the subsection below the table and its two commands, just above "Read the missed items".
+
+**Nits (read).**
+- `_stopped_text` labels the known cost "counted cost of this run". The limit's "counted" also includes the bounds of unknown calls, so the file can show a smaller figure than its own `reason:` line. "cost of this run" avoids the clash.
+- `llm-gateway/README.md`, "Some files stay", does not list the limits file, which also stays.
+
+### What was run
+
+In a copy of the working tree's `llm-gateway/` and `model-bench/`:
+
+- The `model-bench` suite: 5117 passed, 3 skipped (no `falkor-chat/` beside the copy), 5 deselected, 2 xfailed. This matches the reported 5120.
+- Eight mutants of `hosted.py` against the two hosted test files: four caught (the two limit reasons, more reasons keeping replies, a file with no replies, unescaped tool arguments), four survived (m1).
+
+## Pass 22 — L2, the ccg broker — 2026-12-30
+
+**Verdict: needs changes.** 1 major, 1 minor. The broker's code is sound and mirrors the gateway; the major is in two test files that the diff does not touch. When M1 is fixed as below and those two files pass, the gate is final without a new pass.
+
+Reviewed: `git diff -- cpg` against `127ce5b2`, `cpg/README.md` aside, against `docs/plans/simple-hosted-key2.md` §3.1 to §3.3 and §4 (row L2). The limit text of `cpg/README.md` matches the code.
+
+CPG: considered, not relevant — no loaded graph covers `cpg/ccg/`.
+
+**M1. Two broker test files are red: their homes have no limits file (verified).** `tests/test_broker_simplekey_front.py` and `tests/test_broker_simplekey_server.py` are unchanged. Plan §4 gives L2 the limits in ccg's fixtures. Targeted run: 10 failed, 689 passed, 1 error. The hosted calls are refused as `limits-not-set`, and `test_the_manifests_local_addresses_reach_the_exchanger` runs in process with no home of its own, so it tries to read the account's real `limits.json` (the suite's block refused the open). *Improve (run in a copy):*
+- `save_limits(home)` after each `save_key(...)`: in `World.__init__` in the front file; in the server file for `home` and `box.home`.
+- In the in-process test, also point `simplekey.pwd.getpwuid` at `box.home`.
+
+With that, the two files give 37 passed, 1 failed. The failure is a `git grep` assertion that needs a repository, which the copy is not.
+
+**m1. `ccg-broker.sh status` says `hosted=on` when no limits are set (read).** `SimpleKeyExchanger.state` in `ccg/broker/simplekey.py` checks the pause and the key only, so with no, unreadable or reached limits every hosted question is refused while `status` shows nothing. The plan does not ask for it. *Improve:* backlog; reading the limits there changes nothing on disk.
+
+**Restart.** Commit before `cpg/infra/ccg-broker.sh restart`: a broker started over uncommitted code refuses hosted use (`cpg/README.md`).
+
+### What was run
+
+- `tests/test_broker_simplekey*.py` and `tests/test_front_simplekey.py` in the tree: the M1 figures. The full `cpg` suite was not run.
+- In a copy, three mutants of `ccg/broker/simplekey.py` against the rules, broker and front files, each caught: `>=` to `>` (40 failed); only ccg's rows counted (21); the sum and the row in two transactions (3).
+
+### Open questions
+
+None.

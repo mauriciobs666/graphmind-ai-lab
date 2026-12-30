@@ -20,7 +20,7 @@ from ccg.front import ModelError
 from ccg.front import interpret as I
 from ccg.front.summary import digest, summarize
 from simple_key_helpers import (  # noqa: F401
-    CASES, CPG, HOST, OWNER, PUBLIC, StandIn, cert, home, messages_reply, question_body, random_key, real_private_folder_untouched, rows, save_key,
+    CASES, CPG, HOST, OWNER, PUBLIC, StandIn, cert, home, messages_reply, question_body, random_key, real_private_folder_untouched, rows, save_key, save_limits,
     summary_body)
 
 # pytest's fixtures are used by their argument names
@@ -34,6 +34,7 @@ class World:
 
     def __init__(self, tmp_path, home, cert, reply=None, toml=SIMPLE_TOML):
         self.key_file = save_key(home, random_key())
+        save_limits(home)
         self.standin = StandIn(cert, reply)
         self.record = home / CASES["paths"]["record"]
         exchanger = simplekey.SimpleKeyExchanger(

@@ -22,7 +22,7 @@ from ccg.broker import addr, framing, simplekey, structured
 from ccg.broker.simplekey import SimpleKeyExchanger
 from simple_key_helpers import (  # noqa: F401
     AGENT, CASES, HOST, OWNER, PUBLIC, REFUSAL, RESOLVED, StandIn, cert, home, messages_reply, question_body, random_key,
-    real_private_folder_untouched, rows, save_key, summary_body)
+    real_private_folder_untouched, rows, save_key, save_limits, summary_body)
 
 # pytest's fixtures are used by their argument names
 # ruff: noqa: F811
@@ -36,6 +36,7 @@ class Env:
     def __init__(self, home, cert, reply=None, key=None):
         self.home, self.key = home, random_key() if key is None else key
         self.key_file = save_key(home, self.key)
+        save_limits(home)
         self.standin = StandIn(cert, reply)
         self.record = home / CASES["paths"]["record"]
         self.logs: list[str] = []
@@ -75,6 +76,12 @@ def env(home, cert):
 def refusal(ex) -> dict:
     assert (ex.close_reason, ex.status, ex.content_type, ex.bytes_out, ex.bytes_in) == ("completed", 499, REFUSAL, 0, 0)
     return json.loads(ex.body)
+
+
+def bound(e) -> int:
+    """A row's bound, for the body that was sent: a token per byte and the margin, and every output token asked for."""
+    [body] = e.standin.bodies()
+    return (len(structured.serialize_body(body)) + CASES["bound"]["margin_tokens"]) * 100 + body["max_tokens"] * 500
 
 
 def reason(ex) -> str:
@@ -219,6 +226,39 @@ def test_only_the_messages_path_of_the_one_address_is_used(env, change):
 # ------------------------------------------------------------------ what stops a call before it is sent
 
 
+def said(ex) -> tuple[str, str, str]:
+    got = refusal(ex)
+    return got["holderRefusal"], got["simpleKeyReason"], got["simpleKeyDetail"]
+
+
+@pytest.mark.parametrize("content,name", [(None, "limits-not-set"), ('{"month_nanousd": 5}', "limits-not-set"), ("x", "limits-unreadable")])
+def test_without_usable_limits_nothing_is_sent_and_the_message_is_the_gateways(env, content, name):
+    e = env()
+    file = e.home / CASES["paths"]["limits"]
+    file.unlink() if content is None else file.write_text(content)
+    assert said(e.call()) == ("key_missing", name, CASES["limits_messages"][name].replace("{path}", str(file)))
+    assert e.nothing_sent()
+    save_limits(e.home)
+    assert e.call().status == 200
+
+
+def test_at_the_months_limit_nothing_is_sent_until_it_is_raised_or_the_month_is_over(env):
+    e, spent = env(), 15000  # the stand-in's usual reply
+    now = [time.time()]
+    save_limits(e.home, month=spent)
+    assert e.call(clock=lambda: now[0]).status == 200
+    got = said(e.call(clock=lambda: now[0]))
+    assert got == ("key_missing", "month-limit",
+                   CASES["limits_messages"]["month-limit"].replace("{limit}", "0.000015").replace("{counted}", "0.000015"))
+    assert e.standin.connections == 1 and len(e.rows()) == 1
+    save_limits(e.home, month=spent + 1)
+    assert e.call(clock=lambda: now[0]).status == 200
+    assert reason(e.call(clock=lambda: now[0])) == "month-limit" and e.standin.connections == 2
+    now[0] += 32 * 86400
+    assert e.call(clock=lambda: now[0]).status == 200 and e.standin.connections == 3
+
+
+
 def test_without_a_usable_key_nothing_is_sent_and_the_reason_says_which(env):
     e = env()
     e.key_file.chmod(0o640)
@@ -235,11 +275,12 @@ def test_without_a_usable_key_nothing_is_sent_and_the_reason_says_which(env):
 
 
 @pytest.mark.parametrize("name,holder", [("no-key", "key_missing"), ("test-key", "key_missing"), ("unsafe-key", "key_missing"),
-                                         ("code-changed", "key_missing"), ("not-recorded", "key_missing"), ("not-a-ccg-request", "body_invalid")])
+                                         ("code-changed", "key_missing"), ("not-recorded", "key_missing"), ("not-a-ccg-request", "body_invalid"),
+                                         ("limits-not-set", "key_missing"), ("limits-unreadable", "key_missing"), ("month-limit", "key_missing")])
 def test_each_reason_has_the_key_holders_refusal_the_gateway_treats_as_final(name, holder):
     from llmgateway.failures import classify_response
     from llmgateway.types import FailureClass
-    assert simplekey.REASONS[name] == holder and len(simplekey.REASONS) == 6
+    assert simplekey.REASONS[name] == holder and len(simplekey.REASONS) == 9
     got = classify_response(499, REFUSAL, json.dumps({"holderRefusal": holder, "simpleKeyReason": name}).encode())
     assert got is {"key_missing": FailureClass.CONFIG, "body_invalid": FailureClass.REJECTED}[holder]
 
@@ -398,8 +439,9 @@ def test_the_row_at_each_stage(env, case):
     ex = e.call(body, run_id=asked["run_id"])
     [row] = e.rows()
     assert re.fullmatch("[0-9a-f]{32}", row["id"]) and before <= row["ts"] <= time.time()
-    assert seen == [{**CASES["rows"]["cases"][0]["row"], "id": row["id"], "ts": row["ts"]}]  # there before the request arrived
-    assert row == {**case["row"], "id": row["id"], "ts": row["ts"]}
+    own = {"id": row["id"], "ts": row["ts"], "bound_nanousd": bound(e)}
+    assert seen == [{**CASES["rows"]["cases"][0]["row"], **own}]  # there before the request arrived
+    assert row == {**case["row"], **own}
     if answer is None:
         assert ex.close_reason == "upstream-error" and ex.body is None
     else:
@@ -445,7 +487,7 @@ def test_a_timeout_leaves_the_row_unknown(env, monkeypatch):
     e = env(lambda conn: time.sleep(3))
     assert e.call().close_reason == "timeout"
     [row] = e.rows()
-    assert row == {**CASES["rows"]["cases"][0]["row"], "id": row["id"], "ts": row["ts"]}
+    assert row == {**CASES["rows"]["cases"][0]["row"], "id": row["id"], "ts": row["ts"], "bound_nanousd": bound(e)}
 
 
 def test_a_reply_that_breaks_off_leaves_the_row_unknown(env):

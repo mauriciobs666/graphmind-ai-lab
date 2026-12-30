@@ -16,6 +16,7 @@ import io
 import json
 import os
 import ssl
+import time
 import tomllib
 
 import pytest
@@ -40,7 +41,7 @@ from clients.mcp import server as mcp_server
 from llmgateway import config as gateway_config
 from simple_key_helpers import (  # noqa: F401
     CASES, CPG, HOST, OWNER, PUBLIC, StandIn, cert, home, messages_reply, question_body, random_key, real_private_folder_untouched, rows, save_key,
-    summary_body)
+    save_limits, summary_body)
 
 # pytest's fixtures are used by their argument names
 # ruff: noqa: F811
@@ -176,6 +177,7 @@ def hosted(lab):
     lab.apply()
     lab.key = random_key()
     save_key(lab.home, lab.key)
+    save_limits(lab.home)
     return lab.start()
 
 
@@ -245,7 +247,11 @@ def test_a_question_that_names_nothing_is_a_1_5_answer_too(hosted):
     assert not wrong and (doc["answerSchemaVersion"], doc["interpretation"]["status"]) == ("1.5", "ambiguous")
 
 
-def test_a_question_that_the_parsers_read_asks_no_model_and_stays_1_3(hosted):
+@pytest.mark.parametrize("limits", ["none", "reached"])
+def test_a_question_that_the_parsers_read_asks_no_model_and_stays_1_3(hosted, limits):
+    path = save_limits(hosted.home, month=0)
+    if limits == "none":
+        path.unlink()
     wrong, doc = hosted.ask("impact m.py:5")
     assert not wrong and doc["answerSchemaVersion"] == "1.3" and hosted.standin.connections == 0
 
@@ -259,6 +265,43 @@ def test_no_key(hosted):
     assert message == "no usable key (key_missing): no key is saved. The owner saves a key with " + KEY_REMEDY + NO_OTHER
     assert detail == {"reason": "no-key", "simpleKeyDetail": "no key is saved. The owner saves a key with " + KEY_REMEDY}
     assert hosted.standin.connections == 0 and not hosted.record.exists() and hosted.local_sent == []
+
+
+def test_without_limits_a_hosted_question_is_refused_until_they_are_set(hosted):
+    (hosted.home / CASES["paths"]["limits"]).unlink()
+    message, detail = hosted.refused()
+    text = CASES["limits_messages"]["limits-not-set"]
+    assert message == text + NO_OTHER and detail == {"reason": "limits-not-set", "simpleKeyDetail": text}
+    assert hosted.standin.connections == 0 and not hosted.record.exists() and hosted.local_sent == []
+    save_limits(hosted.home)
+    assert not hosted.ask()[0] and hosted.standin.connections == 1
+
+
+def test_a_limits_file_that_cannot_be_read(hosted):
+    path = hosted.home / CASES["paths"]["limits"]
+    path.write_text("x")
+    message, detail = hosted.refused()
+    text = CASES["limits_messages"]["limits-unreadable"].replace("{path}", str(path))
+    assert detail == {"reason": "limits-unreadable", "simpleKeyDetail": text}
+    assert message.startswith("hosted use is off: /") and message.endswith("--month <US$>`." + NO_OTHER)
+    assert hosted.standin.connections == 0 and not hosted.record.exists()
+
+
+@pytest.mark.parametrize("then", ["raised", "next month"])
+def test_at_the_months_limit_a_hosted_question_is_refused_until_it_is_raised_or_the_month_is_over(hosted, then):
+    now = [time.time()]
+    hosted.start(clock=lambda: now[0])
+    save_limits(hosted.home, month=15000)  # the cost of the stand-in's usual reply
+    assert not hosted.ask()[0]
+    message, detail = hosted.refused()
+    text = CASES["limits_messages"]["month-limit"].replace("{limit}", "0.000015").replace("{counted}", "0.000015")
+    assert message == text + NO_OTHER and detail == {"reason": "month-limit", "simpleKeyDetail": text}
+    assert hosted.standin.connections == 1 and len(rows(hosted.record)) == 1 and hosted.local_sent == []
+    if then == "raised":
+        save_limits(hosted.home, month=15001)
+    else:
+        now[0] += 32 * 86400
+    assert not hosted.ask()[0] and hosted.standin.connections == 2
 
 
 def test_only_the_test_key(hosted):

@@ -219,7 +219,7 @@ _NO_OTHER = "No other model was used."
 _NO_BROKER = "the egress broker is not reachable, so no model call is made. Start it with `cpg/infra/ccg-broker.sh start`; an agent may do this."
 #: per ``simpleKeyReason`` of the broker (``ccg.broker.simplekey.REASONS``): what comes before its own ``simpleKeyDetail``, and the remedy where that has none
 _REFUSED = {"no-key": ("no usable key (key_missing): ", ""), "test-key": ("no usable key (key_missing): ", ""), "unsafe-key": ("no usable key (key_missing): ", _SAVE_KEY),
-            "code-changed": ("", ""), "not-recorded": ("", "Ask again; if it stays, the owner checks that file."),
+            "code-changed": ("", ""), "limits-not-set": ("", ""), "limits-unreadable": ("", ""), "month-limit": ("", ""), "not-recorded": ("", "Ask again; if it stays, the owner checks that file."),
             "not-a-ccg-request": ("the broker sent nothing (body_invalid): ", "Run `cpg/infra/ccg-broker.sh restart` and restart ccg's client: one of them runs older code.")}
 _FAILED = {FailureClass.AUTH: ("key-rejected", "the hosted provider rejected the saved key (HTTP {}). The owner saves a valid one with `llm-gateway/bin/simple-key key`."),
            FailureClass.OUT_OF_CREDIT: ("no-credit", "no credit is left at the hosted provider, or its spending limit is reached (HTTP {}). The owner adds credit or raises the limit there."),
