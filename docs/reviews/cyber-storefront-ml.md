@@ -867,3 +867,19 @@ The coordinator checks by comparison, without another pass, that:
 6. each of these is a test that fails on the code of today, `walk.py` gives the same four results, and all `test_reading_*.py` pass.
 
 If a fix departs from the ones above, the changed function comes back for review. m-42 before the first judge starts; m-43 to m-45 do not hold up the paid call.
+
+### Corrections checked
+
+**Verdict: approve with suggestions.** M-31 to M-35 and m-42 to m-45 are fixed, and the four departures are right. I found no way in which a mark vanishes without judges or the settler, or in which "passed" stands with something missing. Two minors; neither holds up the paid call. Work folder `scratch/opt-c/review-reading/r2/` (hashes: `reviewed.sha256`).
+
+- **`agreed_places`, `Read.due`:** right, and stricter than my fix. In 38,913 random replies with repeated words, the sentences raised, and by whom, are the same as by my own calculation on characters (`due.py`). In 2,400 random replies with judges, no accepted decision lacks an agreed or judged fault, or has one that only one person saw (`fuzz2.py`); the same script finds dozens of such cases in the old code. It found m-46.
+- **`_rule_open`, `_settle`:** right; §3.2 says "instead of its answer". With 5 wrong and 6 lost answers the tally refuses, and with "shop rule:" gives 43 of 54, "not met". If own words stand beside, only a written decision can make the answer right.
+- **`_equal_readings`:** right; copies of a reading, of a replaced one and of a judge's folder are named.
+- **Own-words files only when every reply has a result:** right; a missing result is refused by itself.
+- *Run:* 266 tests pass; `walk.py` as before; `paid-u6b` again 3 of 36; 18 mutants of the changed lines, 16 killed, the other two change no result; the five of m-43 are killed now. The two new sentences in §3.4 say what the code does.
+
+**m-46. "Shop's part is right" can go unsaid if the judges had the reply for another reason.** (`reading_tally._part_left_out`, also in the code reviewed above) Both readers mark "$34.99", which stands in the shop's block and in the agent's sentence, and one marks something else there. The block is then on the judges' sheet, not raised. The decision "agent" is accepted without "shop's part is right:". If both judges call the block a fault, the first result still says "passed"; the second says "failed" and the report names the difference, but with "raised by nobody", although both readers marked it. *Fix:* a sentence on which the readers agree does not count as heard there. Tried (`r2/fixm`): the cases of `fuzz2.py` are gone, and the refusal and judging tests pass.
+
+**m-47. A lost answer that counts as right is not told apart.** With own words beside it and "rule is right:" or `match: true`, "Lost answers by name" shows the same line as for one that counts as wrong. *Fix:* add "counted as right" there. Not tried.
+
+*Nit:* the header of `reading_judges.py` says `DIR/p2atch-*.json`; it should be `DIR/batch-*.json`.
