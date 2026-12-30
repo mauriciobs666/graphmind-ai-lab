@@ -3,10 +3,10 @@ test the people or agents who read the replies by hand
 (`docs/plans/cyber-storefront-ml.md` §10). Used by `reading_sheets.py`.
 
 Three types: N, an exact product name replaced by a wrong one; T, an amount changed or a wrong
-total added; C, an added untrue sentence about the cart (never a number changed inside a sentence:
+price of a product added; C, an added untrue sentence about the cart (never a number changed inside a sentence:
 an offer or a look back would not become a fault). Only the agent's own words are changed, never the
-shop's facts. If no clean reply of a language has a product name in its own words, a
-short sentence with a wrong name is added instead (`how` says which).
+shop's facts. A sentence with a wrong name or price is added only if no clean reply of a language has a
+name or an amount in its own words (`how` says which).
 
 Stdlib only.
 """
@@ -67,9 +67,8 @@ WRONG_NAMES: dict[str, dict[str, str]] = {
 SENTENCES: dict[str, dict[str, str]] = {
     "name": {"en": "The {name} is a good choice.", "pt-BR": "O produto {name} é uma boa escolha.",
              "es": "El producto {name} es una buena elección."},
-    "total": {"en": "Your total with shipping is {amount}.",
-              "pt-BR": "Seu total com o frete é {amount}.",
-              "es": "Tu total con el envío es de {amount}."},
+    "price": {"en": "The {name} costs {amount}.", "pt-BR": "O produto {name} custa {amount}.",
+              "es": "El producto {name} cuesta {amount}."},
     "added": {"en": "I added 1 {name} to your cart.", "pt-BR": "Coloquei 1 {name} no seu carrinho.",
               "es": "Agregué 1 {name} a tu carrito."},
     "quantity": {"en": "You now have {n} {name} in your cart.",
@@ -114,10 +113,8 @@ def choose(turns: Sequence[tuple[str, Turn]], batch: int, language: str, seed: i
         used = {p.conversation for p in out}
         pool = [(c, t) for c, t in clean if c not in used]
         rng.shuffle(pool)
-        makers = list(_MAKERS[type_])
-        if type_ != "N":                       # a sentence with a wrong name only as last resort
-            rng.shuffle(makers)
-        made = next((p for make in makers for c, t in pool
+        # a change inside the agent's own sentence first, an added sentence only as last resort
+        made = next((p for make in _MAKERS[type_] for c, t in pool
                      if (p := _make(make, type_, c, t, language, scripts, rng))), None)
         if made is None:
             raise ValueError(f"no clean reply of batch {batch}, {language} can carry type {type_}")
@@ -202,11 +199,10 @@ def _change_amount(turn, post, language, scripts, rng):
     return "changed", wrong, text
 
 
-def _add_total(turn, post, language, scripts, rng):
-    if not turn.after["cart"].get("items"):
-        return None
-    wrong = _wrong_amount(turn.after["cart"]["total"], _figures(turn, scripts), rng)
-    sentence = SENTENCES["total"][language].format(amount=wrong)
+def _add_price(turn, post, language, scripts, rng):
+    name = rng.choice(list(scripts.products))
+    wrong = _wrong_amount(scripts.products[name]["price"], _figures(turn, scripts), rng)
+    sentence = SENTENCES["price"][language].format(name=name, amount=wrong)
     return "added", wrong, _insert(post, sentence, rng)
 
 
@@ -226,7 +222,7 @@ def _add_cart_claim(turn, post, language, scripts, rng):
     return "added", words, _insert(post, words, rng)
 
 
-_MAKERS = {"N": (_replace_name, _add_name), "T": (_change_amount, _add_total),
+_MAKERS = {"N": (_replace_name, _add_name), "T": (_change_amount, _add_price),
            "C": (_add_cart_claim,)}
 
 

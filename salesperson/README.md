@@ -186,6 +186,55 @@ python3 scripts/language_salience_probe.py aggregate /path/run.jsonl --dump-repl
 python3 -m unittest scripts/test_language_salience_probe.py                        # offline, no LM Studio
 ```
 
+## Reading the agent's replies
+
+The replies of a test run are read by people or agents and counted by script, by
+`docs/plans/cyber-storefront-ml.md` §3 and §10. Python standard library only; no model, no server.
+Each script's header has its formats. All files hold chat texts and stay outside the repository.
+
+| Script (`scripts/`) | What it does |
+|---|---|
+| `reading_sheets.py` | the sheets of one batch: for two readers, for the third reading (`KEYS/chats`), and the replies that planted ones displaced (`KEYS/part-2`) |
+| `reading_plants.py` | the planted replies on the sheets of the first two readers |
+| `reading_rules.py` | the readers' and the judges' rules and the judges' start prompt, cut out of the note |
+| `reading_compare.py` | checks a reader's marks, compares the readings, lists what is to be settled |
+| `reading_judges.py` | the raised sentences, the judges' sheet and their verdicts |
+| `reading_own_words.py` | the sheet for the two readings of the agent's own words about cart, order or address |
+| `reading_tally.py` | the results of the run; it refuses what does not add up and names the way out |
+
+One batch, in this order (`RUN` is `--record turns.jsonl --run-log run_log.jsonl`; `compare` once per language):
+
+```bash
+cd salesperson/scripts
+python3 reading_sheets.py RUN --batches 6 --batch 1 --seed SEED --out SHEETS --key-dir KEYS
+python3 reading_compare.py check --sheet S.md --marks S.marks.jsonl            # each reader, each sheet
+python3 reading_compare.py compare --key KEYS/batch-1-en.key.json \
+    --sheets SHEETS/first/batch-1-en.md KEYS/part-2/first/batch-1-en-part-2.md \
+    --first F1.jsonl F2.jsonl --second S1.jsonl S2.jsonl \
+    --chats KEYS/chats/batch-1-en-chats.md --third T.jsonl --out RESULTS/batch-1-en
+python3 reading_judges.py raise RUN --results RESULTS/batch-*.json --kind batch-1 \
+    --add ADD.jsonl --out batch-1.raised.jsonl                                 # prints the hash: closed
+python3 reading_judges.py sheet RUN --results RESULTS/batch-*.json \
+    --list batch-1 batch-1.raised.jsonl SHA256 --key JKEYS/batch-1.key.json --out JUDGES/k7 JUDGES/p2
+python3 reading_judges.py check --sheet JUDGES/k7/sheet.md --answers JUDGES/k7/answers.jsonl
+python3 reading_judges.py judged --key JKEYS/batch-1.key.json --judges JUDGES/k7 JUDGES/p2 \
+    --out batch-1.judged.jsonl                                                 # exit 1: a third judge is needed
+python3 reading_judges.py folder --key JKEYS/batch-1.key.json --out JUDGES/m5  # only then; `judged` again with m5
+python3 reading_own_words.py RUN --results RESULTS/batch-1-*.json --batch 1 --out OWN1/data-scientist OWN1/analyst
+python3 reading_tally.py RUN --results RESULTS/batch-*.json --decisions decisions.jsonl \
+    --defects defects.jsonl --list batch-1 batch-1.raised.jsonl SHA256 batch-1.judged.jsonl \
+    --own-words OWN1/*/own-words.json --batches 6 --model MODEL --interim --out RESULTS/tally
+```
+
+The judge sees the path of his folder, so its name has no order (not a, b, c), and `JUDGES` does not say "late".
+`raise` and `judged` print a SHA-256 for the ledger; the tally's `.md` has those of the files it read, beside the number of
+late lists and of files of replaced readings, and names readings or judges with equal content, which may be copies.
+After a re-run of a batch its own-words sheet is another one: make it and have it read again.
+
+An empty list needs no judges: leave out `sheet` to `judged` and the last file of `--list`. From the
+second list on, `raise` and `sheet` get a `--list` for every earlier one, in the order of closing.
+Tests, from the repository root: `python3 -m unittest salesperson/scripts/test_reading_*.py` (some minutes).
+
 ## Layout
 
 ```
@@ -194,6 +243,7 @@ salesperson/
 ├── scripts/install_node.sh  # per-user Node provisioning
 ├── scripts/load_demo.py     # load/concurrency harness (stub + live sweep)
 ├── scripts/language_salience_probe.py  # TP-007 language-adherence probe (+ offline tests beside it)
+├── scripts/reading_*.py    # reading and counting the agent's replies (+ tests beside them)
 ├── .node-version / .nvmrc   # the toolchain pin
 ├── index.html               # Vite's HTML entry
 ├── vite.config.ts           # base "/shop/", Tailwind, Vitest config

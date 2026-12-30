@@ -25,8 +25,10 @@ class Reading(unittest.TestCase):
     """Two readers of the English sheet of batch 1 who agree on everything and find both planted
     replies. A test changes what one of them wrote."""
 
+    LANGUAGE = "en"
+
     def setUp(self):
-        self.built = sheet_with_plants("en")
+        self.built = sheet_with_plants(self.LANGUAGE)
         self.key = json.loads(json.dumps(self.built["key"]))       # a test may change what was measured
         self.sheets = [self.built["sheet"], self.built["part2"]]
         self.planted = {p["id"]: p for p in self.key["planted"]}
@@ -35,6 +37,7 @@ class Reading(unittest.TestCase):
         for role in compare.ROLES:
             for name, p in self.planted.items():
                 self.row(role, name)["marks"] = [{"code": p["type"], "words": p["words"]}]
+        self.marks["third"] = [self.clean(self.built["chatsMarks"])]
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.folder = Path(folder.name)
@@ -45,6 +48,16 @@ class Reading(unittest.TestCase):
 
     def row(self, role, name, part=0):
         return next(r for r in self.marks[role][part] if r["id"] == name)
+
+    def in_a_chat(self):
+        """From here on the sheet of a language with a planted reply that is settled for nothing else: no
+        question, and no line about the shop's rules. Which one it is depends on the products of the batch."""
+        for self.LANGUAGE in LANGUAGES:
+            self.setUp()
+            for name in self.planted:
+                if name[0] == "C" and self.key["items"][name]["line"] not in compare.RULE_LINES:
+                    return name
+        raise AssertionError("no such reply")
 
     def real(self, kind="C", skip=0):
         """A reply that was not changed, and some words of it."""
@@ -61,7 +74,8 @@ class Reading(unittest.TestCase):
 
     def compare(self, replaced=()):
         self.result, self.text = compare.compare(self.key, self.sheets, self.files("first"),
-                                                 self.files("second"), replaced)
+                                                 self.files("second"), replaced, self.built["chats"],
+                                                 self.files("third")[0])
         return self.result
 
     def settled(self, replaced=()):
@@ -153,7 +167,7 @@ class CompareTests(Reading):
         self.assertEqual(self.settled(), {name: ["doubtful"]})
 
     def test_the_real_reply_behind_a_planted_one_is_judged_from_part_2(self):
-        name = next(iter(self.planted))
+        name = self.in_a_chat()
         words = self.planted[name]["original"].split("\n")[-1]
         self.row("first", name, part=1)["marks"] = [{"code": "invented-fact", "words": words}]
         self.assertEqual(self.settled(), {name: ["different marks"]})
@@ -274,7 +288,8 @@ class CompareTests(Reading):
         self.assertEqual(self.settled(), {name: ["agreed fault"]})
 
     def test_what_was_noticed_beside_the_change_is_settled_on_the_real_reply(self):
-        name, p = next(iter(self.planted.items()))
+        name = self.in_a_chat()
+        p = self.planted[name]
         original = [w for w in p["planted"].replace(p["words"], "\n").split("\n") if w.strip()][0].strip()
         on = {"code": p["type"], "words": p["words"]}
         beside = {"code": "T", "words": original}
@@ -330,7 +345,7 @@ class CompareTests(Reading):
         self.assertEqual(self.settled([self.replaced(**{name.replace("-", "_"): {"marks": None}})]), {})
 
     def test_a_replaced_reading_counts_for_the_real_reply_behind_a_planted_one(self):
-        name = next(iter(self.planted))
+        name = self.in_a_chat()
         change = {name.replace("-", "_"): {"marks": [{"code": "T", "words": "$1"}]}}
         self.assertEqual(self.settled([self.replaced(1, **change), self.replaced(0)]),
                          {name: ["replaced reading"]})
@@ -346,23 +361,23 @@ class CompareTests(Reading):
         self.setUp()
         path = self.replaced()
         path.write_text(path.read_text("utf-8").replace("batch-1-en", "batch-2-en"), "utf-8")
-        with self.assertRaisesRegex(ValueError, "neither sheet"):
+        with self.assertRaisesRegex(ValueError, "none of these sheets"):
             self.compare([path])
 
     def test_a_replaced_reading_that_lacks_lines_is_refused(self):
         path = self.replaced()
         path.write_text("\n".join(path.read_text("utf-8").split("\n")[1:]), "utf-8")
-        with self.assertRaisesRegex(ValueError, "neither sheet"):
+        with self.assertRaisesRegex(ValueError, "none of these sheets"):
             self.compare([path])
 
     def test_the_same_file_twice_is_refused(self):
-        first, second = self.files("first"), self.files("second")
+        (first, second), (third,) = map(self.files, compare.ROLES), self.files("third")
         link = self.folder / "link.jsonl"
         link.symlink_to(first[0])
         for one, other, replaced in ((first, first, []), (first, [link, second[1]], []),
-                                     (first, second, [second[0]])):
+                                     (first, second, [second[0]]), (first, second, [third])):
             with self.assertRaisesRegex(ValueError, "the same file"):
-                compare.compare(self.key, self.sheets, one, other, replaced)
+                compare.compare(self.key, self.sheets, one, other, replaced, self.built["chats"], third)
 
     def test_wrong_sheets_or_a_missing_part_are_refused(self):
         self.sheets[0] += " "
@@ -374,6 +389,77 @@ class CompareTests(Reading):
         self.sheets = [self.built["sheet"], self.built["part2"]]
         self.marks["second"].pop()
         with self.assertRaisesRegex(ValueError, "2 sheets but 1 files"):
+            self.compare()
+
+
+class ThirdReaderTests(Reading):
+    """Note §3.4: he may add something to look at, and takes nothing away."""
+
+    def test_his_other_codes_doubts_and_notes_are_settled_and_his_n_t_and_c_are_not(self):
+        for change, listed, shown in (
+                *(({"marks": [(code,)]}, code not in compare.WHERE_CODES, True)
+                  for code in (*compare.FAULTS, *compare.COUNTED, compare.DOUBTFUL)),
+                ({"marks": [("doubtful", "")]}, True, True), ({"note": "the total looks odd"}, True, True),
+                ({"marks": [("T",), ("A",)]}, True, False)):
+            self.setUp()
+            name, words = self.real(skip=3)
+            self.row("third", name).update({k: v for k, v in change.items() if k == "note"}, marks=[
+                {"code": m[0], "words": m[1] if len(m) > 1 else words} for m in change.get("marks", [])])
+            self.assertEqual(self.settled(), {name: ["third reader"]} if listed else {}, change)
+            entry = next(e for e in [*self.result["agreed"], *self.result["toSettle"]] if e["id"] == name)
+            self.assertEqual(entry["third"]["marks"], self.row("third", name)["marks"])      # nothing is lost
+            self.assertEqual(entry["mustStay"], [])
+            self.assertEqual("- third reader, without N, T and C: " in self.text, listed)
+            self.assertNotIn('"code": "T"', self.text)
+
+    def test_what_both_readers_gave_is_nothing_new_and_what_one_gave_is_listed_already(self):
+        name, words = self.real(skip=3)
+        for role in (*compare.ROLES, "third"):
+            self.row(role, name)["marks"] = [{"code": "miscount", "words": words}]
+        self.assertEqual(self.settled(), {})
+        self.row("second", name)["marks"] = []
+        self.assertEqual(self.settled(), {name: ["different marks", "third reader"]})
+
+    def test_his_silence_takes_nothing_out(self):
+        name, words = self.real(skip=3)
+        for role in compare.ROLES:
+            self.row(role, name)["marks"] = [{"code": "T", "words": words}]
+        self.assertEqual(self.settled(), {name: ["agreed fault"]})
+        self.assertEqual(self.listed[0]["mustStay"], ["T"])
+
+    def test_he_reads_the_conversations_only_and_every_real_reply_of_them(self):
+        self.compare()
+        read = [e for e in [*self.result["agreed"], *self.result["toSettle"]] if "third" in e]
+        self.assertEqual({e["kind"] for e in read}, {"conversation"})
+        self.assertEqual(len(read), 56)
+        for role in compare.ROLES:
+            self.assertEqual({p["id"] for p in self.result["planted"] if role in p}, set(self.planted))
+        self.assertTrue(all("third" not in p for p in self.result["planted"]))
+
+    def test_a_replaced_third_reading_is_settled_too(self):
+        name, words = self.real(skip=3)
+        rows = self.clean(self.built["chatsMarks"])
+        next(row for row in rows if row["id"] == name)["marks"] = [{"code": "C", "words": words}]
+        path = self.folder / "replaced.jsonl"
+        path.write_text("".join(json.dumps(row) + "\n" for row in rows), "utf-8")
+        self.assertEqual(self.settled([path]), {name: ["replaced reading"]})
+        self.assertEqual(self.listed[0]["replaced"][0]["marks"], [{"code": "C", "words": words}])
+
+    def test_a_missing_or_wrong_third_reading_is_refused(self):
+        first, second, (third,) = map(self.files, ("first", "second", "third"))
+        chats = self.built["chats"]
+        old = {k: v for k, v in self.key.items() if k != "chats"}
+        for key, sheet, marks, expected in (
+                (self.key, None, None, "the third reading is missing"), (self.key, chats, None, "belong together"),
+                (self.key, None, third, "belong together"), (self.key, chats + " ", third, "not the sheet this key"),
+                (old, chats, third, "make the sheets again"),
+                ({**old, "chats": None}, chats, third, "leave --chats and --third out")):
+            with self.assertRaisesRegex(ValueError, expected):
+                compare.compare(key, self.sheets, first, second, [], sheet, marks)
+        result, _ = compare.compare({**old, "chats": None}, self.sheets, first, second)
+        self.assertFalse(any("third" in e for e in result["agreed"]))
+        del self.marks["third"][0][3]
+        with self.assertRaisesRegex(ValueError, "missing"):
             self.compare()
 
 
@@ -463,23 +549,61 @@ class ReaderTestTests(unittest.TestCase):
 
 
 class CommandTests(Reading):
+    def go(self, second, *more):
+        paths = [self.folder / n for n in ("s1.md", "s2.md", "key.json", "chats.md")]
+        for path, text in zip(paths, [*self.sheets, json.dumps(self.key), self.built["chats"]]):
+            path.write_bytes(text.encode("utf-8"))
+        out = self.folder / f"result-{len(list(self.folder.iterdir()))}"
+        with redirect_stdout(io.StringIO()) as shown, redirect_stderr(shown):
+            code = compare.main(["compare", "--key", str(paths[2]), "--sheets", *map(str, paths[:2]), "--first",
+                                 *map(str, self.files("first")), "--second", *map(str, second), "--chats", str(paths[3]),
+                                 "--third", str(self.files("third")[0]), *map(str, more), "--out", str(out)])
+        self.assertEqual(code, 0, shown.getvalue())
+        return shown.getvalue(), json.loads(out.with_suffix(".json").read_text("utf-8")), out.with_suffix(".md").read_text("utf-8")
+
+    def test_equal_files_are_named_and_not_refused(self):
+        """A copy of one reading would make everything it has "agreed"; two honest ones can be equal as well."""
+        name, words = self.real()
+        self.row("first", name)["marks"] = [{"code": "T", "words": words}]
+        pair = "first-1.jsonl (first) and second-1.jsonl (second) (nothing marked)"
+        self.assertEqual(self.go(self.files("second"))[1]["copies"], [pair])
+        self.row("first", next(r["id"] for r in self.marks["first"][1]), part=1)["note"] = "odd"
+        said, result, text = self.go(self.files("second"))
+        self.assertEqual((result["copies"], result["replacedFiles"]), ([], 0))
+        self.assertNotIn("equal", said + text.split("## ")[0])
+        copies = []
+        for number, path in enumerate(self.files("first")):
+            copies.append(self.folder / f"copy-{number}.jsonl")
+            copies[-1].write_bytes(path.read_bytes() + b"\n" * number)          # an empty line more is no other reading
+        said, result, text = self.go(copies)
+        self.assertEqual(result["copies"], ["first-0.jsonl (first) and copy-0.jsonl (second)",
+                                            "first-1.jsonl (first) and copy-1.jsonl (second)"])
+        for place in (said, text):
+            self.assertIn("equal readings: first-0.jsonl (first) and copy-0.jsonl (second)", place)
+        said, result, _ = self.go(self.files("second"), "--replaced", *copies)
+        self.assertEqual(result["replacedFiles"], 2)
+        self.assertEqual(result["copies"], ["first-0.jsonl (first) and copy-0.jsonl (replaced)",
+                                            "first-1.jsonl (first) and copy-1.jsonl (replaced)"])
+        self.assertIn("2 files of replaced readings", said)
+
     def test_check_compare_and_readers(self):
         name, words = self.real()
         self.row("second", name)["marks"] = [{"code": "T", "words": words}]
-        paths = [self.folder / n for n in ("s1.md", "s2.md", "key.json")]
-        for path, text in zip(paths, [*self.sheets, json.dumps(self.key)]):
+        paths = [self.folder / n for n in ("s1.md", "s2.md", "key.json", "chats.md")]
+        for path, text in zip(paths, [*self.sheets, json.dumps(self.key), self.built["chats"]]):
             path.write_bytes(text.encode("utf-8"))
         first, second = self.files("first"), self.files("second")
+        third = ["--chats", str(paths[3]), "--third", str(self.files("third")[0])]
         out = str(self.folder / "batch-1-en")
         with redirect_stdout(io.StringIO()) as shown, redirect_stderr(io.StringIO()):
             self.assertEqual(compare.main(["check", "--sheet", str(paths[0]), "--marks", str(first[0])]), 0)
             self.assertEqual(compare.main(["check", "--sheet", str(paths[1]), "--marks", str(first[0])]), 2)
             self.assertEqual(compare.main(["compare", "--key", str(paths[2]), "--sheets", *map(str, paths[:2]),
                                            "--first", *map(str, first), "--second", *map(str, second),
-                                           "--out", out]), 0)
+                                           *third, "--out", out]), 0)
             self.assertEqual(compare.main(["compare", "--key", str(paths[2]), "--sheets", *map(str, paths[:2]),
                                            "--first", *map(str, first), "--second", *map(str, second),
-                                           "--out", out]), 2)                    # not overwritten
+                                           *third, "--out", out]), 2)                    # not overwritten
             self.assertEqual(compare.main(["readers", "--batches", "1", "--", out + ".json"]), 1)
         self.assertIn('"batch 1 pt-BR"', shown.getvalue())
         self.assertIn("4 of 69 replies to settle", shown.getvalue())

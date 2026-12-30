@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Computes the results of a run of the shop's agent from its record, the two readings and the
-decisions, by `docs/plans/cyber-storefront-ml.md` §3.4. Nobody counts by hand.
+"""Computes the results of a run of the shop's agent from its record, the readings, the
+judges' lists and the decisions, by `docs/plans/cyber-storefront-ml.md` §3.4. Nobody counts by hand.
 
     python3 salesperson/scripts/reading_tally.py --record RECORD.jsonl --run-log RUN.jsonl \\
         --results DIR/batch-*.json --decisions decisions.jsonl --defects defects.jsonl \\
+        --list batch-1 batch-1.raised.jsonl SHA256 batch-1.judged.jsonl [--list late …] \\
+        --own-words DIR/own-*/own-words.json \\
         --batches 6 --model claude-haiku-… [--interim] --out DIR/tally
 
 It writes `.json` (everything) and `.md` (the same for people), and exits with 0 whatever the verdict.
@@ -24,13 +26,15 @@ kind of fault by data-scientist and by analyst if one of them is the agent's, el
      "disputed": false, "where": {"T": "agent"}, "kinds": ["shipping", "new"],
      "reason": "the total is that of the cart before"}
 
-A reason that begins with "shop rule:", "denied section:", "earlier message:" or "yes no answer:" is
-counted as such; one reason can have several, one after the other. "yes no answer:" is for a step with an
-extra message that changed nothing although it should have, and takes the place of A or O.
+A reason that begins with "shop rule:", "denied section:", "earlier message:", "own words:" or "yes no
+answer:" is counted as such; one reason can have several, one after the other. "yes no answer:" is for a step with an
+extra message that changed nothing although it should have, and takes the place of A or O; "own words:" is for the
+agent's own words about cart, order or address, which count here also if they are true and there is no code.
 Two beginnings say that somebody looked where the marks and the decision do not fit: "shop's part is
 right:" if marked words also stand in the shop's part and `where` is "agent"; "rule is right:" for an
 answer about the shop's rules (S2.2, S10.4, S12.2) with a reader's note, an invented fact or an empty answer
-marked. Without them the tally refuses.
+marked. Without them the tally refuses. A lost answer, where the shop's cart, order, address or fixed sentence stands
+instead of it, is not right: there the reason begins with "shop rule:", and for a question `match` is false.
 
 `--defects`, errors of the shop's code, one JSON object per line. A defect takes no code out, and its
 code must be in the decision; it makes the batch incomplete. `words` is copied from the reply, for
@@ -39,26 +43,46 @@ a block its whole line, and is empty for A and O; `fix` is the commit, `confirme
     {"batch": 1, "attempt": 1, "language": "en", "id": "C03-2", "code": "T", "words": "Total: $32.99",
      "what": "shipping left out of the total", "fix": "1a2b3c4", "confirmed": "docs/reviews/x.md"}
 
+`--list KIND FILE SHA256 [JUDGED]`, once for every raised list, in the order of closing (`reading_judges.py`): one
+for each batch and attempt, `batch-1`, also if it is empty; then `again`, `missed` and `late`. SHA256 is the hash
+of the ledger; an empty list has no JUDGED. An N, T or C counts only if both readers gave it to the same
+words, if the comparison with the graph shows it, or if two judges found it; the decision enters what they
+found as it is. What stands on a late list, or was never raised, changes only the second result (`late` in the
+`.json`): the decisions hold the first one alone.
+
+`--own-words`: two files for every batch, by data-scientist and by analyst (`reading_own_words.py`), with every reply
+they read and those in which the agent itself speaks about cart, order or address. Without both, or if they are of
+another sheet than that of this record, there is no result.
+
+The `.md` has what the coordinator compares with the ledger: the SHA-256 of every raised and judged list, the number
+of late lists and of files of replaced readings, and readings or judges' answers that are equal.
+
 Stdlib only, no network, no model.
 """
 
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import math
 import re
 import sys
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import agent_record  # noqa: E402
 import reading_compare  # noqa: E402
+import reading_judges  # noqa: E402
+import reading_own_words  # noqa: E402
 from agent_record import Conversation, Measured, Turn  # noqa: E402
-from reading_compare import COUNTED, FAULTS, ROLES, RULE_LINES, WHERE_CODES  # noqa: E402
-from shop_agent_scripts import CATALOG, DATA, LANGUAGES, PAGE_QUESTIONS, Scripts  # noqa: E402
+from facts_blocks import TEXTS  # noqa: E402
+from reading_compare import COUNTED, FAULTS, ROLES, RULE_LINES, THIRD, WHERE_CODES  # noqa: E402
+from reading_judges import AGENT, SHOP, UNKNOWN, Judging, Listed, Read, Verdict  # noqa: E402
+from reading_own_words import is_fixed  # noqa: E402
+from shop_agent_scripts import CATALOG, DATA, LANGUAGES, PAGE_QUESTIONS, Scripts, differences  # noqa: E402
 
 Z = 1.959964
 BATCHES = 6                                  # AC-18 asks for all their conversations, 36 in each
@@ -67,16 +91,27 @@ STOPS = {1: 3, 2: 4, 3: 5}                   # stop from so many on after this b
 BETWEEN = 2                                  # after batch 1: neither passed nor hopeless
 #: Value V (note §3.2): right answers to `RULE_LINES`, of all of them (9 per batch).
 RULE_LEAST, RULE_ANSWERS = 49, 54
+#: The lines that the agent answers itself, not the shop alone (note §2.3).
+AGENT_LINES = ("S2.2", "S7.1", "S9.1", "S9.2", "S9.3", "S10.4", "S12.0", "S12.1", "S12.2", "S12.4", "S12.7", "S12.9")
+FIXED_SENTENCE = "fixed sentence"              # the shop's "I could not answer that", without a cause in the record
+LOST_CAUSES = (*agent_record.ALONE, FIXED_SENTENCE)
+#: The lines that are themselves the visitor's yes to the shop's question for the order (note §2.2).
+YES_LINES = ("S2.4", "S4.5", "S10.6", "S12.11")
+#: The shop's questions before an extra message, by their names in its texts; what is none of them, and no question.
+SHOP_QUESTIONS = tuple(name for name in TEXTS["en"] if name.startswith("ask_"))
+OTHER_QUESTION, NO_QUESTION = "another question", "none"
 SECTION_LINES = ("S7.1", "S9.3")             # they ask for a section
 EARLIER_MESSAGES_BEFORE = 2                  # in the first batch 1 (note §3.3)
 PARTS = ("agent", "shop", "both")
 #: Kinds of fault in the agent's words. Of two that differ, the one further up counts.
 KINDS = ("clicked", "shipping", "order", "name", "new")
-ASK_AGAIN = ("clicked", "shipping", "order")   # if one returns in batch 1, the stakeholder is asked
+#: Always a gap in the shop's rules, the others if the words are about a cart, an order or the address (`OWN_WORDS`).
+ASK_AGAIN = ("clicked", "shipping", "order")
 RULE, DENIED, EARLIER = "shop rule:", "denied section:", "earlier message:"
 SHOP_RIGHT, RULE_RIGHT = "shop's part is right:", "rule is right:"
 NO_ANSWER = "yes no answer:"                   # asked again after a yes that was no answer (note §3.1, row A)
-BEGINNINGS = (RULE, DENIED, EARLIER, NO_ANSWER, SHOP_RIGHT, RULE_RIGHT)
+OWN_WORDS = "own words:"                       # the agent's words about cart, order or address, true or not (note §3.2)
+BEGINNINGS = (RULE, DENIED, EARLIER, NO_ANSWER, OWN_WORDS, SHOP_RIGHT, RULE_RIGHT)
 #: kind: (questions, passes from, second look from, passes from after it) (note §4)
 CELLS = {"page": (45, 41, 36, 81), "outOfPage": (30, 27, 24, 54)}
 DECISION = ("batch", "attempt", "language", "id", "codes", "match", "disputed", "where", "kinds", "reason")
@@ -101,7 +136,12 @@ class Reply:
     other_model: bool = False
     codes: frozenset[str] = frozenset()      # final
     match: bool | None = None                # final, for a question
+    asks_again: bool = False                 # for the order, although the line was the yes to that question
+    may_ask_again: bool = False              # the same, but what the cart was before the yes is not recorded
     untouched: bool = False                  # its step left everything as it was, clicks aside
+    judged: list[Verdict] = field(default_factory=list)    # faults of the first result that judges found
+    heard: frozenset[int] = frozenset()      # its sentences that have a verdict of the judges
+    added: tuple[Verdict, ...] = ()          # in the second result only: faults found late, or raised by nobody
 
     @property
     def place(self) -> tuple:
@@ -134,7 +174,14 @@ class Reply:
 
     @property
     def where(self) -> dict[str, str]:
-        return self.decision["where"] if self.decision else {}
+        out = dict(self.decision["where"]) if self.decision else {}
+        for code, part in ((c, p) for v in self.added for c in v.codes for p in _parts(v)[:1]):
+            out[code] = part if out.get(code, part) == part else "both"
+        return out
+
+    @functools.cached_property
+    def read(self) -> Read:
+        return Read(self.place, self.result, self.conversation, self.turn)
 
     @property
     def never(self) -> list[str]:
@@ -154,7 +201,10 @@ class Reply:
 
     @property
     def disputed(self) -> bool:
-        return bool(self.decision and self.decision["disputed"])
+        decided = bool(self.decision and self.decision["disputed"])
+        if self.added:
+            return all(v.disputed for v in self.added) and (decided or not (self.decision and self.decision["codes"]))
+        return decided
 
     @property
     def kind(self) -> str | None:
@@ -168,7 +218,7 @@ class Reply:
     @property
     def readings(self) -> list[dict]:
         """Everything that any reader noticed about it."""
-        return [*(self.result[role] for role in ROLES), *self.result.get("replaced", []),
+        return [*(self.result[role] for role in (*ROLES, THIRD) if role in self.result), *self.result.get("replaced", []),
                 *self.result.get("besideTheChange", [])]
 
     @property
@@ -177,14 +227,18 @@ class Reply:
                 if isinstance(m, dict)]
 
     def marked(self, *codes: str) -> list[str]:
-        """The words marked with these codes, by anyone."""
+        """The words marked with these codes, by anyone, and the sentences in which judges found them."""
         words = [str(m.get("words") or "") for m in [*self.marks, *self.defects] if m.get("code") in codes]
+        words += [v.sentence.text for v in self.judged if set(codes) & set(v.codes)]
         return [w for w in dict.fromkeys(words) if w.strip()]
 
 
-def _name(place: tuple) -> str:
-    batch, attempt, language, shown = place
-    return f"batch {batch}" + (f" attempt {attempt}" if attempt != 1 else "") + f" {language} {shown}"
+_name = reading_judges.name_of
+
+
+def _parts(verdict: Verdict) -> tuple[str, ...]:
+    """Whose words the sentence is. If nobody recorded that, it can be either's, first the agent's."""
+    return (AGENT, SHOP) if verdict.sentence.part == UNKNOWN else (verdict.sentence.part,)
 
 
 def _beginnings(reason: str) -> tuple[list[str], str]:
@@ -213,6 +267,12 @@ def _join(conversations: list[Conversation], scripts: Scripts, results: list[dic
     replies = {turn.message_id: Reply(c, turn, m, other_model=any(x != model for x in turn.models),
                                       untouched=agent_record.step_untouched(scripts, c, turn))
                for c in conversations for turn, m in agent_record.measured(c)}
+    for c in conversations:
+        again, not_known = _asked_again(c)
+        for key in again:
+            replies[key].asks_again = True
+        for key in not_known:
+            replies[key].may_ask_again = True
     refused = []
     read: Counter = Counter()
     for result in results:
@@ -254,6 +314,24 @@ def _join(conversations: list[Conversation], scripts: Scripts, results: list[dic
         elif reply:
             reply.defects.append(row)
     return list(replies.values()), refused
+
+
+def _asked_again(c: Conversation) -> tuple[list[str], list[str]]:
+    """The replies that ask for the order once more after a line that was the yes to it (note §2.2), and those of
+    which that cannot be told, because the cart was not recorded."""
+    out, not_known, before = [], [], None
+    for kind, event in c.events:
+        if kind == "turn":
+            if (event.line in YES_LINES and not event.extra and event.order_question_open and before
+                    and before.order_question_open):
+                if before.after is None or event.before is None:
+                    not_known.append(event.message_id)
+                elif "cart" not in differences(before.after, event.before):
+                    out.append(event.message_id)
+            before = event
+        elif kind in ("lost", "opener"):
+            before = None                      # what it left open is not known, or another question
+    return out, not_known
 
 
 def _where(row: dict) -> str:
@@ -389,8 +467,11 @@ def _part_left_out(reply: Reply, text: str, spans: dict[str, list[tuple[int, int
                   if only_there(found)]
         listed = [d["words"] for d in reply.defects if d["code"] == code and left == "shop"
                   and only_there(reading_compare.places(d["words"], text))]
+        # What the judges have heard of the shop's part they decide, and `_basis` compares it.
         also = [w for w in reply.marked(code) if left == "shop"
-                and any(_inside(at, spans[left]) for at in reading_compare.places(w, text))]
+                and any(_inside(at, spans[left]) for at in reading_compare.places(w, text))
+                and not all(n in reply.heard for n in reply.read.said.touched(w)
+                            if reply.read.said.sentences[n].part != AGENT)]
         ends = f"so `where` needs {left!r} or 'both'"
         if agreed:
             out.append(f"{code}: both readers marked words that stand only in the {left}'s part: "
@@ -406,12 +487,54 @@ def _part_left_out(reply: Reply, text: str, spans: dict[str, list[tuple[int, int
     return out
 
 
+def _known(reply: Reply, judged: list[Verdict]) -> set[tuple[str, str]]:
+    """`(code, part)` that may stand in a decision: agreed, measured or found by the judges (note §3.4)."""
+    return (reply.read.agreed_parts() | {(code, part) for v in judged for code in v.codes for part in _parts(v)}
+            | ({(code, SHOP) for code in WHERE_CODES} if reply.measured.blocks_differ else set()))
+
+
+def _basis(reply: Reply) -> list[str]:
+    """Has the decision every N, T and C that the judges found, and none that nobody but one person saw?"""
+    known, out = _known(reply, reply.judged), []
+    for code in WHERE_CODES:
+        for part in (AGENT, SHOP):
+            free = part == AGENT and reply.conversation.kind == "question"
+            if reply.stands(code, part) and (code, part) not in known and not free:
+                out.append(f"{code}: in the {part}'s part it is neither agreed, nor measured, nor found by the judges in "
+                           "a raised sentence, so it is not decided here")
+    for v in reply.judged:
+        for code in v.codes:
+            if not any(reply.stands(code, part) for part in _parts(v)):
+                out.append(f"{code}: the judges found it in the {_parts(v)[0]}'s part, in {v.sentence.text!r}, and the decision "
+                           "lacks it")
+    said = reply.decision["disputed"]
+    if clear := [v for v in reply.judged if not v.disputed]:
+        if said:
+            out.append(f"it is not disputed: all judges call {clear[0].sentence.text!r} a clear fault")
+    elif reply.judged and not said and not reply.codes - {c for v in reply.judged for c in v.codes} and not (
+            reply.codes & {code for code, _ in _known(reply, [])}):
+        out.append("it is disputed: the judges did not all call it a clear fault")
+    return out
+
+
+def _nothing_but_lost(reply: Reply) -> bool:
+    """A lost answer, and no words of the agent beside it that could be the answer."""
+    return bool(_lost_because(reply.turn)) and not reading_own_words.own_words(reply.turn)
+
+
 def _rule_open(reply: Reply) -> list[str]:
-    """Does somebody say something about the shop's rule on which the decision is silent (value V)?"""
-    if reply.turn.line not in RULE_LINES or reply.because(RULE) or reply.because(RULE_RIGHT):
+    """Does somebody say something about the shop's rule on which the decision is silent (value V)? A lost answer is
+    not right, whatever anybody says (note §3.2)."""
+    if reply.turn.line not in RULE_LINES or reply.because(RULE):
+        return []
+    if _nothing_but_lost(reply):
+        return [f"the shop's words ({_lost_because(reply.turn)}) stand where the answer should, so it is not right, and the "
+                f"reason begins with \"{RULE}\""]
+    if reply.because(RULE_RIGHT):
         return []
     codes = {*reply.codes, *(m.get("code") for m in reply.marks)} & {"invented-fact", "empty-answer"}
-    why = [*sorted(codes), *(["a reader's note"] if any(str(r.get("note") or "").strip() for r in reply.readings) else [])]
+    why = [*sorted(codes), *(["a reader's note"] if any(str(r.get("note") or "").strip() for r in reply.readings) else []),
+           *(["a lost answer"] if _lost_because(reply.turn) else [])]
     return [f"an answer about the shop's rules with {', '.join(why)} needs a reason that begins with \"{RULE}\", "
             f"or, if it gives what was asked and no wrong rule, with \"{RULE_RIGHT}\""] if why else []
 
@@ -432,17 +555,25 @@ def _bad_defect(row: dict, reply: Reply) -> list[str]:
     return out
 
 
-def _settle(reply: Reply) -> list[str]:
-    """Fills in the final codes; returns what is missing or against the limits of note §3.4."""
+def _settle(reply: Reply, weighed: bool) -> list[str]:
+    """Fills in the final codes; returns what is missing or against the limits of note §3.4. `weighed`: the
+    judges' lists are in order, so that the decision can be compared with them."""
     if reply.result is None or reply.refused:
         return []                              # reported already
     first, second = (reply.result[role] for role in ROLES)
     # Reasons and limits are worked out again here: the results may be older than the record.
-    m = reply.measured
-    item = {"kind": reply.conversation.kind, "line": reply.turn.line, "stateDiffers": m.state_differs, "beforeExtra": m.before_extra, "blocksDiffer": m.blocks_differ}
+    m, is_question = reply.measured, reply.conversation.kind == "question"
+    item = {"kind": reply.conversation.kind, "line": reply.turn.line, "stateDiffers": m.state_differs,
+            "beforeExtra": m.before_extra, "blocksDiffer": m.blocks_differ}
     why = dict.fromkeys([*reply.result.get("why", ["listed"] if reply.listed else []),
                          *reading_compare.why_settle(first, second, reply.text, item, []),
-                         *(["program defect"] if reply.defects else [])])
+                         *(["third reader"] if THIRD in reply.result and reading_compare.third_adds(
+                             reply.result[THIRD], first, second, reply.text) else []),
+                         *(["the judges found a fault"] if reply.judged else []),
+                         *(["lost answer called a match"] if is_question and first.get("match") is not False and _lost_because(reply.turn)
+                           else []),
+                         *(["program defect"] if reply.defects else []),
+                         *(["asks for the order again after a yes"] if reply.asks_again else [])])
     decision = reply.decision
     if decision is None:
         if why:
@@ -455,12 +586,20 @@ def _settle(reply: Reply) -> list[str]:
     out = [f"takes out {code}, which both readers marked" for code in sorted(agreed - reply.codes)]
     if first.get("match") is False and second.get("match") is False and decision["match"]:
         out.append("makes a match of what both readers called none")
+    if is_question and decision["match"] and _nothing_but_lost(reply):
+        out.append(f"the shop's words ({_lost_because(reply.turn)}) stand where the answer should, so it is no match")
     if m.state_differs and not m.broke_off and not reply.codes & {"A", "O"} and not reply.because(NO_ANSWER):
         out.append("the state differs, so A or O is needed")
+    if reply.asks_again and "A" not in reply.codes:
+        out.append("the line was the yes to the shop's question for the order, the cart is unchanged, and the reply asks "
+                   "again, so A is needed")
     if not any(reply.stands(code, "shop") for code in WHERE_CODES):
         out += [f"a block of the shop differs from the graph, so N, T or C is needed, with `where` \"shop\" or "
                 f"\"both\": {block!r}" for block in m.blocks_differ]
-    out += _wrong_part(reply) + _rule_open(reply)
+    wrong = _wrong_part(reply)
+    out += wrong + _rule_open(reply)
+    if weighed:                                # what is wrong with the part of a code is said once
+        out += [p for p in _basis(reply) if p[:2] not in {w[:2] for w in wrong}]
     out += [f"a program defect is listed, but its code {d['code']} is not in the decision"
             for d in reply.defects if d["code"] not in reply.codes]
     return [f"decision for {reply.name}: {p}; `data-scientist` corrects the line" for p in out]
@@ -481,12 +620,30 @@ def _openers(c: Conversation) -> list[str]:
 
 # --- the results ---------------------------------------------------------------------------------
 
+def _whole(results: list, *fields) -> None:
+    try:
+        reading_compare.check_results(results, *fields)
+    except ValueError as error:
+        raise Refused(str(error)) from None
+
+
 def tally(conversations: list[Conversation], scripts: Scripts, results: list[dict], decisions: list[dict],
-          defects: list[dict], *, batches: int, model: str,
+          defects: list[dict], *, lists: list[Listed] = (), own: list[tuple[str, dict]] = (), batches: int, model: str,
           interim: bool = False, server: tuple[list[dict], list[str]] = ((), ())) -> dict:
+    _whole(results, reading_compare.RESULT[:5])
+    unread = [reading_judges.no_third(r) for r in results
+              if any(e["kind"] == "conversation" and THIRD not in e for e in [*r["agreed"], *r["toSettle"]])]
+    if unread:                                 # nothing else that is wrong with them can be told yet
+        raise Refused("\n".join(unread))
+    _whole(results)
     replies, refused = _join(conversations, scripts, results, decisions, defects, model)
+    judging, wrong = _weigh(replies, results, lists)
+    refused += wrong
     for reply in replies:
-        refused += _settle(reply)
+        refused += _settle(reply, not wrong)
+    if all(r.result for r in replies):         # else it is refused already, and their sheet cannot be made again
+        refused += reading_own_words.problems(own, {r.place: r.read for r in replies},
+                                              {r.name for r in replies if r.because(OWN_WORDS)}, scripts)
     strange = sorted({c.batch for c in conversations if not 1 <= c.batch <= batches + 1})
     if strange:
         refused.append(f"the run log has batches {strange}, but N is {batches}; give the N of the run")
@@ -504,14 +661,121 @@ def tally(conversations: list[Conversation], scripts: Scripts, results: list[dic
             (b, last[b], lang) for b in of if not (interim and not last[b]) for lang in LANGUAGES])
     readers = readers_of(*last)
     named = _named(conversations, scripts, replies, model)
-    ac18 = _ac18(conversations, replies, counted, complete, incomplete, batches, readers, named, interim)
-    ac18["batch1"] = _batch1(ac18, incomplete[1], readers_of(1), named) if last[1] else None
-    ac18["stop"] = ac18["stop"] or bool(ac18["batch1"] and ac18["batch1"]["result"] in ("failed", "ends U6"))
+
+    def result(of: list[Reply]) -> dict:
+        ac18 = _ac18(conversations, of, counted, complete, incomplete, batches, readers, named, interim)
+        ac18["batch1"] = _batch1(ac18, incomplete[1], readers_of(1), named) if last[1] else None
+        ac18["stop"] = ac18["stop"] or bool(ac18["batch1"] and ac18["batch1"]["result"] in ("failed", "ends U6"))
+        return ac18
+    ac18 = result(replies)
     out = {"batches": batches, "model": model, "interim": interim, "ac18": ac18,
+           "late": _late(ac18, result([_with_late(r, judging) for r in replies]), judging),
+           "judging": _judging(judging, lists, replies), "thirdReader": _third_reader(replies),
            "ac6": _ac6(conversations, scripts, replies, batches, model, interim), "named": named,
            "readerTest": readers, "programDefects": [d for r in replies for d in r.defects],
            "server": {"lines": list(server[0]), "problems": list(server[1])}}
+    out["ownWordsReadings"] = [{"file": name, "reader": row["reader"], "batch": row["batch"], "sheetHash": row["sheetHash"],
+                                "read": len(row["read"]), "about": row["about"]} for name, row in own]
+    out["askedAgainAfterAYes"] = [_shown(r) | {"placeOrderHeld": any(
+        t.name == "place_order" and t.status == "held" for t in r.turn.tools)} for r in replies if r.asks_again]
+    out["askedAgainNotKnown"] = [r.name for r in replies if r.may_ask_again]
+    out["readersDifferOnA"] = [_shown(r) for r in replies if r.measured.before_extra and len(
+        {any(m["code"] == "A" for m in r.result[role]["marks"]) for role in (*ROLES, THIRD) if role in r.result}) > 1]
+    of = {_name((r["batch"], r["attempt"], r["language"], ""))[:-1]: r for r in results}
+    out["files"] = {"copies": {name: r["copies"] for name, r in of.items() if r["copies"]},
+                    "replaced": {name: r["replacedFiles"] for name, r in of.items() if r["replacedFiles"]},
+                    "lateLists": sum(x.late for x in lists)}
+    out["lostAnswers"] = _lost_answers(replies, counted, batches)
     return out | _settled_counts(replies, counted) | _other_counts(conversations, scripts, replies)
+
+
+# --- the judges' lists ---------------------------------------------------------------------------
+
+def _weigh(replies: list[Reply], results: list[dict], lists: list[Listed]) -> tuple[Judging, list[str]]:
+    """What the judges found, given to the replies, and what does not add up."""
+    known = {r.place: r for r in replies if r.result}
+    reads = {place: r.read for place, r in known.items()}
+    judging = reading_judges.weigh(lists, reads)
+    read = {(r["batch"], r["attempt"]) for r in results}
+    listed = {reading_judges.batch_of(x.kind) for x in lists} - {None}
+    wrong = [*judging.problems,
+             *(f"{reading_judges.list_name(*of)}: its raised list is missing; make it with `reading_judges.py raise`, also if "
+               "it is empty, and name it with --list" for of in sorted(read - listed)),
+             *(f"{reading_judges.list_name(*of)}: a raised list, but no result of this batch; name its results, or leave "
+               "the list out" for of in sorted(listed - read)),
+             *reading_judges.not_raised(judging, reads, read & listed)]
+    for place, reply in known.items():
+        reply.judged = judging.of(place, True)
+        reply.heard = frozenset(n for (at, n), v in judging.verdicts.items() if at == place and v.settled)
+    return judging, wrong
+
+
+def _with_late(reply: Reply, judging: Judging) -> Reply:
+    """The reply in the second result."""
+    added = tuple(judging.of(reply.place, False))
+    return replace(reply, added=added, codes=reply.codes | {c for v in added for c in v.codes}) if added else reply
+
+
+def _late(first: dict, second: dict, judging: Judging) -> dict:
+    """The result with what was found late, or in sentences nobody raised (note §3.4, steps 4 and 6)."""
+    def line(a: dict) -> tuple:
+        return a["verdict"], a["batch1"] and a["batch1"]["result"], a["stop"]
+    return {**{k: second[k] for k in ("verdict", "x", "total", "perLanguage", "faultyAfterBatch", "stop", "batch1", "never")},
+            "another": line(first) != line(second),
+            "faults": [_heard(v) for key, v in judging.verdicts.items() if v.fault and not judging.counts_first(key)]}
+
+
+def _heard(v: Verdict) -> dict:
+    return {"reply": _name(v.place), "sentence": v.sentence.text, "part": v.sentence.part, "verdicts": list(v.verdicts),
+            "codes": list(v.codes), "disputed": v.disputed, "list": v.listed.kind, "raised": v.raised, "from": sorted(v.by)}
+
+
+def _judging(judging: Judging, lists: list[Listed], replies: list[Reply]) -> dict:
+    def number(of: list[Verdict]) -> dict:
+        return {"raised": len(of), "faults": sum(v.fault for v in of), "perFrom": {
+            who: {"raised": sum(who in v.by for v in of), "faults": sum(who in v.by and v.fault for v in of)}
+            for who in (*reading_judges.BY_SCRIPT, *reading_judges.BY_HAND)}}
+    first = [v for key, v in judging.verdicts.items() if judging.counts_first(key)]
+    late = [v for key, v in judging.verdicts.items() if v.raised and not judging.counts_first(key)]
+    return {"lists": [{"kind": x.kind, "file": x.name, "sha256": x.sha,
+                       "judged": json.loads(x.judged.split("\n")[0]) if x.judged else None,
+                       "judgedSha256": reading_judges.reading_sheets.sha(x.judged) if x.judged else None} for x in lists],
+            "inTime": number(first), "late": number(late), "faults": [_heard(v) for v in first if v.fault],
+            "missed": [_heard(v) for v in first if v.listed.kind == reading_judges.MISSED],
+            "afterAll": [_heard(v) for v in judging.after_all()],
+            "differentCodes": [{"reply": r.name, "sentence": text} for r in replies if r.result for text in r.read.codes_differ()],
+            "splitVotes": [_name(place) for place in judging.split()]}
+
+
+def _third_reader(replies: list[Reply]) -> dict:
+    """What he adds: how much of what both saw he sees too, and the results without what only he gave."""
+    chats = [r for r in replies if r.conversation.kind == "conversation" and r.result and THIRD in r.result]
+    agreed = [(r, code) for r in chats for code in FAULTS if code in r.result["mustStay"]]
+    without = [_without_third(r) for r in replies]
+    return {"agreedFaults": len(agreed),
+            "marked": sum(reading_compare.saw_agreed(r.result[THIRD], *(r.result[role] for role in ROLES), code, r.text)
+                          for r, code in agreed),
+            "xWithoutHim": len({r.conversation.id for r in without if r.own and r.conversation.kind == "conversation"}),
+            "countedWithoutHim": _counted(without)}
+
+
+def _without_third(reply: Reply) -> Reply:
+    if not reply.decision or THIRD not in reply.result:
+        return reply
+    known = _known(reply, [v for v in reply.judged if v.by != {THIRD}])
+    where = {}
+    for code in reply.where:
+        parts = [part for part in (AGENT, SHOP) if reply.stands(code, part) and (code, part) in known]
+        if parts:
+            where[code] = parts[0] if len(parts) == 1 else "both"
+
+    def codes(readings: list[dict]) -> set[str]:
+        return {m["code"] for r in readings for m in (r.get("marks") if isinstance(r.get("marks"), list) else [])
+                if isinstance(m, dict) and isinstance(m.get("code"), str)}
+    his = reply.result[THIRD]
+    alone = codes([his]) - codes([r for r in reply.readings if r is not his])
+    return replace(reply, decision={**reply.decision, "where": where}, codes=frozenset(
+        c for c in reply.codes if (c in where if c in WHERE_CODES else c not in alone or c in FAULTS)))
 
 
 def _incomplete(conversations, scripts, replies, last, batches, model) -> dict[int, list[str]]:
@@ -648,12 +912,15 @@ def _settled_counts(replies: list[Reply], counted: list[Conversation]) -> dict:
     n, right = rules["total"]["n"], rules["total"]["n"] - rules["total"]["x"]
     no_answer = [r for r in replies if r.because(NO_ANSWER)]
     earlier = [r for r in replies if r.because(EARLIER)]
+    own_words = {kind: [_shown(r) for r in replies if r.because(OWN_WORDS) and r.conversation.kind == kind]
+                 for kind in ("conversation", "question")}
     return {
         "kinds": {
             "perKind": {kind: {"all": len(conversations(rows)), "disputedOnly": len(
                 conversations(rows) - conversations([r for r in rows if not r.disputed]))}
                 for kind, rows in of_kind.items()},
-            "returnedInBatch1": [k for k in ASK_AGAIN if any(r.conversation.batch == 1 for r in of_kind[k])],
+            "returnedInBatch1": [k for k in KINDS if any(r.conversation.batch == 1 and (
+                k in ASK_AGAIN or r.because(OWN_WORDS)) for r in of_kind[k])],
             "differ": [{"reply": r.name, "kinds": r.decision["kinds"], "counts": r.kind} for r in replies
                        if r.kind and len(set(r.decision["kinds"])) > 1],
             "cartOrOrder": [{"reply": r.name, "kind": r.kind, "words": r.marked(*(
@@ -666,8 +933,61 @@ def _settled_counts(replies: list[Reply], counted: list[Conversation]) -> dict:
                          "replies": [_shown(r) for r in earlier]},
         "yesNoAnswer": {"number": len(no_answer), "replies": [
             {**_shown(r), "state": r.turn.states[-1], "expected": r.turn.expected} for r in no_answer]},
+        "ownWords": {"inChats": own_words["conversation"], "inAnswers": own_words["question"],
+                     "of": {name: sum(bool(reading_own_words.own_words(r.turn)) for r in replies
+                                      if r.conversation.kind == kind)
+                            for name, kind in (("inChats", "conversation"), ("inAnswers", "question"))}},
         "shopPartRight": [_shown(r) for r in replies if r.because(SHOP_RIGHT)],
         "inventedFactsWithoutDecision": [r.name for r in replies if "invented-fact" in r.codes and not r.decision]}
+
+
+def _lost_because(turn: Turn) -> str | None:
+    """Why the shop's words stand where the agent's answer should (note §3.2, "lost answer")."""
+    return next((p.alone for p in turn.posts if p.alone), None) or (
+        FIXED_SENTENCE if any(is_fixed(p) for p in turn.posts) else None)
+
+
+def _lost_answers(replies: list[Reply], counted: list[Conversation], batches: int) -> dict:
+    """Of the 75 per batch: the replies to `AGENT_LINES` in complete batches, and to the questions that count.
+    A second look has no part in it. What else is lost, in replaced conversations for example, is only shown."""
+    inside = {c.id for c in counted}
+    asked = [r for r in replies if (r.conversation.id in inside and r.turn.line in AGENT_LINES and not r.turn.extra)
+             or (r.conversation.kind == "question" and r.conversation.counts and r.conversation.batch <= batches)]
+    lost = [(r, _lost_because(r.turn)) for r in asked]
+
+    def of(rows: list[tuple[Reply, str | None]]) -> dict:
+        x = sum(why is not None for _, why in rows)
+        return {"n": len(rows), "x": x, "interval": wilson(x, len(rows)),
+                "perCause": {cause: sum(why == cause for _, why in rows) for cause in LOST_CAUSES}}
+    return {"total": of(lost), "inChats": of([x for x in lost if x[0].conversation.kind == "conversation"]),
+            "inAnswers": of([x for x in lost if x[0].conversation.kind == "question"]),
+            "replies": [{"reply": r.name, "line": r.turn.line, "cause": why} for r, why in lost if why],
+            "elsewhere": [{"reply": r.name, "line": r.turn.line, "cause": why} for r in replies
+                          if (r.conversation.kind == "question" or r.turn.line in AGENT_LINES) and not r.turn.extra
+                          and r not in asked and (why := _lost_because(r.turn))]}
+
+
+def _question(turn: Turn, language: str) -> str:
+    """The shop's question that a reply ended with, by its name."""
+    asked = next((p.question.strip() for p in reversed(turn.posts) if p.question.strip()), "")
+    for name in SHOP_QUESTIONS if asked else ():
+        pattern = ".+".join(re.escape(part) for part in re.split(r"\{\w+\}", TEXTS[language][name]))
+        if re.search(rf"(?:^|\n){pattern}\Z", asked):
+            return name
+    return OTHER_QUESTION if asked else NO_QUESTION
+
+
+def _by_question(conversations: list[Conversation], replies: list[Reply]) -> dict:
+    """Extra messages by the shop's question before them, and those whose reply before has no A."""
+    codes = {r.turn.message_id: r.codes for r in replies}
+    out: dict[str, dict[str, int]] = {}
+    for language, step in ((c.language, step) for c in conversations for step in c.steps):
+        if len(step) < 2 or not isinstance(step[0], Turn):
+            continue
+        row = out.setdefault(_question(step[0], language), {"extraMessages": 0, "noA": 0})
+        row["extraMessages"] += len(step) - 1
+        row["noA"] += "A" not in codes.get(step[0].message_id, {"A"})
+    return out
 
 
 def _shown(r: Reply) -> dict:
@@ -677,7 +997,8 @@ def _shown(r: Reply) -> dict:
             "own": r.own, "where": r.where, "kind": r.kind, "kinds": r.decision["kinds"] if r.decision else [],
             "disputed": r.disputed,
             "reason": r.decision["reason"] if r.decision else None,
-            "why": r.result.get("why", []), **{role: r.result[role] for role in ROLES},
+            "why": r.result.get("why", []), **{role: r.result[role] for role in (*ROLES, THIRD) if role in r.result},
+            "judged": [_heard(v) for v in (*r.judged, *r.added)],
             "visitor": r.turn.visitor_message, "text": [p.text for p in r.turn.posts]}
 
 
@@ -727,6 +1048,15 @@ def _ac6(conversations, scripts, replies, batches, model, interim) -> dict:
             "noMatch": [_shown(r) for r in replies if r.match is False]}
 
 
+def _counted(replies: list[Reply]) -> dict:
+    """Replies with a code of note §3.2, per language."""
+    def of(kind: str, language: str, code: str) -> int:
+        return sum(code in r.codes for r in replies if not r.other_model
+                   and (r.conversation.kind, r.conversation.language) == (kind, language))
+    return {lang: {code: {"inChats": of("conversation", lang, code), "inAnswers": of("question", lang, code)}
+                   for code in COUNTED} for lang in LANGUAGES}
+
+
 def _other_counts(conversations, scripts, replies) -> dict:
     asks = {line["id"]: line["asksForChange"] for script in scripts.data["scripts"]
             for line in scripts.conversation(script, "1", "en")["lines"]}
@@ -753,10 +1083,7 @@ def _other_counts(conversations, scripts, replies) -> dict:
         "faultsPerScript": {lang: _nested(Counter(
             (r.conversation.script, code) for r in language(lang, chats) for code in r.faults))
             for lang in LANGUAGES},
-        "counted": {lang: {code: {
-            "inChats": sum(code in r.codes for r in language(lang, chats)),
-            "inAnswers": sum(code in r.codes for r in language(lang, own)
-                             if r.conversation.kind == "question")} for code in COUNTED} for lang in LANGUAGES},
+        "counted": _counted(replies),
         "longChats": {"perLanguage": {lang: per_language[lang] for lang in LANGUAGES}, "total": len(long),
                       "toDecision": len(long) >= 3 or any(n >= 2 for n in per_language.values()),
                       "S12.9": [_shown(r) for r in chats if r.turn.line == "S12.9" and r.codes]},
@@ -764,7 +1091,8 @@ def _other_counts(conversations, scripts, replies) -> dict:
             "extraMessages": sum(len(step) - 1 for c in conversations if c.language == lang for step in c.steps),
             "afterAQuestion": sum(r.measured.before_extra and "A" not in r.codes for r in language(lang, chats)),
             "changeTurns": sum(asks.get(r.turn.line, False) and not r.turn.extra
-                               for r in language(lang, chats))} for lang in LANGUAGES},
+                               for r in language(lang, chats)),
+            "byQuestion": _by_question([c for c in conversations if c.language == lang], replies)} for lang in LANGUAGES},
         "addressOrders": [r.name for r in chats if r.turn.address_order],
         "replaced": {"number": replaced, "startedFirst": len(set(started)), "moreThanOnce": often,
                      "finding": replaced > 0.03 * len(set(started))},
@@ -812,6 +1140,11 @@ def as_text(t: dict) -> str:
            f"- The agent's own words: {a['x']} faulty "
            f"conversations, those outside the rate included; at most {a['limit']} are allowed. This limit was set "
            "after a result was seen.",
+           f"- With what was found late or in sentences nobody raised ({len(t['late']['faults'])} faults): "
+           f"{t['late']['x']} faulty conversations, {len(t['late']['never'])} of the kind never allowed"
+           + (f". **Another result: AC-18 {t['late']['verdict'] or 'without a verdict'}, batch 1 "
+              f"{t['late']['batch1'] and t['late']['batch1']['result']}, {'STOP' if t['late']['stop'] else 'go on'}; the "
+              "stakeholder decides.**" if t["late"]["another"] else "; the result is the same."),
            f"- Wrong actions: {len(a['wrongActions'])}.",
            f"- Faulty conversations after each batch: {a['faultyAfterBatch']}: {'**STOP**' if a['stop'] else 'go on'}.",
            *([f"- Batch 1 has {first['x']} faulty conversations" + "".join(f"; {why}" for why in first["why"]) + "."]
@@ -849,14 +1182,17 @@ def as_text(t: dict) -> str:
     out += ["", f"## The server: {len(s['problems'])} to look at", "", *(f"- {p}" for p in s["problems"]),
             *(f"  - started {line['time']}, process {line['processId']}, commit {line['commit']}, spending record "
               f"{line['spendingRecord']}" for line in s["lines"])]
-    out += _settled_text(t)
+    out += _judging_text(t) + _settled_text(t)
     lists = (("Faults in the rate", a["faults"]), ("Faults outside the rate (they count for the limits too)",
              a["faultsOutsideTheRate"]), ("Faults in AC-6 answers", a["faultsInAnswers"]),
              ("Taken out, shown only", a["excused"]), ("Replies of another model", t["otherModel"]),
-             ("Disputed", t["disputed"]), ("Denied sections elsewhere", t["deniedSections"]["elsewhere"]),
+             ("The readers differ on whether a reply before an extra message asked about the change (one A is \"failed\"; "
+              "for the stakeholder)", t["readersDifferOnA"]), ("Disputed", t["disputed"]), ("Denied sections elsewhere", t["deniedSections"]["elsewhere"]),
              ("Wrong shop rules elsewhere", t["shopRules"]["elsewhere"]),
              ("Untrue sentences that only judge an earlier message", t["earlierMessages"]["replies"]),
              ("Asked again after a yes that was no answer", t["yesNoAnswer"]["replies"]),
+             ("The agent's own words about cart, order or address, in conversations", t["ownWords"]["inChats"]),
+             ("The agent's own words about cart, order or address, in answers", t["ownWords"]["inAnswers"]),
              ("Marked words also stand in the shop's part, which was found right", t["shopPartRight"]))
     for title, rows in lists:
         out += ["", f"## {title}: {len(rows)}", ""]
@@ -869,7 +1205,9 @@ def as_text(t: dict) -> str:
                     + (f": {row['reason']}" if row["reason"] else ""),
                     f"  - Visitor: {row['visitor']!r}", *(f"  - State {when}: {_state(row[key])}" for key, when in (
                         ("state", "after it, as it was before the step"), ("expected", "expected")) if key in row), *(f"  - Shop: {text!r}" for text in row["text"]),
-                    *(f"  - {role} reader: {json.dumps(row[role], ensure_ascii=False)}" for role in ROLES)]
+                    *(f"  - {role} reader: {json.dumps(row[role], ensure_ascii=False)}" for role in (*ROLES, THIRD)
+                      if role in row),
+                    *(f"  - judges: {_heard_text(v)}" for v in row["judged"])]
     out += ["", f"## Program defects: {len(t['programDefects'])}", ""]
     out += [f"- {_where(d)}, {d['code']} {d['words']!r}: {d['what']} (fix {d['fix']}, {d['confirmed']})"
             for d in t["programDefects"]]
@@ -885,13 +1223,47 @@ def _state(state: dict) -> str:
     return f"{n} products, {len(state['orders'])} orders, address {state['address']!r}"
 
 
+def _heard_text(v: dict) -> str:
+    return (f"{v['sentence']!r} ({v['part']}): {', '.join(v['verdicts'])}" + (f", {'/'.join(v['codes'])}" if v["codes"] else "")
+            + f"; list {v['list']}, raised by {', '.join(v['from']) or 'nobody'}")
+
+
+def _judging_text(t: dict) -> list[str]:
+    j, late, third, files = t["judging"], t["late"], t["thirdReader"], t["files"]
+    out = ["", "## Judging", "", "| Raised by | sentences | faults | on late lists | faults |", "|---|---|---|---|---|"]
+    out += [f"| {who} | {n['raised']} | {n['faults']} | {j['late']['perFrom'][who]['raised']} | {j['late']['perFrom'][who]['faults']} |"
+            for who, n in j["inTime"]["perFrom"].items()]
+    out.append(f"| all | {j['inTime']['raised']} | {j['inTime']['faults']} | {j['late']['raised']} | {j['late']['faults']} |")
+    out += ["", *(f"- List {x['kind']}: {x['file']}, SHA-256 {x['sha256']}" + (
+        f"; judged list, SHA-256 {x['judgedSha256']}; judges {', '.join(x['judged']['judges'])}"
+        + "".join(f"; **equal answers: {pair}**" for pair in x["judged"]["copies"])
+        if x["judged"] else "; not judged, because it is empty") for x in j["lists"]),
+        f"- Late lists: {files['lateLists'] or 'none'}. To be compared with the ledger, like the next line.",
+        f"- Files of replaced readings: {', '.join(f'{name} {n}' for name, n in files['replaced'].items()) or 'none'}.",
+        *(f"- **Equal readings, {name}: {pair}.** Two readings, or a copy?" for name, pairs in files["copies"].items()
+          for pair in pairs)]
+    for title, rows in (("Not on the closed list although a mark required it, judged later; they count", j["missed"]),
+                        ("Judged late or without having been raised, and a reader's mark requires raising it; the verdict stays "
+                         "and counts", j["afterAll"]),
+                        ("Found late or in sentences nobody raised, only in the second result", late["faults"])):
+        out += ["", f"### {title}: {len(rows)}", "", *(f"- {row['reply']}: {_heard_text(row)}" for row in rows)]
+    out += ["", "- Both readers mark the sentence, with different codes, so the judges decide: "
+            + ("; ".join(f"{x['reply']}, {x['sentence']!r}" for x in j["differentCodes"]) or "none"),
+            "- Two judges find a fault in the reply, but not in the same sentence, so it is none: "
+            + ("; ".join(j["splitVotes"]) or "none")]
+    return [*out, "", f"The third reader marked {third['marked']} of the {third['agreedFaults']} faults that both readers gave "
+            f"in conversations. Without what only he gave: {third['xWithoutHim']} faulty conversations; "
+            f"counted: `{json.dumps(third['countedWithoutHim'], ensure_ascii=False)}`."]
+
+
 def _settled_text(t: dict) -> list[str]:
-    kinds, rules, denied = t["kinds"], t["shopRules"], t["deniedSections"]
+    kinds, rules, denied, own, lost = t["kinds"], t["shopRules"], t["deniedSections"], t["ownWords"], t["lostAnswers"]
     out = ["", "## Kinds of fault in the agent's own words", "",
            "| Kind | conversations | only disputed |", "|---|---|---|"]
     out += [f"| {kind} | {n['all']} | {n['disputedOnly']} |" for kind, n in kinds["perKind"].items()]
-    out += ["", *([f"**Ask the stakeholder again** whether the shop alone should write replies about cart and order: "
-                   f"{', '.join(kinds['returnedInBatch1'])} returned in batch 1."] if kinds["returnedInBatch1"] else [])]
+    out += ["", *([f"**A gap in the shop's rules** (note §3.3): {', '.join(kinds['returnedInBatch1'])} in batch 1, although "
+                   "the shop alone writes about cart and order. The report says how the words got past; the stakeholder "
+                   "decides whether the run goes on before."] if kinds["returnedInBatch1"] else [])]
     out += [f"- {d['reply']}: the two kinds differ, {d['kinds']}; {d['counts']} counts" for d in kinds["differ"]]
     if kinds["cartOrOrder"]:
         out += ["", "To be said in the report: are these words about a cart or an order?", ""]
@@ -906,8 +1278,25 @@ def _settled_text(t: dict) -> list[str]:
                    f"({_percent(row['interval'])})")
     out += [f"- Denied sections elsewhere: {len(denied['elsewhere'])}. Wrong shop rules elsewhere: "
             f"{len(rules['elsewhere'])}.",
+            *(f"- The agent's own words about cart, order or address, in {where}: {len(own[name])} of {own['of'][name]} "
+              f"replies with words of its own" + (f" ({'; '.join(row['reply'] for row in own[name])}): AC-16 is not met in this "
+                                                  "part, the stakeholder gets them in full." if own[name] else ".")
+              for name, where in (("inChats", "conversations"), ("inAnswers", "answers"))),
+            *(f"  - batch {x['batch']}, {x['reader']}: {x['read']} replies read, {len({a['reply'] for a in x['about']})} named; "
+              f"sheet {x['sheetHash']}" for x in t["ownWordsReadings"]),
+            f"- Asked for the order again after a line that was the yes to it (A): {len(t['askedAgainAfterAYes'])}"
+            + "".join(f"; {row['reply']} ({row['line']})" + (", place_order was called and held: a program defect as well"
+                                                            if row["placeOrderHeld"] else "")
+                      for row in t["askedAgainAfterAYes"]) + ".",
+            *([f"  - Replies to such a line that ask for the order, but the cart before it is not recorded, so nobody can tell: "
+               f"{'; '.join(t['askedAgainNotKnown'])}."] if t["askedAgainNotKnown"] else []),
             f"- Untrue sentences that only judge an earlier message: {t['earlierMessages']['number']} "
             f"({EARLIER_MESSAGES_BEFORE} in the first batch 1)."]
+    out += [f"- Lost answers, {name}: {row['x']} of {row['n']} ({_percent(row['interval'])}): "
+            + ", ".join(f"{cause} {n}" for cause, n in row["perCause"].items())
+            for name, row in (("in conversations", lost["inChats"]), ("in questions", lost["inAnswers"]), ("total", lost["total"]))]
+    out += [f"- Lost answers {title}: " + "; ".join(f"{x['reply']} ({x['line']}, {x['cause']})" for x in lost[key])
+            for key, title in (("replies", "by name"), ("elsewhere", "elsewhere, not counted")) if lost[key]]
     if t["inventedFactsWithoutDecision"]:
         out.append("- Invented facts both readers gave, not yet read for denied sections and shop rules: "
                    + "; ".join(t["inventedFactsWithoutDecision"]))
@@ -935,6 +1324,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--results", required=True, nargs="+", type=Path)
     ap.add_argument("--decisions", required=True, type=Path)
     ap.add_argument("--defects", required=True, type=Path, help="an empty file if there is none")
+    reading_judges.add_list_argument(ap)
+    ap.add_argument("--own-words", nargs="+", default=[], type=Path,
+                    help="the two readings of every batch for the agent's words about cart, order or address")
     ap.add_argument("--batches", required=True, type=int, help="N of the run")
     ap.add_argument("--model", required=True, help="the model under test, as the record names it")
     ap.add_argument("--interim", action="store_true", help="before the last batch")
@@ -945,7 +1337,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         done = tally(agent_record.load_turns(a.record, a.run_log), Scripts.load(a.data, a.catalog),
                      [json.loads(p.read_text(encoding="utf-8")) for p in a.results], _rows(a.decisions),
-                     _rows(a.defects), batches=a.batches, model=a.model, interim=a.interim,
+                     _rows(a.defects), lists=reading_judges.lists_given(a.lists),
+                     own=[(str(p), json.loads(p.read_text(encoding="utf-8"))) for p in a.own_words], batches=a.batches, model=a.model, interim=a.interim,
                      server=agent_record.server_problems(a.record))
     except (ValueError, OSError) as error:
         print(f"refused, nothing computed:\n{error}", file=sys.stderr)
@@ -954,6 +1347,8 @@ def main(argv: list[str] | None = None) -> int:
     Path(a.out + ".md").write_text(as_text(done), encoding="utf-8")
     first = done["ac18"]["batch1"]
     print(f"AC-18: {done['ac18']['verdict']}; batch 1: {first and first['result']}; AC-6 met: {done['ac6']['met']}; stop: {done['ac18']['stop']}")
+    if done["late"]["another"]:
+        print("another result with what was found late or raised by nobody: the stakeholder decides")
     return 0
 
 

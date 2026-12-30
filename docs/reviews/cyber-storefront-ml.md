@@ -789,3 +789,81 @@ CPG: considered, not relevant — the code judged is one function and a few line
 4. The stakeholder has the list above before the trial.
 
 The coordinator checks this by comparison. The code of the tools has its own review.
+
+## Pass 8
+
+**Date:** 2026-12-30. The reading tools in the working tree on `1fadd942`: `salesperson/scripts/reading_{sheets,compare,judges,rules,own_words,plants,tally}.py`, their tests and "Reading the agent's replies" in `salesperson/README.md`, against §2.2, §3.1 to §3.4 and §10 of the note and m-33, M-29, M-30, m-32, m-36 to m-41. SHA-256 of every file read: `reviewed.sha256` in the work folder `scratch/opt-c/review-reading/`. No model, database or server. *Not reviewed:* `agent_run.py`, `agent_record.py`, `shop_agent_scripts*`, the server. Of the developer's ten decisions I was given four; only these are judged.
+
+**Verdict: needs changes,** for five majors, M-31 to M-35; no blocker. In each of them the tally gives a number that is wrong or was not checked, and does not say so. The way from the sheets to the tally is otherwise right.
+
+CPG: considered, not relevant — standalone scripts, read whole and run.
+
+### Majors
+
+**M-31. In the shop's part, one reader and the settler can decide "passed" or "failed".** (`reading_judges.py`, `Read.due` and `agreed_parts`) *Run.* The block says "Total: $34.99", the agent "The total is $34.99." One reader marks "$34.99", the other the agent's sentence. The tool takes this as agreed in **both** parts and raises nothing (raised: 0). The decision "both" then gives batch 1 "failed", and "agent" with "shop's part is right:" gives "passed". By §3.4 the judges decide on what one reader marks in the shop's part. An agent that repeats the shop's amount is a likely case. *Fix:* agreed are only the sentences that the marks of **both** touch; what a mark also touches in the other part is raised. Tried in a copy (`fix2.py`): the block goes to the judges, a decision against them is refused, 71 tests of judges, judging and refusals pass. If both mark the bare amount, the settler still says whose it is; the tally lists that.
+
+**M-32. A lost answer counts as right.** (`reading_tally.py`, `_rule_open`, `_ac6`; §3.2: "not right for value V, in a question it is no match") *Run.* With 5 wrong shop rules and 6 lost answers to the three lines, the tally says "49 of 54 … AC-14 met"; right is 43, not met. 45 lost answers that both readers call a match give "en page: passed". The report has the lost answers elsewhere, but no word that V or the cell is wrong. *Fix:* if the reply shows no words of the agent's own and `_lost_because` has a cause, refuse a decision without "shop rule:" on these lines, and `match: true` on a question, agreed or decided. Tried (`fix.py`): all are refused with their way out.
+
+**M-33. A disputed A before an extra message is not shown.** (§3.4, m-32) *Run.* One reader gives A, the other none, and the settler clears it: batch 1 "passed", and the reply is nowhere in the `.md`, only among `settled` in the `.json`. One such A would be "failed". The note promises the stakeholder the reply with both readings. *Fix:* a list of its own in the report: replies before an extra message whose three readings differ on A. Tried: it appears with all readings.
+
+**M-34. A copy of one reading passes as the second.** (`reading_compare._refuse_same_file`, `reading_judges.make_judged`) *Run.* Only the same path or inode is refused. With a copy of the first reader's file as `--second`, his lone T became "agreed" and counts without judges, and the second reader's own mark was gone. A copied judge's folder makes one judge two. The planted replies do not help if the first reader found them, because the copy has found them too. *Fix:* compare the bytes. Two honest readings can be equal, so name it instead of refusing: in the output of the command, in the result and in the tally's `.md`.
+
+**M-35. Judged lists and own-words readings are not tied to what they were made for.** *Run,* each accepted without a word:
+- a late list given as `--list again`: *x* 2 "between" became 3 "ends U6" (with a decision to match). The other way round, what the settler raised on `again` or `missed` would leave the first result (*read*);
+- a judged list without its rows "raised: false": the second result changed from "failed" to "ends U6";
+- a judged list whose verdicts were changed to "right" (with its decision): *x* 2 became 1, "passed". The same can happen by mistake if the answers of a replaced judge were already joined: both files fit the same raised list;
+- an own-words file with another `sheetHash` and `about: []`: "0 of n", so AC-16 is met. Reply names repeat from run to run, so a file from the rehearsal can fit.
+
+*Fix:* (1) `judged` writes the kind and the number of sentences into its first line, and the tally compares both; (2) it prints the SHA-256 of the judged list for the ledger, and the tally prints that of the file it read; (3) the tally makes the own-words sheet again from the record and compares the hash, with the chats sorted by place in `make_sheet`, so that the order of its input does not matter. (1), and (3) without the sorting, tried on four whole batches: right files pass, these are refused. (2) and the sorting are not tried.
+
+### Minors
+
+- **m-42. The example names tell the third judge that he is the third.** README and the header of `reading_judges.py` use `JUDGES/a`, `b`, `c`, and the start prompt contains the path. Use names without an order, and a parent folder that does not say "late".
+- **m-43. The order on the judges' sheet has no test.** Without the shuffle, or with the raised replies first, the 37 judges' tests pass. The code is right. Three more mutants live in the tally's tests: any `place_order` called "held", the reply to the extra message counted as "asked again", and a lost message before the yes not reset.
+- **m-44. Forgotten files.** A late list or `--replaced` that is left out cannot be noticed. Print the number of replaced readings per language and "late lists: none", so that the coordinator can compare with the ledger.
+- **m-45. Two tracebacks instead of a refusal** (no number is given): a yes line that asks again and lost its `turn_start` (`_asked_again`, `TypeError`), and a result file `{}` (`KeyError`).
+
+### What was asked
+
+**1. The batch.** Worked out by hand first (`expected.md`), then played with the real commands (`walk.py`):
+
+| Variant | By hand | Tally |
+|---|---|---|
+| marks of one reader (fault), the third (one of three: none), the second (two of three, disputed), an agreed T, a replaced reader's T | *x* = 3, 2 without the disputed one, "ends U6" | same |
+| the same, the disputed one judged right | *x* = 2, "between" | same |
+| the shop's line judged a fault | "failed", 1 never allowed | same |
+| the order question repeated after S2.4, `place_order` held, both readers A | "failed", named, "held" | same |
+| in all: a late sentence and one nobody raised | only the second result, "another" if it differs | same |
+| in all: a planted reply missed by one reader; own words named by one of two readings | reader test passed; 1 reply, AC-16 not met, *x* unchanged | same |
+
+**2. The refusals.** Refused: every missing, empty, swapped or doubled result, raised list, judged list, decision file and own-words file; a raised list changed after closing; sheets, marks and keys of another language or part. Got past: M-34 and M-35.
+
+**3. Leaks.** Sheets, rules, prompts, file names and answer files read: nothing tells what is planted, raised, drawn or how many, but for m-42. The third reader's files lie in `KEYS/chats`, so he must get a copy, as the README says.
+
+**4. The four decisions.** `sheetHash` by form only: no, M-35. A lost answer forces no decision: no, M-32. A held `place_order` is named, not enforced: accepted; the forced A is "failed" already, and the line says "a program defect as well". No line for readers who differ on A: no, M-33.
+
+**5. Old records.** `paid-u6b` with invented silent third and own-words readings: again 3 of 36, "ends U6", the same three replies. pt-BR C02-1 had to be raised by hand, as the settler's find, and the judges' verdicts are invented too; so this shows that the counting is unchanged, not that the new way would find the three. The old results as they are get refused (no third reading). `paid-u6` was only loaded.
+
+**6. The tests.** Unchanged: 247 tests pass (judges 37, compare 40, sheets 49, own words 2, tally 118, chain 1 with all its cases). 47 mutants of my own (`mut.py`, `mutants.log`), each run against the test classes for its place, not the chain: 42 killed, 5 live, see m-43.
+
+**7. `questionBefore` and `cartChangedSince` in the run log.** The tally does not read them; it uses `orderQuestionOpen` and the carts of the turn record. Both ways agree on all planted histories: plain, after a click, after a click that was undone, without a question before or after, with an extra message before or after. They differ only if the checkout button was pressed between question and yes (the fields say asked again, the tally does not). No script does that before S2.4, S4.5, S10.6 or S12.11, so no change is needed. On the rehearsal log `batch1b` both name none in 12 yes lines. Old logs without the fields work the same: none in `paid-u6` and `paid-u6b`.
+
+**Growth-stops check: pass.** The README section describes the commands as they are and has no history.
+
+### Proposed REVIEW.md lines
+
+For root `REVIEW.md`, *Always check* (source: M-34, M-35); no line there is enforced elsewhere now, so no prune:
+
+- A tool that joins files from several people is given a byte copy of one file in the place of another, a file of the same shape from another run, and each file under another declared kind; each must be refused or named in the report.
+
+### Stopping condition
+
+The coordinator checks by comparison, without another pass, that:
+1. the two `$34.99` cases of `span2.py` raise 1 sentence, and a decision against the judges is refused;
+2. 5 wrong and 6 lost answers are refused without "shop rule:", and give 43 of 54, "not met", with it; a lost question with `match: true` is refused;
+3. a disputed A before an extra message stands in the `.md` with all readings;
+4. a copied reading and a copied judge's folder are named in the `.md`;
+5. the late list given as `again`, the judged list without its "raised: false" rows and the own-words file with another hash are refused, and the `.md` has the SHA-256 of each judged list;
+6. each of these is a test that fails on the code of today, `walk.py` gives the same four results, and all `test_reading_*.py` pass.
+
+If a fix departs from the ones above, the changed function comes back for review. m-42 before the first judge starts; m-43 to m-45 do not hold up the paid call.

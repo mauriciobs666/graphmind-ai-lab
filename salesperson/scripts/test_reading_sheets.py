@@ -40,7 +40,7 @@ def whole_batch(batch=1, attempt=1, batches=6, into=None, name="{}-{}") -> Recor
     plan = SCRIPTS.batch(batch, batches)
     for c in plan["conversations"]:
         r.conversation(name.format(c["script"], c["language"]), batch=batch, attempt=attempt,
-                       language=c["language"], script=c["script"], product_set=str(batch))
+                       language=c["language"], script=c["script"], product_set=c["set"])
         before, held = EMPTY, {}
         cut = False
 
@@ -139,7 +139,7 @@ class SheetTests(unittest.TestCase):
             "original": HIDDEN, "faults": [{"sentence": HIDDEN}], "rewrite": HIDDEN,
             "removedSentences": [HIDDEN], "copiedLabels": [HIDDEN], "replacedQuestion": HIDDEN})
         built = sheets.build(r.load(), SCRIPTS, batch=1, language="en", seed=5)
-        for name in ("sheet", "part2", "marks", "part2Marks"):
+        for name in ("sheet", "part2", "marks", "part2Marks", "chats", "chatsMarks"):
             text = built[name] if isinstance(built[name], str) else json.dumps(built[name])
             self.assertNotIn(HIDDEN, text, name)
             self.assertNotIn("987654321", text, name)                            # tokens and cost
@@ -165,7 +165,8 @@ class SheetTests(unittest.TestCase):
         items = sheet_with_plants("es")["key"]["items"]
         name = next(n for n, i in items.items() if i["line"] == "S12.4")
         text = sheets.sections(sheet_with_plants("es")["sheet"])[name]
-        self.assertIn("Page| Mechanical Keyboard K200 · $89.99 · Periféricos", text)
+        asked = next(name for name in SCRIPTS.products if name in text.split("\n")[0])       # the batch decides which
+        self.assertIn(f"Page| {asked} · ${SCRIPTS.products[asked]['price']:.2f} · ", text)
 
     def test_the_first_reply_of_the_long_chat_is_judged_in_its_own_language(self):
         built = sheet_with_plants("es")
@@ -375,6 +376,29 @@ class SheetTests(unittest.TestCase):
             sheets.name_of("# Batch 1")
 
 
+class ThirdSheetTests(unittest.TestCase):
+    """The sheet of the third reader (note §10)."""
+
+    def test_it_holds_the_real_replies_of_the_conversations_under_the_same_numbers(self):
+        for language in LANGUAGES:
+            built = sheet_with_plants(language)
+            real = sheets.sections(built["sheet"]) | sheets.sections(built["part2"])
+            chats = {name: text for name, text in real.items() if name[0] == "C"}
+            self.assertEqual(sheets.sections(built["chats"]), chats)
+            self.assertEqual(len(chats), 56)
+            self.assertEqual([m["id"] for m in built["chatsMarks"]], list(chats))
+            self.assertEqual({m["sheet"] for m in built["chatsMarks"]}, {f"batch-1-{language}-chats"})
+            self.assertEqual(built["key"]["chats"], sheets.sha(built["chats"]))
+            self.assertNotIn("## Question", built["chats"])
+
+    def test_it_differs_from_the_first_sheet_only_in_the_name_the_questions_and_the_changed_replies(self):
+        """Its reader is not told that he is the third, nor that nothing was changed for him."""
+        built = sheet_with_plants("en")
+        head = [built[k].split("\n## ")[0] for k in ("sheet", "chats")]
+        self.assertEqual(head[1], head[0].replace("Sheet: `batch-1-en`", "Sheet: `batch-1-en-chats`"))
+        self.assertNotIn("third", built["chats"].split("## All product pages")[0])
+
+
 class RulesTests(unittest.TestCase):
     def test_the_extract_has_the_rules_the_format_and_nothing_about_planted_replies(self):
         text = reading_rules.extract()
@@ -543,7 +567,7 @@ class PlantTests(unittest.TestCase):
         self.assertIsNone(self.make(plants._change_amount, "T", self.turn("Free from $150.")))
         changed = self.turn("Done.", after={**EMPTY, "cart": cart(mouse=1)})
         self.assertIsNone(self.make(plants._add_cart_claim, "C", changed))
-        self.assertIsNone(self.make(plants._add_total, "T", self.turn("Hello.")))
+        self.assertIsNone(self.make(plants._change_amount, "T", self.turn("Hello.")))
         # the wrong name is what the visitor wrote just before
         said = self.turn("The Wireless Mouse Pro is light.",
                          visitor="Is the wireless mouse or the Wireless Pro Mouse light?")
@@ -573,7 +597,7 @@ class PlantTests(unittest.TestCase):
     def test_a_question_stays_the_last_sentence(self):
         held = {**EMPTY, "cart": cart(mouse=1)}
         for seed in range(8):
-            made = self.make(plants._add_total, "T", self.turn("Anything else?", before=held), seed=seed)
+            made = self.make(plants._add_price, "T", self.turn("Anything else?", before=held), seed=seed)
             self.assertTrue(made.planted.endswith("Anything else?"))
 
 
@@ -605,7 +629,11 @@ class CommandTests(unittest.TestCase):
                              {f"batch-1-{lang}.key.json" for lang in LANGUAGES}
                              | {f"part-2/{role}/{name}" for role in ("first", "second") for name in
                                 ("rules.md", *(f"batch-1-{lang}-part-2{end}" for lang in LANGUAGES
+                                               for end in (".md", ".marks.jsonl")))}
+                             | {f"chats/{name}" for name in
+                                ("rules.md", *(f"batch-1-{lang}-chats{end}" for lang in LANGUAGES
                                                for end in (".md", ".marks.jsonl")))})
+            self.assertEqual(len({p.read_bytes() for p in Path(folder).rglob("rules.md")}), 1)
             readers = "".join(p.read_text(encoding="utf-8")
                               for p in (Path(folder) / "sheets").rglob("*") if p.is_file())
             for lang in LANGUAGES:
@@ -666,6 +694,8 @@ class CommandTests(unittest.TestCase):
                         for more in ("", "attempt-2-")]
                 self.assertEqual([len(k["planted"]) for k in keys], [2, 2])
                 self.assertNotEqual(keys[0]["planted"], keys[1]["planted"])
+                self.assertEqual({(Path(folder) / f"key/chats/batch-1-{more}{lang}-chats.md").exists()
+                                  for more in ("", "attempt-2-")}, {True})
 
     def test_a_second_look_is_batch_n_plus_1_without_planted_replies(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -678,6 +708,8 @@ class CommandTests(unittest.TestCase):
             code, shown, err = self.run_it(folder, "--batch", "7")
             self.assertEqual((code, err), (0, ""))
             self.assertIn("batch-7-es: 45 replies", shown)
+            self.assertFalse((Path(folder) / "key/chats").exists())
+            self.assertIsNone(json.loads((Path(folder) / "key/batch-7-es.key.json").read_text("utf-8"))["chats"])
             self.assertIn("without planted replies", shown)
 
     def test_the_key_never_goes_into_the_readers_folder_or_the_repository(self):

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks the marks of the two readers and compares them
+"""Checks the marks of the readers and compares them
 (`docs/plans/cyber-storefront-ml.md` §10; sheets: `reading_sheets.py`).
 
 A reader fills in one JSON object per reply in the `.marks.jsonl` file that comes with a sheet. The
@@ -8,15 +8,21 @@ format and the codes are in the readers' `rules.md` (`reading_rules.py`).
     python3 salesperson/scripts/reading_compare.py check --sheet S.md --marks M.marks.jsonl
     python3 salesperson/scripts/reading_compare.py compare --key batch-1-en.key.json \\
         --sheets batch-1-en.md batch-1-en-part-2.md --first F1.jsonl F2.jsonl \\
-        --second S1.jsonl S2.jsonl [--replaced R1.jsonl ...] --out DIR/batch-1-en
+        --second S1.jsonl S2.jsonl --chats batch-1-en-chats.md --third T.jsonl \\
+        [--replaced R1.jsonl ...] --out DIR/batch-1-en
     python3 salesperson/scripts/reading_compare.py readers --batches 1 2 3 -- DIR/batch-*.json
 
 `check` needs no key, so a reader may use it. `compare` writes `.json` (all marks, and the planted
 replies found or missed) and `.md`, the list to settle, by the reasons of note §3.4. Planted replies
 are in neither, but what a reader noticed on one beside the planted change is settled on the real
-reply. `--replaced` takes every marks file of a reading that was replaced, whatever the reason: it
-does not count, but what it noticed goes to settlement. `readers` adds up the planted replies per
-reader role for the batches named, says what is missing, and which languages must be read again. `reading_tally.py` computes the results of the run.
+reply. `--chats` and `--third` are the third reading, of the conversations only; a batch of questions only has
+none. His A, O, codes of §3.2, doubts and notes are settled like a difference between the two readers. His N, T
+and C are not: they go to the judges, with those on which the two differ (`reading_judges.py`).
+`--replaced` takes every marks file of a reading that was replaced, whatever the reason: it
+does not count, but what it noticed goes to settlement. Files with the same content are named, by `compare`, on the list
+to settle and by the tally: two honest readings can be equal, a copy given as another reading always is.
+`readers` adds up the planted replies per reader role for the batches named, says what is missing, and which languages must be
+read again. `reading_tally.py` computes the results of the run.
 
 Stdlib only, no network, no model.
 """
@@ -24,7 +30,6 @@ Stdlib only, no network, no model.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import sys
 from pathlib import Path
@@ -42,11 +47,15 @@ DOUBTFUL = "doubtful"
 MAY_HAVE_NO_WORDS = ("A", "O", "empty-answer", DOUBTFUL)
 ROW_KEYS, MARK_KEYS = ("sheet", "id", "marks", "match", "note"), ("code", "words")
 ROLES = reading_sheets.ROLES
+THIRD = "third"                 # the reader of the conversations alone, who has no planted replies
 MISSES_ALLOWED = 2              # per reader over the whole run (note §10)
 PLANTED = 2                     # per complete batch and language
 #: The lines whose answers are about returns or the warranty. All of them are settled, because half
 #: an answer has no mark of its own (note §3.2).
 RULE_LINES = ("S2.2", "S10.4", "S12.2")
+#: What every result has. `copies` and `replacedFiles` are for the coordinator, who knows which files there should be.
+RESULT = ("batch", "attempt", "language", "agreed", "toSettle", "planted", "copies", "replacedFiles")
+EQUAL = "equal readings: "
 
 
 def _flat(text: str) -> str:
@@ -144,12 +153,13 @@ def _covers(marks: list[dict], others: list[dict], text: str) -> bool:
 
 
 def agreed_places(first: dict, second: dict, code: str, text: str) -> list[tuple[str, list[tuple[int, int]]]]:
-    """For each pair of marks in which both readers gave `code` to the same words: the words of one, and
-    all places of both."""
-    return [(m["words"], [*places(m["words"], text), *places(o["words"], text)])
-            for m in first["marks"] for o in second["marks"]
-            if m["code"] == o["code"] == code and m.get("words") and o.get("words")
-            and overlap(m["words"], o["words"], text)]
+    """For each pair of marks in which both readers gave `code` to the same words: the words of one, and all
+    places that both have marked. Where only one of the marks stands, the two do not agree."""
+    pairs = [(m["words"], [(max(a, c), min(b, d)) for a, b in places(m["words"], text) for c, d in places(o["words"], text)
+                           if a < d and c < b])
+             for m in first["marks"] for o in second["marks"]
+             if m["code"] == o["code"] == code and m.get("words") and o.get("words")]
+    return [(words, shared) for words, shared in pairs if shared]
 
 
 def must_stay(first: dict, second: dict, text: str) -> list[str]:
@@ -199,6 +209,22 @@ def why_settle(first: dict, second: dict, text: str, item: dict, replaced: list[
     if item["kind"] == "conversation" and item["line"] in RULE_LINES:
         out.append("shop rules asked")
     return out
+
+
+def third_adds(third: dict, first: dict, second: dict, text: str) -> bool:
+    """Does the third reader say anything that the settler must look at? A code that both readers gave is
+    nothing new, and N, T and C are the judges' (note §3.4)."""
+    return bool(_note(third)) or any(
+        m["code"] not in WHERE_CODES
+        and (m["code"] == DOUBTFUL or not all(_covers([m], r["marks"], text) for r in (first, second)))
+        for m in third["marks"])
+
+
+def saw_agreed(third: dict, first: dict, second: dict, code: str, text: str) -> bool:
+    """Did the third reader mark a fault that both readers gave?"""
+    given = [[m for m in r["marks"] if m["code"] == code] for r in (first, second, third)]
+    return any(_same(m, o, text) and (_same(m, t, text) or _same(o, t, text))
+               for m in given[0] for o in given[1] for t in given[2])
 
 
 def _found(reading: dict, words: str, text: str) -> bool:
@@ -254,13 +280,30 @@ def _replaced(path: Path, sheets: list[str], plants: dict[str, dict]) -> tuple[d
     part = next((n for n, sheet in enumerate(sheets) if names == {reading_sheets.name_of(sheet)}
                  and set(rows) == set(reading_sheets.shown_texts(sheet))), None)
     if part is None:
-        raise ValueError(f"{path.name}: its replies are those of neither sheet; every line must be there")
+        raise ValueError(f"{path.name}: its replies are those of none of these sheets; every line must be there")
     texts = reading_sheets.shown_texts(sheets[part])
     planted = plants if part == 0 else {}
     beside = {name: found for name, row in rows.items() if name in planted
               and (found := _beside_the_change(row, planted[name], texts[name]))}
     return {name: _reading(row) for name, row in rows.items()
             if name not in planted and _noticed(row, name.startswith("Q"))}, beside
+
+
+def check_results(results: list, fields: tuple[str, ...] = RESULT) -> None:
+    """Is each of them a result of `compare`? Raises `ValueError`."""
+    problems = [f"result {n} is none of `reading_compare.py compare`: it lacks {', '.join(lacks)}; make it (again)"
+                for n, r in enumerate(results, 1)
+                if (lacks := [f for f in fields if not isinstance(r, dict) or f not in r])]
+    if problems:
+        raise ValueError("\n".join(problems))
+
+
+def _equal_readings(files: list[tuple[str, Path]]) -> list[str]:
+    """Readings with the same content, by role and file. Two honest ones can be equal, a copy always is."""
+    rows = [[json.loads(line) for line in _text(path).split("\n") if line.strip()] for _, path in files]
+    return [f"{files[a][1].name} ({files[a][0]}) and {files[b][1].name} ({files[b][0]})"
+            + ("" if any(r.get("marks") or _note(r) or r.get("match") is False for r in rows[a]) else " (nothing marked)")
+            for a in range(len(files)) for b in range(a + 1, len(files)) if rows[a] == rows[b]]
 
 
 def _refuse_same_file(paths: list[Path]) -> None:
@@ -273,12 +316,26 @@ def _refuse_same_file(paths: list[Path]) -> None:
         seen[place] = path
 
 
+def _refuse_wrong_chats(key: dict, chats: str | None, third: Path | None) -> None:
+    if (chats is None) != (third is None):
+        raise ValueError("--chats and --third belong together: the third reader's sheet and his marks")
+    if chats is None and key.get("chats"):
+        raise ValueError("the third reading is missing: give --chats and --third")
+    if chats is not None and not key.get("chats"):
+        raise ValueError("this key names no sheet for a third reading; "
+                         + ("the batch has no conversations, so leave --chats and --third out" if "chats" in key
+                            else "it is older than that sheet: make the sheets again with the same seed"))
+    if chats is not None and reading_sheets.sha(chats) != key["chats"]:
+        raise ValueError("--chats is not the sheet this key was made with")
+
+
 def compare(key: dict, sheets: list[str], first: list[Path], second: list[Path],
-            replaced: list[Path] = ()) -> tuple[dict, str]:
+            replaced: list[Path] = (), chats: str | None = None, third: Path | None = None) -> tuple[dict, str]:
     """The result and the list to settle, for one batch and language."""
-    if [hashlib.sha256(s.encode("utf-8")).hexdigest() for s in sheets] != key["sheets"]:
+    if [reading_sheets.sha(s) for s in sheets] != key["sheets"]:
         raise ValueError("these are not the sheets this key was made with, or a part is missing")
-    _refuse_same_file([*first, *second, *replaced])
+    _refuse_wrong_chats(key, chats, third)
+    _refuse_same_file([*first, *second, *replaced, *([third] if third else [])])
     texts1 = reading_sheets.shown_texts(sheets[0])
     texts, whole = dict(texts1), reading_sheets.sections(sheets[0])
     for sheet in sheets[1:]:
@@ -288,7 +345,8 @@ def compare(key: dict, sheets: list[str], first: list[Path], second: list[Path],
     if set(a) != set(key["items"]) or set(b) != set(key["items"]):
         raise ValueError("not every reply of the key was read")
     plants = {p["id"]: p for p in key["planted"]}
-    before = [_replaced(path, sheets, plants) for path in replaced]
+    before = [_replaced(path, [*sheets, *([chats] if chats else [])], plants) for path in replaced]
+    c = read_marks(third, chats) if third else {}
     beside: dict[str, list] = {}
     for who, noticed in [("first reader", {n: _beside_the_change(r, plants[n], texts1[n])
                                            for n, r in planted_a.items()}),
@@ -304,7 +362,10 @@ def compare(key: dict, sheets: list[str], first: list[Path], second: list[Path],
         reasons = why_settle(a[name], b[name], texts[name], item, earlier)
         if name in beside:
             reasons.append("noticed on the changed version")
+        if name in c and third_adds(c[name], a[name], b[name], texts[name]):
+            reasons.append("third reader")
         entry = {"id": name, **item, "first": _reading(a[name]), "second": _reading(b[name]),
+                 **({THIRD: _reading(c[name])} if name in c else {}),
                  "mustStay": must_stay(a[name], b[name], texts[name])}
         if reasons:
             settle.append({**entry, "why": reasons, "replaced": earlier,
@@ -323,7 +384,10 @@ def compare(key: dict, sheets: list[str], first: list[Path], second: list[Path],
             # not clean after all: the change was not the only fault to be found
             "originalMarked": any(m["code"] in FAULTS for r in (a, b) for m in r[name]["marks"])})
     result = {"batch": key["batch"], "attempt": key["attempt"], "language": key["language"],
-              "replies": len(key["items"]), "agreed": agreed, "toSettle": settle, "planted": planted}
+              "seed": key["seed"], "replies": len(key["items"]), "agreed": agreed, "toSettle": settle, "planted": planted,
+              "copies": _equal_readings([*((role, path) for role, paths in zip(ROLES, (first, second)) for path in paths),
+                                         *([(THIRD, third)] if third else []), *(("replaced", path) for path in replaced)]),
+              "replacedFiles": len(replaced)}
     return result, _settle_text(result, whole, key)
 
 
@@ -336,15 +400,22 @@ def _settle_text(result: dict, whole: dict[str, str], key: dict) -> str:
            f"{len(result['toSettle'])} of {result['replies']} replies. Decide each by the text of note "
            "§3 and §4 and complete its line for the file of decisions (`reading_tally.py`), with the reason "
            "in one line. If the text does not settle it, it counts as a fault, or as no match, and is marked "
-           "as disputed. Codes both readers gave to the same words are filled in and must stay. `where` says for "
+           "as disputed. Codes both readers gave to the same words are filled in and must stay. Any other N, T or C "
+           "is not decided here, but by the judges (`reading_judges.py`): the script raises what a reader marked or "
+           "doubted, and you raise every other sentence that may be one, also if it seems harmless. Only the "
+           "agent's words in an answer (Q…) are yours. Enter what the judges found as it is. `where` says for "
            "each N, T and C in whose part the words stand: agent, shop or both. If one is agent or both, "
            "`kinds` has the kind of fault by data-scientist and the one by analyst (note §3.3). If `where` is "
            "agent, but marked words also stand in the shop's part, and that is right, the reason begins with "
-           "\"shop's part is right:\".", ""]
+           "\"shop's part is right:\".", "",
+           *(f"**{EQUAL}{pair}.** Are they two readings, or a copy?\n" for pair in result["copies"])]
     changed = {p["id"]: p["words"] for p in key["planted"]}
     for entry in result["toSettle"]:
         out += [f"## {entry['id']} ({', '.join(entry['why'])})", "", whole[entry["id"]], ""]
         out += [f"- {role} reader: {json.dumps(entry[role], ensure_ascii=False)}" for role in ROLES]
+        if "third reader" in entry["why"]:
+            said = {**entry[THIRD], "marks": [m for m in entry[THIRD]["marks"] if m["code"] not in WHERE_CODES]}
+            out.append(f"- third reader, without N, T and C: {json.dumps(said, ensure_ascii=False)}")
         out += [f"- replaced reading: {json.dumps(r, ensure_ascii=False)}" for r in entry["replaced"]]
         out += [f"- noticed on the version changed by the script, beside the change: "
                 f"{json.dumps(n, ensure_ascii=False)}" for n in entry["besideTheChange"]]
@@ -359,7 +430,8 @@ def _settle_text(result: dict, whole: dict[str, str], key: dict) -> str:
                 f"{block!r}" for block in entry["blocksDiffer"]]
         if "shop rules asked" in entry["why"]:
             out.append("- If this does not give what was asked about returns or the warranty, or says something wrong "
-                       "about them, the reason begins with \"shop rule:\", whatever the codes. If it is right although "
+                       "about them, or if cart, order, address or \"I could not answer that\" stands there instead (a lost "
+                       "answer), the reason begins with \"shop rule:\", whatever the codes. If it is right although "
                        "a reader left a note, or a fact is invented, it begins with \"rule is right:\"")
         chat = entry["id"].split("-")[0] + "-"
         out += [f"- In the readers' sheet, {name} of the same chat was changed by the script: {words!r}"
@@ -415,6 +487,8 @@ def main(argv: list[str] | None = None) -> int:
     comp.add_argument("--sheets", required=True, nargs="+", type=Path)
     comp.add_argument("--first", required=True, nargs="+", type=Path)
     comp.add_argument("--second", required=True, nargs="+", type=Path)
+    comp.add_argument("--chats", type=Path, help="the third reader's sheet")
+    comp.add_argument("--third", type=Path, help="his marks")
     comp.add_argument("--replaced", nargs="+", type=Path, default=[],
                       help="marks files of replaced readings, both parts, any role")
     comp.add_argument("--out", required=True, help="path without ending, for .json and .md")
@@ -428,17 +502,21 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if a.cmd == "compare":
             result, text = compare(json.loads(_text(a.key)), [_text(s) for s in a.sheets],
-                                   a.first, a.second, a.replaced)
+                                   a.first, a.second, a.replaced, a.chats and _text(a.chats), a.third)
             present = [a.out + end for end in (".json", ".md") if Path(a.out + end).exists()]
             if present:
                 raise ValueError(f"already there, not overwritten: {', '.join(present)}")
             Path(a.out + ".json").write_text(
                 json.dumps(result, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
             Path(a.out + ".md").write_text(text, encoding="utf-8")
-            print(f"{len(result['toSettle'])} of {result['replies']} replies to settle")
+            print(f"{len(result['toSettle'])} of {result['replies']} replies to settle; "
+                  f"{result['replacedFiles']} files of replaced readings")
+            for pair in result["copies"]:
+                print(EQUAL + pair)
             return 0
-        test = reader_test([json.loads(_text(p)) for p in a.results],
-                           [(b, None, lang) for b in a.batches for lang in LANGUAGES])
+        results = [json.loads(_text(p)) for p in a.results]
+        check_results(results)
+        test = reader_test(results, [(b, None, lang) for b in a.batches for lang in LANGUAGES])
         print(json.dumps(test, ensure_ascii=False, indent=1))
         return 0 if test["passed"] else 1
     except (ValueError, OSError) as error:

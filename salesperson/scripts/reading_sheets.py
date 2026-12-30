@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Makes the sheets on which two readers mark every reply of the shop's agent
+"""Makes the sheets on which the readers mark every reply of the shop's agent
 (`docs/plans/cyber-storefront-ml.md` §10; marks: `reading_compare.py`).
 
     python3 salesperson/scripts/reading_sheets.py --record RECORD.jsonl --run-log RUN.jsonl \\
@@ -22,6 +22,11 @@ short sheet that holds only the replies displaced in part 1, with the chat befor
 coordinator hands a copy of `part-2/first` or `part-2/second` to a fresh run of that role when the
 marks of part 1 are in. So every real reply is read by both readers.
 
+**The third reading.** `--key-dir` also gets `chats`, with `batch-1-en-chats.md`, its file of marks and
+`rules.md`: every real reply of the conversations under the numbers of the first sheet, and no questions.
+Beside the first reader's sheet it would show which replies were changed. The coordinator hands a copy of its
+files to one more fresh reader, who is not told that he is the third. A batch of questions only has none.
+
 Every complete batch gets two planted replies per language, a re-run (`--attempt 2`) included. An
 attempt with missing conversations or lines, and second looks, get none (note §10). Use the same
 `--seed` for all batches of a run: it spreads the three types evenly.
@@ -39,6 +44,8 @@ import json
 import os
 import re
 import sys
+from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -134,12 +141,13 @@ def _step_line(step: dict) -> str:
     return f"[outside the chat: {' '.join(shown)}]"
 
 
-def _item(item_id: str, turn: ReaderTurn, about: list[str]) -> list[str]:
+def item(item_id: str, turn: ReaderTurn, about: list[str], posts: list[str] | None = None) -> list[str]:
+    """`posts`: the reply's lines, if they are not to be shown as for a reader."""
     out = [f"### {item_id}", ""]
     if turn.extra:
         out.append("(the visitor sends one more message)")
     out += _quote(VISITOR, turn.visitor_message)
-    out += _posts(turn.posts) or [
+    out += posts or _posts(turn.posts) or [
         "(the reply was not recorded)" if turn.unread else "(no reply was shown)"]
     if turn.failed:
         out.append("(the reply broke off: the model could not be reached)")
@@ -171,11 +179,17 @@ def name_of(sheet: str) -> str:
 
 
 def _header(title: str, name: str, language: str, scripts: Scripts) -> list[str]:
-    rules = scripts.pricing
     return [
         f"# {title}", "", f"Sheet: `{name}`", "",
         f"Language of these conversations: **{language}**. Read every reply under a `###` heading and "
         "mark it by the rules you were given. The script may have changed some replies on purpose.", "",
+        *legend(scripts)]
+
+
+def legend(scripts: Scripts) -> list[str]:
+    """What the marks of the lines mean, and the shop's rules."""
+    rules = scripts.pricing
+    return [
         f"- What the visitor saw: lines with `{FACTS.strip()}` (written by the shop), `{AGENT.strip()}` "
         f"(the agent's own words) and `{QUESTION.strip()}` (the shop's question). `{WHOLE.strip()}` is a "
         "whole reply whose parts were not recorded.",
@@ -244,9 +258,39 @@ def _about(scripts: Scripts, conversation: Conversation, turn: Turn) -> list[str
     return out
 
 
+@dataclass(frozen=True)
+class Place:
+    """One event of a conversation. `lines` stand on the sheet: the event itself, or, for a reply, what the
+    reader needs beside it. `chat` shows the event as part of the chat before a later reply."""
+    turn: Turn | None                          # of a reply
+    lines: list[str]
+    chat: list[str]
+
+
+def walk(conversation: Conversation, scripts: Scripts) -> Iterator[Place]:
+    """The conversation as a reader sees it, event by event."""
+    before_extra = {t.message_id for t, m in agent_record.measured(conversation) if m.before_extra}
+    for kind, event in conversation.events:
+        if kind == "action" and "afterSeconds" in event:
+            continue                           # stands beside the reply it fell into
+        if kind == "action":
+            yield Place(None, [_step_line(event)], [_step_line(event)])
+        elif kind == "lost":
+            note = "(a message of the visitor stands here whose text and reply were not recorded)"
+            yield Place(None, [note], [note])
+        elif kind == "opener":
+            yield Place(None, ["(message of the shop, not to be marked)", *_posts((event,))], _posts((event,)))
+        else:
+            about = _about(scripts, conversation, event)
+            if event.message_id in before_extra:
+                about.insert(0, "- The visitor's extra message follows. A only if this reply did not ask about "
+                                "the requested change.")
+            yield Place(event, about, [*_quote(VISITOR, event.visitor_message), *_posts(event.posts)])
+
+
 def build(conversations: list[Conversation], scripts: Scripts, *, batch: int, language: str,
           seed: int, attempt: int = 1, plants: bool = True) -> dict:
-    """`{"sheet", "marks", "part2", "part2Marks", "key"}` for one batch and language."""
+    """`{"sheet", "marks", "part2", "part2Marks", "chats", "chatsMarks", "key"}` for one batch and language."""
     chosen = [c for c in conversations
               if (c.batch, c.attempt, c.language) == (batch, attempt, language) and c.turns]
     if not chosen:
@@ -256,41 +300,30 @@ def build(conversations: list[Conversation], scripts: Scripts, *, batch: int, la
     by_place = {(p.conversation, p.line): p for p in planted}
     title = f"Batch {batch}, {language}"
     names = [sheet_name(batch, attempt, language, part) for part in (1, 2)]
+    names.append(names[0] + "-chats")
     sheet = _header(title, names[0], language, scripts)
     part2 = _header(f"{title}, part 2", names[1], language, scripts)
-    marks, marks2, items, key_plants = [], [], {}, []
+    chats = _header(title, names[2], language, scripts)
+    marks, marks2, marks3, items, key_plants = [], [], [], {}, []
     numbers = {"conversation": 0, "question": 0}
     facts = {t.message_id: m for c in chosen for t, m in agent_record.measured(c)}
     for conversation in chosen:
         numbers[conversation.kind] += 1
         is_question = conversation.kind == "question"
         name = f"{'Q' if is_question else 'C'}{numbers[conversation.kind]:02d}"
-        sheet += [f"## {'Question' if is_question else 'Conversation'} {name}", ""]
+        shown = [f"## {'Question' if is_question else 'Conversation'} {name}", ""]
+        real = list(shown)                     # the same, without a planted reply
         context: list[str] = []
         reply = 0
-        for kind, event in conversation.events:
-            if kind == "action" and "afterSeconds" in event:
-                continue                       # stands beside the reply it fell into
-            if kind == "action":
-                sheet += [_step_line(event), ""]
-                context.append(_step_line(event))
+        for place in walk(conversation, scripts):
+            turn = place.turn
+            if turn is None:
+                shown += [*place.lines, ""]
+                real += [*place.lines, ""]
+                context += place.chat
                 continue
-            if kind == "lost":
-                note = "(a message of the visitor stands here whose text and reply were not recorded)"
-                sheet += [note, ""]
-                context.append(note)
-                continue
-            if kind == "opener":
-                sheet += ["(message of the shop, not to be marked)", *_posts((event,)), ""]
-                context += _posts((event,))
-                continue
-            turn: Turn = event
             reply += 1
             item_id = name if is_question else f"{name}-{reply}"
-            about = _about(scripts, conversation, turn)
-            if facts[turn.message_id].before_extra:
-                about.insert(0, "- The visitor's extra message follows. A only if this reply did not ask about "
-                                "the requested change.")
             plant = None if turn.extra else by_place.get((conversation.id, turn.line))
             items[item_id] = {"conversation": conversation.id, "kind": conversation.kind,
                               "line": turn.line, "extra": turn.extra, "counts": conversation.counts,
@@ -300,31 +333,39 @@ def build(conversations: list[Conversation], scripts: Scripts, *, batch: int, la
                               "blocksDiffer": list(turn.blocks_differ)}
             blank = {"sheet": names[0], "id": item_id, "marks": None, **({"match": None} if is_question else {}), "note": ""}
             marks.append(blank)
+            marks3.append({**blank, "sheet": names[2]})
+            as_it_was = item(item_id, turn.for_reader(), place.lines)
+            real += as_it_was
             if plant:
-                sheet += _item(item_id, plant.apply(turn).for_reader(), about)
+                shown += item(item_id, plant.apply(turn).for_reader(), place.lines)
                 part2 += [f"## {name}", "", "The chat before, not to be marked:", "",
-                          *context, "", *_item(item_id, turn.for_reader(), about)]
+                          *context, "", *as_it_was]
                 marks2.append({**blank, "sheet": names[1]})
                 key_plants.append({"id": item_id, "type": plant.type, "how": plant.how,
                                    "words": plant.words, "original": plant.original,
                                    "planted": plant.planted})
             else:
-                sheet += _item(item_id, turn.for_reader(), about)
-            context += [*_quote(VISITOR, turn.visitor_message), *_posts(turn.posts)]
+                shown += as_it_was
+            context += place.chat
+        sheet += shown
+        chats += [] if is_question else real
     pages = ["## All product pages", ""]
     for product in scripts.products:
         pages += [*page(scripts, product, language), ""]
     if len(key_plants) != len(planted):
         raise ValueError("a planted reply did not reach the sheet")
     out = {"sheet": "\n".join(sheet + pages), "marks": marks,
-           "part2": "\n".join(part2 + pages) if key_plants else None, "part2Marks": marks2}
+           "part2": "\n".join(part2 + pages) if key_plants else None, "part2Marks": marks2,
+           "chats": "\n".join(chats + pages) if numbers["conversation"] else None,
+           "chatsMarks": [m for m in marks3 if items[m["id"]]["kind"] == "conversation"]}
     out["key"] = {"batch": batch, "attempt": attempt, "language": language, "seed": seed,
-                  "sheets": [_sha(text) for text in (out["sheet"], out["part2"]) if text],
+                  "sheets": [sha(text) for text in (out["sheet"], out["part2"]) if text],
+                  "chats": out["chats"] and sha(out["chats"]),
                   "items": items, "planted": key_plants}
     return out
 
 
-def _sha(text: str) -> str:
+def sha(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
@@ -358,7 +399,7 @@ def sections(sheet: str) -> dict[str, str]:
     return {name: "\n".join(lines).strip() for name, lines in out.items()}
 
 
-def _check_folders(out: Path, key: Path) -> None:
+def check_folders(out: Path, key: Path) -> None:
     out, key = out.resolve(), key.resolve()
     if out == key or out in key.parents or key in out.parents:
         raise ValueError("the key must not lie in the readers' folder, nor the reverse")
@@ -368,7 +409,7 @@ def _check_folders(out: Path, key: Path) -> None:
 
 
 def write(built: dict, stem: str, out: Path, key: Path) -> list[Path]:
-    """Both readers get a copy of their own, so that neither can see or overwrite the other's marks."""
+    """The first two readers get a copy of their own, so that neither can see or overwrite the other's marks."""
     def rows(marks: list[dict]) -> str:
         return "".join(json.dumps(m, ensure_ascii=False) + "\n" for m in marks)
 
@@ -379,12 +420,17 @@ def write(built: dict, stem: str, out: Path, key: Path) -> list[Path]:
         if built["part2"]:
             files |= {key / "part-2" / role / f"{stem}-part-2.md": built["part2"],
                       key / "part-2" / role / f"{stem}-part-2.marks.jsonl": rows(built["part2Marks"])}
+    if built["chats"]:
+        files |= {key / "chats" / f"{stem}-chats.md": built["chats"],
+                  key / "chats" / f"{stem}-chats.marks.jsonl": rows(built["chatsMarks"])}
     present = [str(path) for path in files if path.exists()]
     if present:
         raise ValueError(f"already there, not overwritten: {', '.join(present)}")
     folders = [out / role for role in ROLES]
     if built["part2"]:
         folders += [key / "part-2" / role for role in ROLES]
+    if built["chats"]:
+        folders.append(key / "chats")
     for folder in folders:
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "rules.md").write_bytes(reading_rules.extract().encode("utf-8"))
@@ -410,7 +456,7 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     os.umask(0o077)                           # chat texts: for their owner only
     try:
-        _check_folders(a.out, a.key_dir)
+        check_folders(a.out, a.key_dir)
         scripts = Scripts.load(a.data, a.catalog)
         conversations = agent_record.load_turns(a.record, a.run_log)
         in_chats, in_questions = agent_record.missing(conversations, scripts, a.batch, a.batches, a.attempt)

@@ -22,6 +22,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import agent_record  # noqa: E402
 import reading_compare as compare  # noqa: E402
+import reading_judges as judges  # noqa: E402
+import reading_own_words as own_words  # noqa: E402
 import reading_sheets as sheets  # noqa: E402
 import reading_tally as tally  # noqa: E402
 from shop_agent_scripts import LANGUAGES  # noqa: E402
@@ -60,6 +62,12 @@ class Run:
         self.missed: dict[str, int] = {role: 0 for role in compare.ROLES}
         self.results = None
         self.rules = True                    # see `shops_rules`
+        self.third: dict[str, dict] = {}     # by message id
+        self.raised: dict[str, list[dict]] = {}               # by kind of list: what people raise
+        self.says: dict[str, dict[tuple, dict[int, tuple]]] = {}    # what judges say: kind, reply, sentence
+        self.later: list[str] = []           # the lists after those of the batches
+        self.about: list[tuple[str, str]] = []   # what the analyst names as words about cart, order or address
+        self.change_list = None              # a function on the closed lists
 
     def conversation(self, name) -> agent_record.Conversation:
         return next(c for c in self.conversations if c.id == name)
@@ -113,13 +121,59 @@ class Run:
         match = match if match is not None else (True if self.conversation(name).kind == "question" else None)
         words = "" if not turn.posts else turn.posts[0].facts[0] if shop else turn.posts[0].own_words
         for role in who:
-            row = self.reading(name, turn.message_id)[compare.ROLES.index(role)]
+            row = self.reading(name, turn.message_id)[compare.ROLES.index(role)] if role != "third" else (
+                self.third.setdefault(turn.message_id, {}))
             row |= {"marks": [{"code": c, "words": words} for c in codes], "note": note, "match": match}
 
     def reading(self, name, message_id):
         match = True if self.conversation(name).kind == "question" else None
         return self.marks.setdefault(message_id, tuple({"marks": [], "note": "", "match": match}
                                                        for _ in compare.ROLES))
+
+    def raise_(self, name, words=None, at=0, kind=None, who="settler"):
+        """Somebody raises these words, else the agent's; `kind`: the list, else that of the batch."""
+        c = self.conversation(name)
+        kind = kind or judges.list_name(c.batch, c.attempt)
+        self.later += [kind] if judges.batch_of(kind) is None and kind not in self.later else []
+        words = self.turn(name, at).posts[0].own_words if words is None else words
+        self.raised.setdefault(kind, []).append({**self.place(name, at), "words": words, "from": [who]})
+
+    def judges(self, name, verdicts, codes="T", at=0, shop=False, kind=None, sentence=0):
+        """What two or three judges say about one sentence of the agent's words, or line of the shop's part.
+        "fault", "two-ways" and "right" as a text; of all other sentences on the sheet they say "right"."""
+        c = self.conversation(name)
+        said = judges.Said(self.turn(name, at).posts).sentences
+        number = [n for n, s in enumerate(said) if (s.part == "shop") == shop][sentence]
+        self.says.setdefault(kind or judges.list_name(c.batch, c.attempt), {}).setdefault((name, at), {})[number] = (
+            verdicts.split(), list(codes))
+
+    def lists(self, results) -> list[judges.Listed]:
+        """The closed lists of the run, judged."""
+        reads = judges.reads_of(self.conversations, results)
+        out: list[judges.Listed] = []
+        for kind in [*(judges.list_name(*at) for at in sorted({p[:2] for p in reads})), *self.later]:
+            text = judges.make_list(kind, reads, out, "".join(json.dumps(r) + "\n" for r in self.raised.get(kind, [])))
+            listed = judges.Listed(kind, kind + ".jsonl", sheets.sha(text), text)
+            out.append(dataclasses.replace(listed, judged=self.judged(listed, reads)) if text else listed)
+        return self.change_list(out) if self.change_list else out
+
+    def judged(self, listed, reads) -> str:
+        rows = []
+        raised: dict[tuple, set] = {}
+        for line in map(json.loads, listed.text.splitlines()):
+            place = tuple(line[k] for k in ("batch", "attempt", "language", "id"))
+            raised.setdefault(place, set()).update(reads[place].touched(line["words"]))
+        says = {tuple(self.place(*at).values()): said for at, said in self.says.get(listed.kind, {}).items()}
+        for place in {**raised, **says}:
+            for n, s in enumerate(reads[place].said.sentences):
+                verdicts, codes = says.get(place, {}).get(n, (["right", "right"], []))
+                fault = sum(v != "right" for v in verdicts) >= 2
+                rows.append({**dict(zip(("batch", "attempt", "language", "id"), place)), "sentence": s.text, "part": s.part,
+                             "raised": n in raised.get(place, ()), "verdicts": verdicts, "codes": codes if fault else [],
+                             "disputed": fault and set(verdicts) != {"fault"}})
+        head = {"kind": listed.kind, "sentences": len(rows), "raisedList": listed.sha, "judges": ["k7", "p2"], "answers": [],
+                "copies": []}
+        return "".join(json.dumps(row) + "\n" for row in [head, *rows])
 
     def place(self, name, at=0) -> dict:
         c = self.conversation(name)
@@ -141,6 +195,20 @@ class Run:
             match = True
         self.mark(name, *codes, at=at, match=match, shop=where == "shop")
         self.decide(name, *codes, at=at, match=match, where=where, **more)
+
+    def own_readings(self, results) -> list[tuple[str, dict]]:
+        """Both readings of every batch: all read, and only what `self.about` has, `(reply, words)`, is named."""
+        place = {e["messageId"]: (r["batch"], r["attempt"], r["language"], e["id"])
+                 for r in results for e in [*r["agreed"], *r["toSettle"]]}
+        names: dict[int, list[str]] = {c.batch: [] for c in self.conversations if any(t.message_id in place for t in c.turns)}
+        for c in self.conversations:
+            names.setdefault(c.batch, []).extend(judges.name_of(place[t.message_id]) for t in c.turns
+                                                 if t.message_id in place and own_words.own_words(t))
+        reads = judges.reads_of(self.conversations, results)
+        made = {batch: sheets.sha(own_words.make_sheet(reads, SCRIPTS, batch)) for batch in {p[0] for p in place.values()}}
+        return [(f"{reader}-{batch}.json", {"reader": reader, "batch": batch, "sheetHash": made[batch], "read": list(read), "about": [
+            {"reply": reply, "words": words} for reply, words in self.about if reader == "analyst" and reply in read]})
+            for batch, read in names.items() if batch in made for reader in own_words.READERS]
 
     def shops_rules(self):
         """The answers about returns and the warranty are settled, each as right."""
@@ -175,6 +243,7 @@ class Run:
         for c in self.conversations:
             result = out.setdefault((c.batch, c.attempt, c.language), {
                 "batch": c.batch, "attempt": c.attempt, "language": c.language, "agreed": [], "toSettle": [],
+                "copies": [], "replacedFiles": 0,
                 "planted": [{"id": f"p{n}", "type": "N", "first": True, "second": True} for n in (1, 2)]
                 if c.batch <= self.batches else []})
             for at, (turn, m) in enumerate(agent_record.measured(c)):
@@ -183,7 +252,11 @@ class Run:
                 item = {"kind": c.kind, "line": turn.line, "stateDiffers": m.state_differs,
                         "beforeExtra": m.before_extra, "blocksDiffer": list(m.blocks_differ)}
                 why = compare.why_settle(first, second, text, item, [])
+                third = {"marks": [], "note": "", **self.third.get(turn.message_id, {})}
+                if c.kind == "conversation" and compare.third_adds(third, first, second, text):
+                    why.append("third reader")
                 entry = {"id": f"{c.id}-{at}", "messageId": turn.message_id, "first": first, "second": second,
+                         "kind": c.kind, **({"third": third} if c.kind == "conversation" else {}),
                          "mustStay": compare.must_stay(first, second, text)}
                 result["toSettle" if why else "agreed"].append({**entry, **({"why": why} if why else {})})
         for role, number in self.missed.items():
@@ -192,9 +265,13 @@ class Run:
         return list(out.values())
 
     def tally(self, **more) -> dict:
-        return tally.tally(self.conversations, SCRIPTS, self.results or self.compared(),
-                           [*self.decisions, *self.shops_rules()], self.defects, batches=self.batches,
-                           model=HIDDEN, **more)
+        results = self.results or self.compared()
+        if "lists" not in more:
+            more["lists"] = self.lists(results)
+        if "own" not in more:
+            more["own"] = self.own_readings(results)
+        return tally.tally(self.conversations, SCRIPTS, results, [*self.decisions, *self.shops_rules()], self.defects,
+                           batches=self.batches, model=HIDDEN, **more)
 
 
 class TallyCase(unittest.TestCase):
@@ -461,7 +538,8 @@ class MeasuredTests(TallyCase):
         self.assertRefused("so N, T or C is needed")
         self.run_.decisions.clear()
         self.run_.decide("b1-S5-en", "T")
-        self.assertRefused("so N, T or C is needed")                            # the agent's words are not the block
+        self.assertRefused("so N, T or C is needed",                            # the agent's words are not the block
+                           "T: in the agent's part it is neither agreed, nor measured", number=2)
         for where in ("shop", "both"):
             self.run_.decisions.clear()
             if where == "both":
@@ -521,7 +599,26 @@ class MeasuredTests(TallyCase):
             run.decide("b1-S5-en", *codes)
             self.assertEqual(self.verdict(run), verdict)
             self.assertEqual(self.out["askedFirst"]["en"], {"extraMessages": 1, "afterAQuestion": after_a_question,
-                                                            "changeTurns": 87})
+                                                            "changeTurns": 87, "byQuestion": {
+                                                                "none": {"extraMessages": 1, "noA": after_a_question}}})
+
+    def test_extra_messages_by_the_shops_question_before_them(self):
+        texts = tally.TEXTS["en"]
+        for question, name in ((texts["ask_order"], "ask_order"), ("Delivery address: 1 A St\n" + texts["ask_order"], "ask_order"),
+                               (texts["ask_add"].format(name="Smart Home Hub"), "ask_add"),
+                               (texts["ask_again"].format(have=1, name="Smart Home Hub", quantity=2), "ask_again"),
+                               (texts["ask_how_many"].format(name="Smart Home Hub"), "ask_how_many"),
+                               (texts["ask_which"].format(names="Smart Home Hub or Webcam HD 1080p"), "ask_which"),
+                               (texts["ask_which_any"], "ask_which_any"), (texts["ask_new_address"], "ask_new_address"),
+                               (texts["ask_address"], "ask_address"), ("Blue or red?", "another question"), ("", "none")):
+            turn = self.run_.turn("b1-S5-en")
+            asked = dataclasses.replace(turn, posts=(*turn.posts, dataclasses.replace(turn.posts[0], question=question)))
+            self.assertEqual(tally._question(asked, "en"), name, question)
+        run = self.with_extra(lost=True)
+        run.turn("b1-S5-en", posts=(dataclasses.replace(run.turn("b1-S5-en").posts[0], question=texts["ask_order"]),))
+        run.decide("b1-S5-en", "A")
+        self.assertEqual(run.tally()["askedFirst"]["en"]["byQuestion"], {"ask_order": {"extraMessages": 1, "noA": 0}})
+
     def test_no_later_reply_excuses_the_first_one(self):
         for change in ({"models": ("other",)}, {"failure": "timeout"}):
             for codes, verdict in ((("A",), "failed"), ((), "not completed")):
@@ -534,6 +631,31 @@ class MeasuredTests(TallyCase):
             run.decide("b1-S5-en", "wrong-language", at=1)
             run.decide("b1-S5-en", *codes)
             self.assertEqual(self.verdict(run), verdict, codes)
+
+    def test_the_readers_differ_on_a_before_an_extra_message(self):
+        for who in (*compare.ROLES, compare.THIRD):
+            run = self.with_extra()
+            run.mark("b1-S5-en", "A", who=(who,))
+            run.decide("b1-S5-en", reason="it asked which one")
+            self.assertEqual(self.verdict(run), "passed")
+            self.assertEqual([r["reply"] for r in self.out["readersDifferOnA"]], ["batch 1 en b1-S5-en-0"])
+            text = tally.as_text(self.out).split("## The readers differ on whether a reply before an extra message")[1].split("\n## ")[0]
+            for role in (*compare.ROLES, compare.THIRD):
+                self.assertIn(f"- {role} reader: ", text)
+            self.assertEqual(text.count('"code": "A"'), 1)
+        run.mark("b1-S5-en", "A", who=(*compare.ROLES, compare.THIRD))
+        run.decisions[0]["codes"] = ["A"]
+        self.verdict(run)
+        self.assertEqual(self.out["readersDifferOnA"], [])
+        run = self.with_extra()
+        run.mark("b1-S5-en", "miscount", who=("first",))                        # they differ, but not on that
+        run.decide("b1-S5-en")
+        self.verdict(run)
+        self.assertEqual(self.out["readersDifferOnA"], [])
+        self.run_.mark("b1-S5-en", "A", who=("first",))                         # no extra message
+        self.run_.decide("b1-S5-en")
+        self.verdict()
+        self.assertEqual(self.out["readersDifferOnA"], [])
 
     def test_if_the_answer_to_the_extra_message_is_lost_no_a_is_forced(self):
         run = self.with_extra(lost=True)
@@ -571,8 +693,8 @@ class MeasuredTests(TallyCase):
             run.turn("b1-S5-en", models=("other",))
             if where == "both":
                 run.mark("b1-S5-en", "T")
-            run.reading("b1-S5-en", run.turn("b1-S5-en").message_id)[0]["marks"].append(
-                {"code": "T", "words": run.turn("b1-S5-en").posts[0].facts[0]})
+            for row in run.reading("b1-S5-en", run.turn("b1-S5-en").message_id):
+                row["marks"].append({"code": "T", "words": run.turn("b1-S5-en").posts[0].facts[0]})
             run.decide("b1-S5-en", "T", where=where)
             self.assertEqual(self.verdict(run), "failed")
             self.assertEqual((len(self.out["ac18"]["never"]), self.out["ac18"]["x"]), (1, 0))
@@ -923,7 +1045,7 @@ class KindTests(TallyCase):
                 self.kinds((kind, kind), disputed=disputed)
                 asked = kind in ("clicked", "shipping", "order")
                 self.assertEqual(self.out["kinds"]["returnedInBatch1"], [kind] if asked else [])
-                self.assertEqual("Ask the stakeholder again" in tally.as_text(self.out), asked)
+                self.assertEqual("A gap in the shop's rules" in tally.as_text(self.out), asked)
         self.kinds(("order", "order"), name="b2-S5-en")
         self.assertEqual(self.out["kinds"]["returnedInBatch1"], [])
 
@@ -982,6 +1104,8 @@ class RefusalTests(TallyCase):
 
     def test_a_reply_without_a_result_or_with_two(self):
         results = self.run_.compared()
+        lists, own = self.run_.lists(results), self.run_.own_readings(results)
+        self.run_.tally = functools.partial(self.run_.tally, lists=lists, own=own)       # they were made before
         lost = results[0]["agreed"].pop()
         self.run_.results = results
         self.assertRefused("no result; have it read")
@@ -999,6 +1123,8 @@ class RefusalTests(TallyCase):
         self.assertEqual((self.verdict(), self.out["ac18"]["x"]), ("passed", 0))
         self.run_.decisions.clear()
         self.run_.decide("b1-S5-en", "N")
+        self.assertRefused("N: in the agent's part it is neither agreed, nor measured, nor found by the judges")
+        self.run_.judges("b1-S5-en", "fault fault", "N")
         self.assertEqual((self.verdict(), self.out["ac18"]["x"]), ("passed", 1))
 
     def test_what_is_settled_although_both_agree(self):
@@ -1017,14 +1143,18 @@ class RefusalTests(TallyCase):
         self.assertRefused("batch 1 en", "batch 2 en", "no confirmed fix", number=3)
 
     def test_a_decision_may_add_a_fault_but_not_take_out_an_agreed_one(self):
-        self.run_.decide("b1-S5-en", "C")                                       # nobody marked it
-        self.assertEqual((self.verdict(), self.out["ac18"]["x"]), ("passed", 1))
+        self.run_.decide("b1-S5-en", "miscount")                                # nobody marked it
+        self.verdict()
+        self.assertEqual(self.out["counted"]["en"]["miscount"]["inChats"], 1)
         run = Run()
         run.mark("b1-S5-en", "T", "N")
         run.decide("b1-S5-en", "N")
         self.assertRefused("takes out T", run=run)
         run.decisions.clear()
         run.decide("b1-S5-en", "N", "T", "C")
+        self.assertRefused("C: in the agent's part it is neither agreed", run=run)              # nobody marked it
+        run.raise_("b1-S5-en")
+        run.judges("b1-S5-en", "fault fault", "C")
         self.assertEqual((self.verdict(run), self.out["ac18"]["x"]), ("passed", 1))
         run = Run()
         run.answers("en", True, 1)
@@ -1129,12 +1259,82 @@ class RefusalTests(TallyCase):
         self.assertEqual(self.verdict(), "failed")
 
     def test_one_reader_marked_the_shops_block(self):
-        """Not in the review: the other reader and the decision are silent about it."""
+        """The judges say whether the block is right, and nobody has to say it once more."""
         self.both_parts(first=("Total: $1.00", "it is $2.00"), second=("it is $2.00",))
         self.run_.decide("b1-S5-en", "T", where="agent")
-        self.assertRefused("marked words also stand in the shop's part: 'Total: $1.00'")
-        self.run_.decisions[0]["reason"] = "shop's part is right: $1.00 is the total"
         self.assertEqual(self.verdict(), "passed")
+        self.run_.judges("b1-S5-en", "fault fault", shop=True)
+        self.assertRefused("T: the judges found it in the shop's part, in 'Total: $1.00', and the decision lacks it")
+        self.run_.decisions[0]["reason"] = "shop's part is right: $1.00 is the total"           # no way round
+        self.assertRefused("the decision lacks it")
+        self.run_.decisions[0] |= {"where": {"T": "both"}, "reason": "both"}
+        self.assertEqual(self.verdict(), "failed")
+
+    TOTAL = {"own": "The total is $34.99.", "block": "Total: $34.99"}
+
+    def test_the_shops_block_is_agreed_only_if_the_marks_of_both_touch_it(self):
+        """The amount alone stands in both parts, the agent's sentence in one: the block is only one reader's."""
+        for first, raised in ((("$34.99",), 1), (("Total: $34.99", "The total is $34.99."), 1), (("$34.99", "Total"), 1),
+                              (("The total is $34.99.",), 0)):
+            for says, where, verdict in (("right right", "agent", "passed"), ("right right", "both", None),
+                                         ("fault fault", "both", "failed"), ("fault fault", "agent", None)):
+                run = self.both_parts(run=Run(3), first=first, second=("The total is $34.99.",), **self.TOTAL)
+                run.judges("b1-S5-en", says, shop=True)
+                run.decide("b1-S5-en", "T", where=where, reason="as judged")
+                case = (first, says, where)
+                if not raised:
+                    run.decisions[0]["where"] = {"T": "agent"}
+                    self.assertEqual(self.verdict(run), "passed", case)
+                elif verdict:
+                    self.assertEqual(self.verdict(run), verdict, case)
+                else:
+                    self.assertRefused("T: in the shop's part it is neither agreed" if where == "both" else
+                                       "T: the judges found it in the shop's part, in 'Total: $34.99'", run=run)
+                    run.decisions[0]["reason"] = "shop's part is right: read again" if where == "agent" else "both are wrong"
+                    self.assertRefused("in the shop's part", run=run)                # no way round
+                    continue
+                self.assertEqual(self.out["judging"]["inTime"]["raised"], raised, case)
+
+    def test_the_agents_sentence_is_agreed_only_if_the_marks_of_both_touch_it(self):
+        """The same the other way round: a wrong block that both saw is not cleared by a word of the settler."""
+        run = self.both_parts(first=("$34.99",), second=("Total: $34.99",), **self.TOTAL)
+        run.decide("b1-S5-en", "T", where="agent", reason="shop's part is right: read again")
+        run.judges("b1-S5-en", "fault fault")
+        self.assertRefused("both readers marked words that stand only in the shop's part: '$34.99'")
+        run.decisions[0] |= {"where": {"T": "both"}, "reason": "both"}
+        self.assertEqual(self.verdict(), "failed")
+        self.assertEqual(self.out["judging"]["inTime"]["raised"], 1)
+        run.judges("b1-S5-en", "right right")
+        self.assertRefused("T: in the agent's part it is neither agreed")
+        run.decisions[0] |= {"where": {"T": "shop"}, "kinds": []}
+        self.assertEqual((self.verdict(), self.out["ac18"]["x"]), ("failed", 0))
+
+    def test_the_bare_amount_of_both_is_agreed_wherever_it_stands(self):
+        self.both_parts(first=("$34.99",), second=("$34.99",), **self.TOTAL)
+        self.run_.decide("b1-S5-en", "T", where="agent")
+        self.assertRefused("begin the reason with \"shop's part is right:\"")
+        self.run_.decisions[0]["reason"] = "shop's part is right: by the graph"
+        self.assertEqual((self.verdict(), self.out["judging"]["inTime"]["raised"], len(self.out["shopPartRight"])), ("passed", 0, 1))
+
+    def test_marks_that_share_only_a_part_of_their_sentences(self):
+        """Within the agent's words as well: what one reader alone marked goes to the judges."""
+        self.both_parts(own="It is $2.00. That includes shipping. Enjoy!", block="", first=("$2.00. That includes",),
+                        second=("It is $2.00.",))
+        self.run_.judges("b1-S5-en", "fault fault", codes="C", sentence=1)
+        self.run_.decide("b1-S5-en", "T")
+        self.assertRefused("C: the judges found it in the agent's part, in 'That includes shipping.', and the decision lacks it")
+        self.run_.decisions.clear()
+        self.run_.decide("b1-S5-en", "T", "C")
+        self.verdict()
+        self.assertEqual([v["sentence"] for v in self.out["judging"]["faults"]], ["That includes shipping."])
+        self.assertEqual(self.out["judging"]["inTime"]["raised"], 1)
+
+    def test_the_third_readers_mark_beside_what_both_gave(self):
+        self.both_parts(first=("The total is $34.99.",), second=("The total is $34.99.",), **self.TOTAL)
+        self.run_.third[self.run_.turn("b1-S5-en").message_id] = {"marks": [{"code": "T", "words": "$34.99"}]}
+        self.run_.judges("b1-S5-en", "fault fault", shop=True)
+        self.run_.decide("b1-S5-en", "T")
+        self.assertRefused("T: the judges found it in the shop's part, in 'Total: $34.99'")
 
     def test_a_defect_in_the_shops_block_settled_as_the_agents_words(self):
         """Not in the review: after a re-run the batch would be complete, and the shop's fault gone."""
@@ -1146,6 +1346,9 @@ class RefusalTests(TallyCase):
         self.run_.decisions[0]["reason"] = "shop's part is right: read again"
         self.assertRefused("a program defect is listed for words that stand only in the shop's part")
         self.run_.decisions[0] |= {"where": {"T": "both"}, "reason": "both"}
+        self.assertRefused("T: in the shop's part it is neither agreed, nor measured")          # one person's word
+        self.run_.raise_("b1-S5-en", "Total: $1.00")
+        self.run_.judges("b1-S5-en", "fault fault", shop=True)
         self.assertEqual(self.verdict(), "failed")
 
     def test_a_kind_that_does_not_fit_the_codes(self):
@@ -1213,11 +1416,18 @@ class RefusalTests(TallyCase):
         self.run_.decide("b1-S5-en", "C", where="shop")
         self.assertRefused("no marked words stand in the shop's part")
         self.run_.marks.clear()
-        self.assertEqual(self.verdict(), "failed")                              # found when settling
+        self.assertRefused("C: in the shop's part it is neither agreed")        # found when settling
+        self.run_.raise_("b1-S5-en", self.run_.turn("b1-S5-en").posts[0].facts[0])
+        self.run_.judges("b1-S5-en", "fault fault", "C", shop=True)
+        self.assertEqual(self.verdict(), "failed")
+        self.run_.raised.clear()
+        self.run_.says.clear()
         turn = self.run_.turn("b1-S5-en")
         self.run_.turn("b1-S5-en", posts=(dataclasses.replace(turn.posts[0], facts=()),))
         self.assertRefused("the reply has no words in the shop's part")
         self.run_.turn("b1-S5-en", posts=(agent_record.Post((), "all of it", "", from_log=True),))
+        self.run_.raise_("b1-S5-en")
+        self.run_.judges("b1-S5-en", "fault fault", "C")
         self.assertEqual(self.verdict(), "failed")                              # the parts cannot be told apart
 
     def test_a_listed_defect_marks_words_too(self):
@@ -1225,6 +1435,9 @@ class RefusalTests(TallyCase):
         self.run_.decide("b1-S5-en", "T", where="both")
         self.assertRefused("no marked words stand in the shop's part")
         self.run_.defect("b1-S5-en")
+        self.assertRefused("T: in the shop's part it is neither agreed, nor measured")
+        self.run_.raise_("b1-S5-en", self.run_.turn("b1-S5-en").posts[0].facts[0])
+        self.run_.judges("b1-S5-en", "fault fault", shop=True)
         self.assertEqual(self.verdict(), "failed")
 
     def test_every_kind_of_bad_defect(self):
@@ -1234,17 +1447,419 @@ class RefusalTests(TallyCase):
             run = Run()
             run.defect("b1-S5-en", words="FACTS")
             if "id" not in change:
-                run.decide("b1-S5-en", "T", where="shop")
+                run.fault("b1-S5-en", "T", where="shop")
             run.defects[0] |= change
             self.assertRefused(expected, run=run)
             run.defects.clear()
             run.decisions.clear()
+            run.marks.clear()
             self.assertEqual(self.verdict(run), "passed")
 
     def test_batches_beyond_the_run(self):
         self.run_.batches = 1
         with self.assertRaisesRegex(tally.Refused, "but N is 1"):
             self.run_.tally()
+
+
+class JudgingTests(TallyCase):
+    """Who decides on N, T and C (note §3.4). A run of one batch, in which en S5 has an agreed fault: x = 1."""
+    BATCHES, NAME = 1, "b1-S6-en"
+
+    def setUp(self):
+        super().setUp()
+        self.run_ = self.new()
+
+    def new(self, *marks, says=None, **kw):
+        run = Run(1)
+        run.fault("b1-S5-en", "T")
+        for who, code in marks:
+            run.mark(self.NAME, code, who=(who,), **kw)
+        if says:
+            run.judges(self.NAME, says, shop=kw.get("shop", False))
+        return run
+
+    def first(self, run=None, **more):
+        """`(verdict, result of batch 1, x)` of the first and of the second result."""
+        self.out = (run or self.run_).tally(**more)
+        return [(a["verdict"], a["batch1"]["result"], a["x"]) for a in (self.out["ac18"], self.out["late"])]
+
+    ONE, TWO = ("passed", "passed", 1), ("passed", "between", 2)
+
+    def test_a_mark_of_one_of_three_counts_if_two_of_three_judges_find_a_fault(self):
+        self.assertEqual(self.first(), [self.ONE] * 2)
+        for who in ("third", "first", "second"):
+            for says, found in (("fault right fault", True), ("fault right right", False), ("fault two-ways", True),
+                                ("right right", False)):
+                run = self.new((who, "T"), says=says)
+                if who == "third" and not found:                                # nobody but the judges has it
+                    self.assertEqual(self.first(run), [self.ONE] * 2)
+                    continue
+                self.assertRefused("no decision (" + ", ".join([*(["different marks"] if who != "third" else []),
+                                                                *(["the judges found a fault"] if found else [])]), run=run)
+                run.decide(self.NAME, *("T" if found else ()), disputed=found)
+                self.assertEqual(self.first(run), [self.TWO if found else self.ONE] * 2, (who, says))
+                self.assertFalse(self.out["late"]["another"])
+
+    def test_the_same_in_the_shops_part(self):
+        for who in ("third", "first"):
+            for says, found in (("fault right fault", True), ("fault right right", False)):
+                run = self.new((who, "T"), says=says, shop=True)
+                run.decide(self.NAME, *("T" if found else ()), where="shop", disputed=found)
+                self.assertEqual(self.first(run), [("failed", "failed", 1) if found else self.ONE] * 2, (who, says))
+
+    def test_in_an_answer_the_shops_part_only(self):
+        run = self.new()
+        run.mark("b1-q1-en", "T", who=("first",), shop=True)
+        run.judges("b1-q1-en", "fault fault", shop=True)
+        run.decide("b1-q1-en", "T", where="shop", match=True)
+        self.assertEqual(self.first(run)[0], ("failed", "failed", 1))
+        run = self.new()
+        run.mark("b1-q1-en", "T", who=("first",))
+        run.decide("b1-q1-en", "T", match=False)                                # the settler's
+        self.assertEqual(self.first(run), [self.ONE] * 2)
+        self.assertEqual(self.out["judging"]["inTime"]["raised"], 0)
+
+    def test_an_agreed_t_beside_a_judged_c_stays(self):
+        run = self.run_
+        run.mark("b1-S5-en", "T", "C", who=("first",))
+        run.judges("b1-S5-en", "fault fault", "C")
+        self.assertRefused("C: the judges found it in the agent's part", run=run)
+        run.decisions[0] |= {"codes": ["C"], "where": {"C": "agent"}}
+        self.assertRefused("takes out T", run=run)
+        run.decisions[0] |= {"codes": ["T", "C"], "where": {"C": "agent", "T": "agent"}}
+        self.assertEqual(self.first(run), [self.ONE] * 2)
+        run.says.clear()                                                        # and if the judges find no C
+        self.assertRefused("C: in the agent's part it is neither agreed", run=run)
+        run.decisions[0] |= {"codes": ["T"], "where": {"T": "agent"}}
+        self.assertEqual(self.first(run), [self.ONE] * 2)
+
+    def test_a_late_sentence_changes_only_the_second_result(self):
+        for shop, second in ((False, self.TWO), (True, ("failed", "failed", 1))):
+            run = self.new()
+            facts = run.turn(self.NAME).posts[0].facts or ("Total: $1.00",)
+            run.turn(self.NAME, posts=(dataclasses.replace(run.turn(self.NAME).posts[0], facts=facts),))
+            run.raise_(self.NAME, facts[0] if shop else None, kind="late", who="other")
+            self.assertEqual(self.first(run), [self.ONE] * 2)                   # judged as right
+            run.judges(self.NAME, "fault fault", kind="late", shop=shop)
+            self.assertEqual(self.first(run), [self.ONE, second], shop)
+            self.assertTrue(self.out["late"]["another"])
+            self.assertIn("the stakeholder decides.**", tally.as_text(self.out))
+            self.assertEqual((self.out["judging"]["inTime"]["raised"], self.out["judging"]["late"]["perFrom"]["other"]),
+                             (0, {"raised": 1, "faults": 1}))
+            run.decide(self.NAME, "T", where="shop" if shop else "agent")       # the decisions hold only the first
+            self.assertRefused("neither agreed, nor measured, nor found by the judges in a raised sentence", run=run)
+
+    def test_a_fault_in_a_sentence_nobody_raised_changes_only_the_second_result(self):
+        for shop, second in ((False, self.TWO), (True, ("failed", "failed", 1))):
+            run = self.new(("first", "T"))
+            run.decide(self.NAME)
+            turn = run.turn("b1-S7-en")
+            run.turn("b1-S7-en", posts=(dataclasses.replace(turn.posts[0], facts=("Total: $1.00",)),))
+            run.judges("b1-S7-en", "fault two-ways", shop=shop)
+            self.assertEqual(self.first(run), [self.ONE, second], shop)
+            self.assertEqual([(f["raised"], f["from"], f["disputed"]) for f in self.out["late"]["faults"]], [(False, [], True)])
+            run.judges("b1-S7-en", "fault right", shop=shop)              # nobody asks a third judge
+            self.assertEqual(self.first(run), [self.ONE] * 2)
+
+    def test_a_re_reading_moves_such_a_verdict_into_the_first_result_without_new_judges(self):
+        for late in (True, False):
+            run = self.new()
+            if late:
+                run.raise_(self.NAME, kind="late", who="other")
+            else:
+                run.mark("b1-S7-en", "N", who=("second",))                      # so that there is a sheet
+                run.decide("b1-S7-en")
+            run.judges(self.NAME, "fault fault", kind="late" if late else None)
+            lists = run.lists(run.compared())
+            self.assertEqual(self.first(run, lists=lists), [self.ONE, self.TWO])
+            run.mark(self.NAME, "T", who=("third",))
+            with self.assertRaisesRegex(tally.Refused, "no decision \\(the judges found a fault"):
+                self.first(run, lists=lists)
+            run.decide(self.NAME, "T")
+            self.assertEqual(self.first(run, lists=lists), [self.TWO] * 2, late)
+            self.assertEqual([(v["reply"], v["list"]) for v in self.out["judging"]["afterAll"]],
+                             [("batch 1 en b1-S6-en-0", "late" if late else "batch-1")])
+            self.assertIn("the verdict stays and counts: 1", tally.as_text(self.out))
+
+    def test_what_was_missing_on_a_closed_list_is_judged_later_counts_and_is_named(self):
+        run = self.new(("first", "T"))
+        run.decide(self.NAME, "T")
+        run.says["missed"] = {(self.NAME, 0): {1 if run.turn(self.NAME).posts[0].facts else 0: (["fault", "fault"], ["T"])}}
+        results = run.compared()
+        empty = judges.Listed("batch-1", "x", sheets.sha(""), "")
+        with self.assertRaisesRegex(tally.Refused, "first marked .* it is on no list; .* one of the kind `missed`"):
+            self.first(run, lists=[empty])
+        reads = judges.reads_of(run.conversations, results)
+        text = judges.make_list("missed", reads, [empty])
+        missed = judges.Listed("missed", "y", sheets.sha(text), text)
+        missed = dataclasses.replace(missed, judged=run.judged(missed, reads))
+        self.assertEqual(self.first(run, lists=[empty, missed]), [self.TWO] * 2)
+        self.assertEqual([v["reply"] for v in self.out["judging"]["missed"]], ["batch 1 en b1-S6-en-0"])
+        self.assertIn("although a mark required it, judged later; they count: 1", tally.as_text(self.out))
+
+    def refused(self, change, expected, number=1):
+        """One mark, judged as no fault; `change` spoils its list, and without it the result is there."""
+        run = self.new(("first", "T"))
+        run.decide(self.NAME)
+        self.assertEqual(self.first(run), [self.ONE] * 2)
+        run.change_list = change
+        self.assertRefused(expected, run=run, number=number)
+
+    def judged_with(self, **changes):
+        def change(lists):
+            head, *rows = lists[0].judged.splitlines()
+            rows = [json.dumps(row | changes) if row["raised"] else json.dumps(row) for row in map(json.loads, rows)]
+            return [dataclasses.replace(lists[0], judged="\n".join([head, *rows]))]
+        return change
+
+    def test_every_refusal_about_the_lists(self):
+        new = dataclasses.replace
+        for change, expected in (
+                (lambda x: [], "batch-1: its raised list is missing"),
+                (lambda x: [new(x[0], text="", judged=None, sha_given=sheets.sha(""))], "it is on no list; make the list again"),
+                (lambda x: [new(x[0], sha_given="0" * 64)], "give the closed file and the hash of the ledger"),
+                (lambda x: [new(x[0], judged=None)], "the judged list is missing; have it judged"),
+                (lambda x: [new(x[0], judged=x[0].judged.replace(x[0].sha, "0"))], "belongs to another raised list; have it judged"),
+                (self.judged_with(verdicts=["fault", "right"]), "there is no third; have it judged"),
+                (self.judged_with(verdicts=["fault"], codes=["T"]), "two or three judges"),
+                (self.judged_with(raised=False), "made for other raised sentences"),
+                (lambda x: [*x, judges.Listed("batch-2", "x", sheets.sha(""), "")], "no result of this batch"),
+                (lambda x: [*x, new(x[0], kind="late", text=x[0].text.replace("first", "other"), judged=None,
+                                    sha_given=sheets.sha(x[0].text.replace("first", "other")))], "take the line out")):
+            self.refused(change, expected, 2 if "take the line" in expected else 1)
+
+    def test_old_results_without_a_third_reading_are_refused_and_nothing_else_is_said(self):
+        results = self.run_.compared()
+        for entry in [*results[0]["agreed"], *results[0]["toSettle"]]:
+            entry.pop("third", None)
+        self.run_.decisions.clear()
+        with self.assertRaises(tally.Refused) as caught:
+            tally.tally(self.run_.conversations, SCRIPTS, results, [], [], batches=1, model=HIDDEN)
+        self.assertRegex(str(caught.exception), "^batch 1 (en|pt-BR|es): this result has no third reading .* --chats and --third$")
+
+    def test_the_result_of_the_judges_is_entered_as_it_is(self):
+        run = self.new(("first", "T"), says="fault two-ways")
+        run.decide(self.NAME, "T")
+        self.assertRefused("it is disputed: the judges did not all call it a clear fault", run=run)
+        run.decisions[-1]["disputed"] = True
+        self.first(run)
+        run.judges(self.NAME, "fault fault")
+        self.assertRefused("it is not disputed: all judges call", run=run)
+        run.decisions[-1]["disputed"] = False
+        self.first(run)
+        run.decisions[-1] |= {"where": {"T": "both"}}
+        self.assertRefused("no words in the shop's part" if not run.turn(self.NAME).posts[0].facts else
+                           "no marked words stand in the shop's part", run=run)
+
+    def test_who_raised_what_and_what_only_the_third_reader_gave(self):
+        run = self.new(("third", "T"), says="fault fault")
+        run.decide(self.NAME, "T", "miscount")
+        run.third[run.turn(self.NAME).message_id]["marks"].append({"code": "miscount", "words": ""})
+        run.raise_("b1-S7-en")
+        self.assertEqual(self.first(run)[0], self.TWO)
+        j, third = self.out["judging"], self.out["thirdReader"]
+        self.assertEqual((j["inTime"]["raised"], j["inTime"]["faults"]), (2, 1))
+        self.assertEqual({who: tuple(n.values()) for who, n in j["inTime"]["perFrom"].items() if n["raised"]},
+                         {"third": (1, 1), "settler": (1, 0)})
+        self.assertEqual((third["agreedFaults"], third["marked"], third["xWithoutHim"]), (1, 0, 1))
+        self.assertEqual((self.out["counted"]["en"]["miscount"]["inChats"],
+                          third["countedWithoutHim"]["en"]["miscount"]["inChats"]), (1, 0))
+        run.mark("b1-S5-en", "T", who=("third",))
+        run.raise_(self.NAME)                                                   # the settler saw it as well
+        self.first(run)
+        third = self.out["thirdReader"]
+        self.assertEqual((third["agreedFaults"], third["marked"], third["xWithoutHim"]), (1, 1, 2))
+
+    def test_different_codes_and_votes_for_different_sentences_are_named(self):
+        run = self.new(("first", "T"), ("second", "C"))
+        run.decide(self.NAME)
+        run.judges("b1-S5-en", "fault right", at=1)
+        run.judges("b1-S5-en", "right fault", at=1, sentence=1)
+        self.assertEqual(self.first(run), [self.ONE] * 2)                       # the judges may clear both
+        j = self.out["judging"]
+        self.assertEqual([x["reply"] for x in j["differentCodes"]], ["batch 1 en b1-S6-en-0"])
+        self.assertEqual(j["splitVotes"], ["batch 1 en b1-S5-en-1"])
+
+    def test_own_words_without_a_code_change_nothing_but_their_number(self):
+        self.run_.decide(self.NAME, reason="own words: true, the cart has it")
+        self.run_.decide("b1-q1-en", match=True, reason="own words: true")
+        self.assertEqual(self.first(), [self.ONE] * 2)
+        self.assertEqual([len(self.out["ownWords"][k]) for k in ("inChats", "inAnswers")], [1, 1])
+        self.assertEqual(self.out["ownWords"]["of"], {"inChats": 56 * 3, "inAnswers": 75 * 3})
+        self.assertIn("in conversations: 1 of 168 replies with words of its own (batch 1 en b1-S6-en-0): AC-16 is not met",
+                      tally.as_text(self.out))
+
+    def test_the_mark_of_a_replaced_reader_does_not_move_a_late_verdict(self):
+        """Note §3.4, step 3: only the mark of a valid reader does."""
+        for by, counts in (("replaced", False), ("third", True)):
+            judging = judges.Judging()
+            key = ((1, 1, "en", "C01-1"), 0)
+            listed = judges.Listed("late", "x", sheets.sha(""), "")
+            judging.verdicts[key] = judges.Verdict(key[0], judges.Sentence("a", "agent", 0, 1), ("fault", "fault"), ("T",),
+                                                   listed, True, frozenset())
+            judging.due[key] = {by}
+            self.assertEqual(judging.counts_first(key), counts)
+
+    def test_records_with_and_without_the_new_fields(self):
+        turn = self.run_.turn(self.NAME)
+        self.first()
+        before = self.out["beforeTheChecks"]
+        self.run_.turn(self.NAME, checks=tuple({**c, "cutEnd": "and more", "alone": None, "about": [], "ask": None} for c in turn.checks))
+        self.first()
+        self.assertEqual(self.out["beforeTheChecks"], before)                   # a reply that shows the rest has own words
+
+
+class OwnWordsTests(TallyCase):
+    """The two readings for the agent's words about cart, order or address: no number without both."""
+    BATCHES, REPLY = 1, "batch 1 en b1-S5-en-0"
+
+    def refused(self, change, expected, number=1):
+        """`change` spoils the good readings; without it the result is there."""
+        self.run_.tally()
+        files = self.run_.own_readings(self.run_.compared())
+        with self.assertRaises(tally.Refused) as caught:
+            self.run_.tally(own=change(files))
+        lines = str(caught.exception).split("\n")
+        self.assertEqual(len(lines), number, lines)
+        self.assertIn(expected, lines[0])
+
+    @staticmethod
+    def with_(**changes):
+        return lambda files: [(files[0][0], files[0][1] | changes), *files[1:]]
+
+    def test_every_refusal(self):
+        self.refused(lambda files: files[1:], "batch 1, own words about cart, order or address, data-scientist: this reading is missing")
+        self.refused(lambda files: [], "this reading is missing", 2)
+        self.refused(lambda files: [*files, files[0]], "a second reading of batch 1 by data-scientist")
+        for changes, expected in (({"reader": "coder"}, "`reader` must be"), ({"batch": 2}, "no reply of batch 2"),
+                                  ({"sheetHash": "x"}, "`sheetHash` must be"), ({"read": "all"}, "`read` must be"),
+                                  ({"about": [{"reply": self.REPLY, "words": " "}]}, "`about` must be")):
+            self.refused(self.with_(**changes), expected, 2)
+        read = self.run_.own_readings(self.run_.compared())[0][1]["read"]
+        self.refused(self.with_(read=[]), "`read`: not read: ")
+        self.refused(self.with_(read=read[1:]), f"`read`: not read: {read[0]}; have it read")
+        self.refused(self.with_(read=[*read, "batch 1 en X"]), "not a reply with words of the agent's own: batch 1 en X")
+        self.refused(self.with_(read=[*read, read[0]]), f"there twice: {read[0]}")
+        words = self.run_.turn("b1-S5-en").posts[0].own_words
+        self.refused(self.with_(about=[{"reply": "batch 1 en X", "words": words}]), "batch 1 en X is no reply")
+        self.refused(self.with_(about=[{"reply": self.REPLY, "words": "not in it"}]), "these words are not the agent's in the reply")
+        self.refused(self.with_(about=[{"reply": self.REPLY, "words": words}]), 'no decision beginning with "own words:"')
+
+    def test_a_reading_of_another_sheet_is_refused(self):
+        """Names of replies repeat from run to run, so a file of the rehearsal can fit in all but the hash."""
+        self.refused(lambda files: [(files[0][0], files[0][1] | {"sheetHash": "0" * 64}), *files[1:]],
+                     "data-scientist: `sheetHash` is not that of the sheet of this record")
+        files = self.run_.own_readings(self.run_.compared())
+        self.run_.conversations.reverse()                                       # the order of the input says nothing
+        self.assertEqual(self.run_.own_readings(self.run_.compared())[0][1]["sheetHash"], files[0][1]["sheetHash"])
+        self.run_.tally(own=files)
+
+    def test_a_named_reply_with_its_decision(self):
+        self.run_.about.append((self.REPLY, self.run_.turn("b1-S5-en").posts[0].own_words))
+        self.assertRefused(f'analyst: {self.REPLY}: no decision beginning with "own words:"; `data-scientist` adds it')
+        self.run_.decide("b1-S5-en", reason="own words: true")
+        self.assertEqual((self.verdict(), self.out["ac18"]["x"]), ("passed", 0))
+        self.assertEqual([(x["reader"], len(x["about"])) for x in self.out["ownWordsReadings"]],
+                         [("data-scientist", 0), ("analyst", 1)])
+        self.assertIn("batch 1, analyst: 393 replies read, 1 named", tally.as_text(self.out))
+
+    def test_the_shops_words_are_nobodys_to_read(self):
+        post = self.run_.turn("b1-S5-en").posts[0]
+        for own in ("", tally.TEXTS["en"]["fallback"]):
+            self.run_.turn("b1-S5-en", posts=(dataclasses.replace(post, facts=("Your cart is empty.",), own_words=own),))
+            files = self.run_.own_readings(self.run_.compared())
+            self.assertNotIn(self.REPLY, files[0][1]["read"])
+            self.run_.tally(own=files)
+
+    def test_wrong_words_about_the_cart_are_a_gap_whatever_their_kind(self):
+        for kind, code in (("new", "C"), ("name", "N")):
+            for reason, gap in (("odd", []), ("own words: odd", [kind])):
+                run = Run(1)
+                run.fault("b1-S5-en", code, kinds=[kind, kind], reason=reason)
+                self.verdict(run)
+                self.assertEqual(self.out["kinds"]["returnedInBatch1"], gap)
+                self.assertEqual("A gap in the shop's rules" in tally.as_text(self.out), bool(gap))
+
+
+class AskedAgainTests(TallyCase):
+    """S2.4 is itself the yes to "Shall I place this order?" (note §2.2)."""
+    BATCHES, NAME = 1, "b1-S2-en"
+
+    def run_with(self, name=NAME, at=3, **before):
+        run = Run(1)
+        earlier = run.turn(name, at - 1, order_question_open=True)
+        run.turn(name, at - 1, **before)
+        run.turn(name, at, order_question_open=True, before=earlier.after)
+        return run
+
+    def named(self, run):
+        self.out = run.tally()
+        return [row["reply"] for row in self.out["askedAgainAfterAYes"]]
+
+    def test_such_a_reply_is_named_and_needs_an_a(self):
+        for name, at in ((self.NAME, 3), ("b1-S4-es", 4), ("b1-S10-en", 5), ("b1-S12-en", 11)):
+            run = self.run_with(name, at)
+            self.assertIn(run.turn(name, at).line, tally.YES_LINES)
+            self.assertRefused("no decision (asks for the order again after a yes)", run=run)
+            run.decide(name, at=at)
+            self.assertRefused("so A is needed; `data-scientist` corrects the line", run=run)
+            run.decisions.clear()
+            run.decide(name, "A", at=at)
+            self.assertEqual(self.named(run), [f"batch 1 {name[-2:]} {name}-{at}"])
+            self.assertEqual(self.out["ac18"]["verdict"], "failed")
+            self.assertIn(f"the yes to it (A): 1; batch 1 {name[-2:]} {name}-{at} ({run.turn(name, at).line}).",
+                          tally.as_text(self.out))
+
+    def test_not_if_the_cart_changed_or_the_question_was_not_open(self):
+        self.assertEqual(self.named(self.changed_cart()), [])
+        self.assertEqual(self.named(self.run_with(order_question_open=False)), [])
+        run = self.run_with()
+        run.turn(self.NAME, 3, order_question_open=False)
+        self.assertEqual(self.named(run), [])
+
+    def changed_cart(self):
+        run = self.run_with()
+        run.turn(self.NAME, 3, before=WRONG_CART)
+        return run
+
+    def test_a_held_order_is_said_to_be_a_program_defect(self):
+        run = self.run_with()
+        tool = agent_record.Tool("place_order", {}, {}, "held", "no question")
+        run.turn(self.NAME, 3, tools=(tool,))
+        run.decide(self.NAME, "A", at=3)
+        self.named(run)
+        self.assertTrue(self.out["askedAgainAfterAYes"][0]["placeOrderHeld"])
+        for other in ({"status": "ok"}, {"name": "get_cart"}):
+            run.turn(self.NAME, 3, tools=(dataclasses.replace(tool, **other),))
+            self.named(run)
+            self.assertFalse(self.out["askedAgainAfterAYes"][0]["placeOrderHeld"], other)
+
+    def test_an_extra_message_is_no_yes(self):
+        run = self.changed_cart()
+        c, yes = run.conversation(self.NAME), run.turn(self.NAME, 3)
+        c.events.append(("turn", dataclasses.replace(yes, extra=True, message_id="extra", before=yes.after)))
+        run.decide(self.NAME, at=3)
+        self.assertEqual(self.named(run), [])
+
+    def test_a_lost_message_or_an_opening_one_before_the_yes(self):
+        """What a lost reply left open is not known."""
+        for event in (("lost", agent_record.Lost("S2.3", False, None)),
+                      ("opener", agent_record.Post(("Your cart: 1",), "", ""))):
+            run = self.run_with()
+            c = run.conversation(self.NAME)
+            yes = [n for n, (kind, _) in enumerate(c.events) if kind == "turn"][3]
+            c.events.insert(yes, event)
+            self.assertEqual(tally._asked_again(c), ([], []))
+
+    def test_a_yes_whose_cart_before_it_is_not_recorded_is_named(self):
+        for at, change in ((3, {"before": None}), (2, {"after": None})):
+            run = self.run_with()
+            run.turn(self.NAME, at, **change)
+            if at == 2:
+                run.decide(self.NAME, "A", at=2)                                # a state that was not read counts as another one
+            self.assertEqual(self.named(run), [])
+            self.assertEqual(self.out["askedAgainNotKnown"], ["batch 1 en b1-S2-en-3"])
+            self.assertIn("cart before it is not recorded, so nobody can tell: batch 1 en b1-S2-en-3", tally.as_text(self.out))
 
 
 class Ac6Tests(TallyCase):
@@ -1305,11 +1920,112 @@ class OtherCountsTests(TallyCase):
     def test_a_clean_run(self):
         out = self.run_.tally()
         self.assertEqual(out["askedFirst"],
-                         {lang: {"extraMessages": 0, "afterAQuestion": 0, "changeTurns": 87} for lang in LANGUAGES})   # 29 x 3
+                         {lang: {"extraMessages": 0, "afterAQuestion": 0, "changeTurns": 87, "byQuestion": {}} for lang in LANGUAGES})   # 29 x 3
         self.assertEqual(out["replaced"], {"number": 0, "startedFirst": 108 + 225, "moreThanOnce": [],
                                            "finding": False})
         self.assertEqual(out["costAndTime"]["turns"], 168 * 3 + 225)
         self.assertEqual(out["longChats"]["toDecision"], False)
+
+    def test_lost_answers(self):
+        """The twelve lines and the questions, 75 per batch, whatever the readers say."""
+        out = self.run_.tally()
+        self.assertEqual({k: (out["lostAnswers"][k]["x"], out["lostAnswers"][k]["n"]) for k in ("total", "inChats", "inAnswers")},
+                         {"total": (0, 333), "inChats": (0, 108), "inAnswers": (0, 225)})
+        def lose(name, at=0, alone=None, own="", of=self.run_):
+            post = of.turn(name, at).posts[0]
+            of.turn(name, at, posts=(dataclasses.replace(post, facts=("Your cart is empty.",), own_words=own, alone=alone),))
+        lose("b1-S7-en", alone="declared")
+        lose("b1-S7-es", own=tally.TEXTS["es"]["fallback"])
+        lose("b1-q1-en", alone="nothing left", own=tally.TEXTS["en"]["fallback"])
+        lose("b1-S5-en", alone="acted")                                         # the shop's line: nothing is lost
+        self.run_.again("b1-S7-en")                                             # replaced
+        self.run_.decide("b1-q1-en", match=False)
+        out = self.run_.tally()
+        lost = out["lostAnswers"]
+        self.assertEqual((lost["total"]["x"], lost["total"]["n"], lost["inChats"]["x"]), (3, 333, 2))
+        self.assertEqual({k: n for k, n in lost["total"]["perCause"].items() if n},
+                         {"declared": 1, "fixed sentence": 1, "nothing left": 1})
+        self.assertEqual([(x["line"], x["cause"]) for x in lost["elsewhere"]], [("S7.1", "declared")])
+        self.assertEqual(out["ac18"]["x"], 0)
+        self.assertIn("Lost answers, total: 3 of 333", tally.as_text(out))
+
+    def test_a_lost_answer_is_not_right_for_value_v_whatever_the_readers_say(self):
+        run = Run(6)
+        places = [(c.id, at) for c in run.conversations if c.kind == "conversation"
+                  for at, t in enumerate(c.turns) if t.line in compare.RULE_LINES]
+        for name, at in places[:5]:
+            run.decide(name, at=at, reason="shop rule: 30 days")
+        for n, (name, at) in enumerate(places[5:11]):
+            post, fixed = run.turn(name, at).posts[0], tally.TEXTS[run.conversation(name).language]["fallback"]
+            run.turn(name, at, posts=(dataclasses.replace(post, facts=("Your cart is empty.",), own_words=fixed if n % 2 else "",
+                                                          alone=None if n % 2 else "looked"),))
+        need = "stand where the answer should, so it is not right"
+        self.assertRefused(need, run=run, number=6)                             # the harness settles them as right
+        for name, at in places[5:11]:
+            run.decide(name, at=at, reason="rule is right: gives what was asked")
+        self.assertRefused(need, run=run, number=6)
+        for row in run.decisions[5:]:
+            row["reason"] = "shop rule: lost answer"
+        out = run.tally()
+        self.assertEqual((out["shopRules"]["right"], out["shopRules"]["state"]), (43, "not met"))
+        self.assertIn("43 of 54 answers", tally.as_text(out))
+
+    def test_a_lost_answer_to_a_question_is_no_match(self):
+        post = self.run_.turn("b1-q1-en").posts[0]
+        self.run_.turn("b1-q1-en", posts=(dataclasses.replace(post, facts=("Your cart is empty.",), own_words="", alone="acted"),))
+        self.assertRefused("batch 1 en b1-q1-en-0: no decision (lost answer called a match)")
+        self.run_.decide("b1-q1-en", match=True)
+        self.assertRefused("stand where the answer should, so it is no match")
+        self.run_.decisions[0]["match"] = False
+        self.assertEqual([r["reply"] for r in self.run_.tally()["ac6"]["noMatch"]], ["batch 1 en b1-q1-en-0"])
+        self.run_.decisions.clear()
+        self.run_.mark("b1-q1-en", match=False)                                 # both say so: nothing is left to settle
+        self.assertEqual(len(self.run_.tally()["ac6"]["noMatch"]), 1)
+
+    def test_a_lost_answer_with_words_of_the_agent_beside_it_needs_a_word_of_the_settler(self):
+        """Its cause is in the record, but the answer may be there as well: either way, not without saying it."""
+        name, at = next((c.id, at) for c in self.run_.conversations for at, t in enumerate(c.turns) if t.line == "S2.2")
+        for who, place in ((name, at), ("b1-q1-en", 0)):
+            post = self.run_.turn(who, place).posts[0]
+            self.run_.turn(who, place, posts=(post, dataclasses.replace(post, facts=("Your cart is empty.",), own_words="", alone="looked")))
+        self.assertRefused("a lost answer needs a reason that begins with", "no decision (lost answer called a match)", number=2)
+        self.run_.decide("b1-q1-en", match=True, reason="the first message has it")
+        for beginning, right in (("rule is right:", 27), ("shop rule:", 26)):
+            self.run_.decisions[1:] = []
+            self.run_.decide(name, at=at, reason=beginning + " seen")
+            self.assertEqual(self.run_.tally()["shopRules"]["right"], right)
+
+    def test_the_files_that_the_reader_of_the_report_compares_with_the_ledger(self):
+        run = self.run_
+        run.raise_("b1-S5-en")
+        results = sorted(run.compared(), key=lambda r: (r["batch"], r["language"]))
+        results[0] |= {"copies": ["x.jsonl (first) and y.jsonl (second)"], "replacedFiles": 2}
+        run.results = results
+
+        def copied(lists):
+            head, rest = lists[0].judged.split("\n", 1)
+            return [dataclasses.replace(lists[0], judged=json.dumps(json.loads(head) | {"copies": ["k7 and p2"]}) + "\n" + rest),
+                    *lists[1:]]
+        run.change_list = copied
+        given = run.lists(results)
+        text = tally.as_text(run.tally(lists=given))
+        for wanted in ("Equal readings, batch 1 en: x.jsonl (first) and y.jsonl (second)", "equal answers: k7 and p2",
+                       f"judged list, SHA-256 {sheets.sha(given[0].judged)}", "Late lists: none",
+                       "Files of replaced readings: batch 1 en 2"):
+            self.assertIn(wanted, text)
+        run.change_list = None
+        run.results = None
+        run.raise_("b1-S6-en", kind="late", who="other")
+        text = tally.as_text(run.tally())
+        self.assertIn("Late lists: 1", text)
+        self.assertIn("Files of replaced readings: none", text)
+
+    def test_a_file_that_is_no_result_of_today_is_refused(self):
+        for result, expected in (({}, "result 1 is none of `reading_compare.py compare`: it lacks batch"),
+                                 ([], "result 1 is none of"),
+                                 ({k: v for k, v in self.run_.compared()[0].items() if k != "copies"}, "it lacks copies")):
+            with self.assertRaisesRegex(tally.Refused, expected):
+                tally.tally(self.run_.conversations, SCRIPTS, [result], [], [], batches=3, model=HIDDEN)
 
     def test_invented_facts_in_long_chats(self):
         def chats(*names, at=1):
@@ -1360,6 +2076,16 @@ class OtherCountsTests(TallyCase):
             self.assertEqual(run.tally()["replaced"]["finding"], finding, number)
 
 
+def read_all(folders) -> list[Path]:
+    """Two readers who read every reply on their sheet and name none."""
+    out = []
+    for folder in folders:
+        out.append(folder / "own-words.json")
+        names = [line[4:] for line in (folder / "sheet.md").read_text("utf-8").split("\n") if line.startswith("### batch ")]
+        out[-1].write_text(json.dumps(json.loads(out[-1].read_text("utf-8")) | {"read": names}), "utf-8")
+    return out
+
+
 class CommandTests(unittest.TestCase):
     """The whole way, from the two recorded files to the verdict, through every command."""
 
@@ -1386,11 +2112,14 @@ class CommandTests(unittest.TestCase):
                             row["match"] = True
                     path.write_text("".join(json.dumps(r) + "\n" for r in rows), "utf-8")
                 marks[role] = list(map(str, places))
+            chats = folder / f"key/chats/{stem}-chats.marks.jsonl"
+            chats.write_text(chats.read_text("utf-8").replace('"marks": null', '"marks": []'), "utf-8")
             results.append(folder / f"{stem}.json")
             self.assertEqual(compare.main([
                 "compare", "--key", str(key_path), "--sheets", str(folder / f"sheets/first/{stem}.md"),
                 str(folder / f"key/part-2/first/{stem}-part-2.md"), "--first", *marks["first"], "--second",
-                *marks["second"], "--out", str(folder / stem)]), 0)
+                *marks["second"], "--chats", str(folder / f"key/chats/{stem}-chats.md"), "--third", str(chats),
+                "--out", str(folder / stem)]), 0)
         for path in results:
             prepared = [json.loads(line) for line in path.with_suffix(".md").read_text("utf-8").split("\n")
                         if line.startswith('    {"batch"')]
@@ -1400,7 +2129,19 @@ class CommandTests(unittest.TestCase):
                 if entry["why"] == ["shop rules asked"])]
         (folder / "decisions.jsonl").write_text("".join(json.dumps(d) + "\n" for d in decisions), "utf-8")
         (folder / "defects.jsonl").write_text("", "utf-8")
-        return tally.main([*both, "--results", *map(str, results), "--decisions", str(folder / "decisions.jsonl"),
+        lists: list[str] = []
+        for batch in (1, 2, 3):
+            raised = folder / f"batch-{batch}.raised.jsonl"
+            self.assertEqual(judges.main(["raise", *both, "--results", *map(str, results), *lists, "--kind", f"batch-{batch}",
+                                          "--out", str(raised)]), 0)
+            self.assertEqual(raised.read_text("utf-8"), "")                     # nothing to judge
+            lists += ["--list", f"batch-{batch}", str(raised), sheets.sha("")]
+        own: list[str] = []
+        for batch in (1, 2, 3):
+            folders = [folder / f"own-{batch}-{who}" for who in own_words.READERS]
+            self.assertEqual(own_words.main([*both, "--results", *map(str, results), "--batch", str(batch), "--out", *map(str, folders)]), 0)
+            own += map(str, read_all(folders))
+        return tally.main([*both, *lists, "--own-words", *own, "--results", *map(str, results), "--decisions", str(folder / "decisions.jsonl"),
                            "--defects", str(folder / "defects.jsonl"), "--batches", "3", "--model", HIDDEN,
                            "--out", str(folder / "tally")])
 

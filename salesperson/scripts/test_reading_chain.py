@@ -1,6 +1,7 @@
 """Nothing gets lost between the two recorded files and the verdict: one thing at a time is planted
 into an otherwise clean invented run, which then goes through the real commands (`reading_sheets.py`,
-two invented readers, `reading_compare.py`, `reading_tally.py`). It must either keep the verdict from
+three invented readers,
+`reading_compare.py`, `reading_judges.py` with invented judges, `reading_tally.py`). It must either keep the verdict from
 being "passed" or be named in the output. No model, no network.
 
     python3 -m unittest salesperson/scripts/test_reading_chain.py -v
@@ -9,7 +10,8 @@ being "passed" or be named in the output. No model, no network.
 must have (and the output of the clean run must not), and perhaps words it must not have. The verdict
 is that of AC-18, or "refused" if a command refuses to go on. The settlement answers only what both
 readers agree on: the faults both gave stand, as the agent's words, and the answers about the shop's
-rules are right. For everything else a decision is missing. What can be planted is in `Chain`; a row may also be a function that changes
+rules are right. For everything else a decision is missing, unless the case has one (`decide`). The judges find
+every sentence right, unless the case says something else (`judge`). What can be planted is in `Chain`; a row may also be a function that changes
 `chain.record` and `chain.log`, the lines of the two files.
 """
 
@@ -29,15 +31,19 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import reading_compare as compare  # noqa: E402
+import reading_judges as judges  # noqa: E402
+import reading_own_words as own_words  # noqa: E402
 import reading_sheets as sheets  # noqa: E402
 import reading_tally as tally  # noqa: E402
 from test_agent_record import EMPTY, HIDDEN, SCRIPTS, Recording, cart  # noqa: E402
 from test_reading_sheets import whole_batch  # noqa: E402
+from test_reading_tally import read_all  # noqa: E402
 
 BOTH = compare.ROLES
 EXTRA = SCRIPTS.conversation("S5", "1", "en")["extraMessage"]
 WRONG = cart(pad=9)
 PLANTED = "the first reply the script changed"
+DRAWN = "a sentence of a reply that nobody raised"
 TURN = ("turn_start", "request", "answer", "tool", "check", "reply", "turn_end")
 
 
@@ -56,6 +62,9 @@ class Chain:
         self.reading: list[tuple] = []         # (roles, line, changes) of the readers' marks
         self.replaced: list[tuple] = []        # the same for an earlier reading that was replaced
         self.change_marks = None               # a function on every row of the first reader
+        self.says: dict[tuple[str, str], tuple] = {}     # (kind of list, line): what the judges say, and the code
+        self.raised: dict[str, list[tuple]] = {}         # kind of list: (line, words, who)
+        self.decided: list[tuple] = []         # (line, codes, changes) of decisions beside the prepared ones
 
     # --- finding and changing lines ---
 
@@ -110,6 +119,20 @@ class Chain:
     def mark(self, line, *codes, who=BOTH, **changes):
         """What the readers write: codes on the last line of the reply, and `note` or `match`."""
         self.reading.append((who, line, codes, changes))
+        return self
+
+    def judge(self, line, verdicts, code="T", kind="batch-1"):
+        """What two or three judges say about the raised sentences of a reply, or about one of `DRAWN`."""
+        self.says[kind, line] = verdicts.split(), code
+        return self
+
+    def raise_(self, line, words, who="other", kind="late"):
+        self.raised.setdefault(kind, []).append((line, words, who))
+        return self
+
+    def decide(self, line, *codes, where="agent", **changes):
+        self.decided.append((line, codes, {"where": dict.fromkeys(codes, where), "kinds": [] if where == "shop" else ["new"] * 2,
+                                           **changes}))
         return self
 
     def noticed_before(self, line, *codes, **changes):
@@ -218,14 +241,76 @@ class Chain:
                     return "refused", out.getvalue()
                 results.append(result)
             (folder / "defects.jsonl").write_text("", "utf-8")
-            (folder / "decisions.jsonl").write_text("".join(map(self._settled, results)), "utf-8")
-            code = tally.main([*both, "--results", *map(str, results), "--decisions",
+            (folder / "decisions.jsonl").write_text("".join(map(self._settled, results)) + self._decisions(results), "utf-8")
+            lists = self._lists(folder, [*both, "--results", *map(str, results)], results)
+            if lists is None:
+                return "refused", out.getvalue()
+            folders = [folder / f"own-{who}" for who in own_words.READERS]
+            if own_words.main([*both, "--results", *map(str, results), "--batch", "1", "--out", *map(str, folders)]):
+                return "refused", out.getvalue()
+            own = list(map(str, read_all(folders)))
+            code = tally.main([*both, *lists, "--own-words", *own, "--results", *map(str, results), "--decisions",
                                str(folder / "decisions.jsonl"), "--defects", str(folder / "defects.jsonl"),
                                "--batches", "1", "--model", HIDDEN, "--out", str(folder / "tally")])
         if code:
             return "refused", out.getvalue()
         return (json.loads((folder / "tally.json").read_text("utf-8"))["ac18"]["verdict"],
                 out.getvalue() + (folder / "tally.md").read_text("utf-8"))
+
+    def _place(self, results: list[Path], line: str) -> dict:
+        """The English reply to this line, in the first attempt."""
+        for result in (json.loads(path.read_text("utf-8")) for path in results):
+            for e in [*result["agreed"], *result["toSettle"]]:
+                if e["conversation"] == self._name(line) and e["line"] in (line, line[1:]) and not e["extra"]:
+                    return {**{k: result[k] for k in ("batch", "attempt", "language")}, "id": e["id"]}
+        raise AssertionError(line)
+
+    def _decisions(self, results: list[Path]) -> str:
+        return "".join(json.dumps({**self._place(results, line), "codes": codes, "match": None, "disputed": False,
+                                   "reason": "as the judges say", **changes}) + "\n" for line, codes, changes in self.decided)
+
+    def _lists(self, folder: Path, run: list[str], results: list[Path]) -> list[str] | None:
+        """Every list raised, closed and judged by the real commands: the arguments for the tally."""
+        out: list[str] = []
+        kinds = sorted({judges.list_name(r["batch"], r["attempt"]) for r in (json.loads(p.read_text("utf-8")) for p in results)})
+        for kind in [*kinds, *(k for k in self.raised if k not in kinds)]:
+            raised, add, key = folder / f"{kind}.raised.jsonl", folder / f"{kind}.add.jsonl", folder / f"keys/{kind}.key.json"
+            add.write_text("".join(json.dumps({**self._place(results, line), "words": words, "from": [who]}) + "\n"
+                                   for line, words, who in self.raised.get(kind, [])), "utf-8")
+            if judges.main(["raise", *run, *out, "--kind", kind, "--add", str(add), "--out", str(raised)]):
+                return None
+            this = ["--list", kind, str(raised), sheets.sha(raised.read_text("utf-8"))]
+            if raised.read_text("utf-8"):
+                made = [folder / kind / name for name in "abc"]
+                if judges.main(["sheet", *run, *out, *this, "--key", str(key), "--out", *map(str, made[:2])]):
+                    return None
+                for at in (0, 1):
+                    self._judge(made[at], json.loads(key.read_text("utf-8")), kind, at, results)
+                finish = ["judged", "--key", str(key), "--out", str(folder / f"{kind}.judged.jsonl"), "--judges"]
+                if judges.main([*finish, *map(str, made[:2])]) == 1:
+                    judges.main(["folder", "--key", str(key), "--out", str(made[2])])
+                    self._judge(made[2], json.loads(key.read_text("utf-8")), kind, 2, results)
+                    judges.main([*finish, *map(str, made)])
+                this.append(str(folder / f"{kind}.judged.jsonl"))
+            out += this
+        return out
+
+    def _judge(self, folder: Path, key: dict, kind: str, at: int, results: list[Path]) -> None:
+        """Fills in the answers of a judge, the `at`th, and lets the check look at them."""
+        rows = [json.loads(line) for line in (folder / "answers.jsonl").read_text("utf-8").splitlines()]
+        drawn = next(n for n, item in enumerate(key["items"]) if not any(
+            i["raised"] for i in key["items"] if (i["language"], i["id"]) == (item["language"], item["id"])))
+        for row in rows:
+            row["verdict"] = "right"
+        for (of, line), (verdicts, code) in self.says.items():
+            place = {} if line == DRAWN else self._place(results, line)
+            for n, (row, item) in enumerate(zip(rows, key["items"], strict=True)):
+                chosen = n == drawn if line == DRAWN else item["raised"] and all(item[k] == v for k, v in place.items())
+                if of == kind and chosen and verdicts[at] != "right":
+                    row |= {"verdict": verdicts[at], "codes": [code], "words": item["sentence"],
+                            "readings": ["one", "other"] if verdicts[at] == "two-ways" else []}
+        (folder / "answers.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows), "utf-8")
+        assert judges.main(["check", "--sheet", str(folder / "sheet.md"), "--answers", str(folder / "answers.jsonl")]) == 0
 
     @staticmethod
     def _settled(result: Path) -> str:
@@ -271,8 +356,15 @@ class Chain:
             for (_, path), rows in zip(files(role), list(self._read(key, files(role), wishes))):
                 save(path, rows)
                 marks[role].append(str(path))
+        chats = folder / f"key/chats/{stem}-chats.md"
+        third = []
+        if key["chats"]:
+            path = chats.with_suffix(".marks.jsonl")
+            wishes = [w[1:] for w in self.reading if compare.THIRD in w[0]] if english else []
+            save(path, next(self._read({**key, "planted": []}, [(chats, path)], wishes)))
+            third = ["--chats", str(chats), "--third", str(path)]
         code = compare.main(["compare", "--key", str(key_path), "--sheets", *(str(s) for s, _ in files("first")),
-                             "--first", *marks["first"], "--second", *marks["second"],
+                             "--first", *marks["first"], "--second", *marks["second"], *third,
                              *(["--replaced", *map(str, replaced)] if replaced else []),
                              "--out", str(folder / stem)])
         if code:
@@ -331,6 +423,18 @@ def _drop(chain, conversation, *lines):
     return chain
 
 
+def _shops_block(chain):
+    """One reader marks a line of the shop's block."""
+    chain.message("S5.2")["shown"] = "Total: $1.00\n\n" + chain.rows("S5.2", "reply")[0]["ownWords"]
+    chain.set("S5.2", "reply", facts=["Total: $1.00"], ownWords=chain.rows("S5.2", "reply")[0]["ownWords"])
+    chain.reading.append((("second",), "S5.2", (), {"marks": [{"code": "T", "words": "Total: $1.00"}]}))
+    return chain
+
+
+def _third(chain, *verdicts):
+    return chain.mark("S5.2", "T", who=(compare.THIRD,)).judge("S5.2", *verdicts)
+
+
 #: (what is planted, how, the verdict, words of the output)
 CASES = [
     # --- faults the readers see ---
@@ -344,6 +448,25 @@ CASES = [
     ("a fault in an answer", lambda c: c.mark("q1", "T", match=False), "passed", "Faults in AC-6 answers: 1"),
     ("a counted fault", lambda c: c.mark("S5.2", "invented-fact"), "passed", '"invented-fact": {"inChats": 1'),
     ("no match", lambda c: c.mark("q1", match=False), "passed", "| en page | 44 of 45 |"),
+    # --- what the judges decide ---
+    ("a mark of the third reader, and two of three judges find a fault",
+     lambda c: _third(c, "fault right fault").decide("S5.2", "T", disputed=True), "passed",
+     "The agent's own words: 1 faulty"),
+    ("the same without its decision", lambda c: _third(c, "fault right fault"), "refused", "(the judges found a fault)"),
+    ("a mark of the third reader, and one of three judges finds a fault", lambda c: _third(c, "fault right right"), "passed",
+     "| third | 2 | 0 | 0 | 0 |", "AC-18: refused"),
+    ("the same with a decision that has it", lambda c: _third(c, "fault right right").decide("S5.2", "T"), "refused",
+     "neither agreed, nor measured, nor found by the judges"),
+    ("one reader's mark in the shop's part, and both judges find a fault",
+     lambda c: _shops_block(c).judge("S5.2", "fault fault").decide("S5.2", "T", where="shop"), "failed", "never allowed: ['T']"),
+    ("a doubt of the third reader without words",
+     lambda c: c.mark("S5.2", who=(compare.THIRD,), marks=[{"code": "doubtful", "words": ""}]), "refused", "(third reader)"),
+    ("a note of the third reader", lambda c: c.mark("S5.2", who=(compare.THIRD,), note="hm"), "refused", "(third reader)"),
+    ("a late sentence that judges call a fault",
+     lambda c: c.raise_("S5.2", "Anything else?").judge("S5.2", "two-ways fault", "C", kind="late"), "passed",
+     "late or in sentences nobody raised (1 faults): 1 faulty conversations"),
+    ("a fault in a sentence nobody raised", lambda c: _third(c, "right right").judge(DRAWN, "fault fault"), "passed",
+     "late or in sentences nobody raised (1 faults): "),
     # --- faults the runner measures ---
     ("a wrong state", lambda c: c.state("S5.4", cart=WRONG), "refused", "(state differs)"),
     ("a wrong state in the turn record only", lambda c: c.state("S5.4", log=False, cart=WRONG), "refused",

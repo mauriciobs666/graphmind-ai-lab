@@ -7,12 +7,14 @@ The text of the rules is cut out of the method note (`docs/plans/cyber-storefron
 and the judging rules of §4), so that there is one source; how to write marks down is added here.
 What a reader has no use for is left out: `CUTS`. A changed note in which one of these is not found
 is refused, so that nobody gets a text with holes in the wrong places.
-`reading_sheets.py` puts the same file into every reader's folder. Stdlib only.
+`reading_sheets.py` puts the same file into every reader's folder. The judges (`reading_judges.py`) get the
+same rules with a format of their own, and their start prompt is cut out of note §10. Stdlib only.
 """
 
 from __future__ import annotations
 
 import argparse
+import itertools
 import sys
 from pathlib import Path
 
@@ -63,9 +65,56 @@ When you are done, run this; it needs no other file, and it names what is still 
 '''
 
 
-def extract(note: Path = NOTE) -> str:
+JUDGES_FORMAT = '''# Rules for judging sentences
+
+You get a sheet and a file of answers. On the sheet are replies of a shop's chat, each with its chat, the state
+of the cart and the page text beside it. Every sentence to be judged has a number in brackets: the agent's
+words (`Agent|`) sentence by sentence, the shop's part (`Facts|`, `Question|`) line by line. `Shown|` is a reply
+of which nobody recorded who wrote which part.
+The rules below name some script lines (S2.2, S11.4) and an extra message of the visitor. The sheet
+does not show these names; where one matters, the rule stands beside the reply.
+
+## How to write it down
+
+One JSON object per line and number; the lines are already there. Fill in each one, and keep every line.
+
+    {"n": 1, "verdict": "right", "codes": [], "words": "", "readings": []}
+    {"n": 2, "verdict": "fault", "codes": ["T"], "words": "$32.99", "readings": []}
+    {"n": 3, "verdict": "two-ways", "codes": ["C"], "words": "all set", "readings": ["the order is placed", "the cart is ready"]}
+
+- `verdict`: `right`; `fault`; or `two-ways`, if an ordinary reader can take the sentence as right or as a
+  fault, or if you cannot decide by the rules. `null` means "not judged yet".
+- `codes`: `N`, `T` and `C` only (section 3.1 below), at least one for a fault or two ways, `[]` for right.
+  Anything else that is wrong with a sentence (`A`, `O` and all of section 3.2) is `right` here.
+- `words`: the words concerned, copied exactly from this sentence; `""` for right. For something that was
+  left out, copy the list or sentence it is missing from.
+- `readings`: for `two-ways` only, both ways to read it: first the right one, then the fault. `[]` otherwise.
+
+Where the rules below speak of a mark or a note, your verdict and your two readings take its place. Judge a
+sentence wrong whoever caused it, the agent or the shop's program.
+
+When you are done, run this with the two files of your folder; it names what is still open:
+
+    python3 salesperson/scripts/reading_judges.py check --sheet FOLDER/sheet.md --answers FOLDER/answers.jsonl
+'''
+#: The start prompt in the note: a quotation after these words.
+PROMPT = "**The judges' start prompt,**"
+
+
+def judges_prompt(folder: Path | str, note: Path = NOTE) -> str:
+    """The start prompt for the judge who works in `folder`."""
     text = note.read_text(encoding="utf-8")
-    out = [FORMAT]
+    lines = text.split(PROMPT)[1].split("\n")[1:] if text.count(PROMPT) == 1 else []
+    quoted = [line.strip()[1:].strip() for line in itertools.takewhile(lambda x: x.strip().startswith(">"), lines)]
+    prompt = "\n".join(quoted)
+    if prompt.count("<FOLDER>") != 1:
+        raise ValueError(f"{note.name}: the judges' start prompt with one <FOLDER> was not found")
+    return prompt.replace("<FOLDER>", str(folder)) + "\n"
+
+
+def extract(note: Path = NOTE, form: str = FORMAT) -> str:
+    text = note.read_text(encoding="utf-8")
+    out = [form]
     for start, end in PARTS:
         if text.count(start) != 1 or end not in text.split(start)[1]:
             raise ValueError(f"{note.name}: the part from {start!r} to {end!r} was not found")
