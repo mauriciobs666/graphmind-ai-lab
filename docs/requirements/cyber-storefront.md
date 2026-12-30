@@ -1,5 +1,5 @@
 # Cyber storefront — Feature Requirements
-> **Status:** Ready for design · **Owner:** `tico` · **Tracks:** — · **Last updated:** 2026-12-28 · **Item:** `GAL-F0081`
+> **Status:** Ready for design · **Owner:** `tico` · **Tracks:** — · **Last updated:** 2026-12-30 · **Item:** `GAL-F0081`
 
 ## Intent
 The stakeholder likes the design of the cyber shop demo (`cyber-shop-demo/`, `docs/requirements/cyber-shop-demo.md`) and wants the salesperson shop to become a storefront with that design.
@@ -122,3 +122,4 @@ None.
 2026-12-28 — Must every answer about returns and the warranty be right? → At least 9 in 10, all languages together (AC-14).
 2026-12-28 — After 3 of 36 conversations of the repeated first batch had a fault: who writes replies about the cart and orders? → The shop alone, and another question in the same message may go unanswered (FR-16, AC-16; overturns the agent adding its own words to cart and order replies, 2026-12-24).
 2026-12-28 — Should the Fitness Tracker Band's page say that it can go in the pool, like the watch with the same 5 ATM rating? → Yes (FR-5, FR-6).
+2026-12-30 — Should the agent test be shortened to the first batch of 36 conversations? → No, all 216 stay (AC-18).
