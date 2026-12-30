@@ -85,13 +85,14 @@ Skills were unified into the repo-root [`skills/`](../skills/) home — see [`sk
 
 ## Deployment
 
-These agents live in this repo but run from Claude Code's config dir via symlinks:
+These agents live in this repo but run from Claude Code's config dir via a symlink:
 
-- **Agents:** `~/.claude/agents/<name>` → `claude/<name>` (one symlink per agent folder).
+- **Agents:** `~/.claude/agents` → `claude/`, one symlink for the whole folder. Do not link agent folders one by one:
+    `teco`/`tico` use `~/.claude/agents/scripts/` and find the repository (`dev-env` included) through this link.
   - **Hooks (`devops`, `graph-dba`, `qa-engineer`, `architect`, `teco`, `tico`, `analyst`,
     `data-scientist`, `cobb`, `tdd-engineer`, `coder`):** each agent's frontmatter wires its
     `PreToolUse` guard as `$HOME/.claude/agents/<name>/hooks/<script>.sh`, which resolves through
-    the deployment symlink on any machine — just re-create the symlinks on a new clone. Nearly all
+    the deployment symlink on any machine — just re-create it on a new clone. Nearly all
     guards are thin wrappers over **six** shared guard cores (a fifth, `guard-broad-bash.sh`, added
     2026-09-11, and a sixth, `guard-repo-writes.sh`, 2026-10-17 — see below; the exception is
     `security-expert`'s standalone `Bash` exploitation guard): the

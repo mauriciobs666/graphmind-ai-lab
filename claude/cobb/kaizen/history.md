@@ -2,6 +2,10 @@
 
 > Dated log of actual changes to the `cobb` agent. Most recent first.
 
+## 2026-12-30 — `claude/README.md` Deployment: one whole-folder link
+
+- **What/why:** it said one symlink per agent folder; `~/.claude/agents` is one link to `claude/` (`claude/docs/SPEC.md` §2.2).
+
 ## 2026-12-28 — GAL-F0063 D1 step 2 and D3
 
 - **What:** `teco`/`tico` register `guard-pool-capture.sh` a second time, matcher `Agent|Task|Skill`; `audit-team.sh` check 23 requires both entries, no `Workflow` tool on either, no `context: fork` skill, and 954 suite cases; script and wrapper comments, `claude/AGENTS.md`, `claude/README.md`, `agent-standards/claude-code.md` (inheritance fact). D3: the `project-kickoff` `AGENTS.md` template says to run `wi headers sync` before committing a document, taking only its changes to the documents being committed. After the reviews (M2, m7): check 23 parses skill frontmatter instead of matching a line, and fails on one it cannot read.
