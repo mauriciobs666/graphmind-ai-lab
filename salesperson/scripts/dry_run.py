@@ -1,5 +1,5 @@
 """The dry run before any paid call (docs/plans/cyber-storefront.md §3.10): script S12 in all its
-product sets and languages, played by `agent_run.py` against the real server and database, with the
+product sets and languages, and then the trial of `shop_alone_trial.json`, played by `agent_run.py` against the real server and database, with the
 stub model of `stub_llm_server.py`, a price for it and a test spending record. Then every value of
 method note §7.3 is read back from the turn record and compared with what the stub sent and
 received, with the chat, and with the graph.
@@ -34,8 +34,8 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import paid_run  # noqa: E402
-from facts_blocks import TEXTS  # noqa: E402
-from shop_agent_scripts import differences  # noqa: E402
+from facts_blocks import TEXTS, owed, still_open  # noqa: E402
+from shop_agent_scripts import Scripts, differences  # noqa: E402
 from shop_client import http_request  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
@@ -74,21 +74,40 @@ def _is_question(text: str) -> bool:
         if len(lines) > 1 and _like(texts["address"], lines[0]):
             lines = lines[1:]
         if len(lines) == 1 and any(_like(texts[k], lines[0]) for k in (
-                "ask_order", "ask_address", "ask_again", "ask_which", "ask_which_any", "address")):
+                "ask_order", "ask_address", "ask_again", "ask_which", "ask_which_any", "address", "ask_add",
+                "ask_how_many", "ask_new_address")):
             return True
     return False
 
 
 def _open_question(text: str | None) -> str | None:
-    """What the shop's question asks for: "order" or "address". If the agent has asked for the order in
-    its own words, the shop only adds the address. The stub never asks by itself in this run."""
+    """What the shop's question asks for: "order" or "address"."""
     for texts in TEXTS.values():
         for line in (text or "").split("\n"):
             if line in (texts["ask_order"], texts["ask_address"]):
                 return "order" if line == texts["ask_order"] else "address"
-            if _like(texts["address"], line):
-                return "order"
     return None
+
+
+#: Tools that change cart or address or ask for an order, and tools that only look at them (plan §3.6 c).
+_ACTS, _LOOKS = {"add_to_cart", "remove_from_cart", "clear_cart", "place_order", "save_profile"}, {
+    "view_cart", "view_order", "get_profile"}
+
+
+_FALLBACKS = {texts["fallback"] for texts in TEXTS.values()}
+
+
+def _without_labels(check: dict) -> str:
+    return "\n".join(line for line in check["original"].splitlines() if line.strip() not in check["copiedLabels"])
+
+
+def _why_alone(pairs: list[tuple[dict, str]], declared: list) -> str:
+    """Why the shop has to answer alone after these calls and declarations. If neither says so, nothing was
+    left of the agent's words."""
+    names = {c["name"] for c, result in pairs if not result.startswith("error:")
+             and (c["name"] != "save_profile" or c["arguments"].get("deliveryAddress"))}
+    return ("acted" if names & _ACTS else "declared" if "cart_order_address" in declared
+            else "looked" if names & _LOOKS else "nothing left")
 
 
 def _like(pattern: str, line: str) -> bool:
@@ -97,6 +116,10 @@ def _like(pattern: str, line: str) -> bool:
 
 def _held(state: dict) -> dict:
     return {i["name"]: i["quantity"] for i in ((state.get("cart") or {}).get("items") or [])}
+
+
+def _amounts(cart: dict) -> list:
+    return [{i["name"]: i["lineTotal"] for i in cart["items"]}, *(round(cart[k], 2) for k in ("subtotal", "shipping", "total"))]
 
 
 class _Problems(list):
@@ -111,9 +134,9 @@ def _short(value) -> str:
 
 
 def compare(record: list[dict], sent: list[dict], log: list[dict], chats: dict[str, list[dict]], *, model: str,
-            cost: Callable[[int, int], int]) -> list[str]:
+            cost: Callable[[int, int], int], cart: Callable[[dict[str, int]], dict]) -> list[str]:
     """Every difference between the turn record and the other witnesses. `sent` is the log of the
-    stub, `chats` the chat of each conversation as the shop gives it. One visitor at a time, so
+    stub, `chats` the chat of each conversation as the shop gives it, `cart` the right cart for these products. One visitor at a time, so
     the calls of both files are in the same order."""
     problems = _Problems()
     answers = [r for r in record if r["event"] == "answer"]
@@ -136,6 +159,12 @@ def compare(record: list[dict], sent: list[dict], log: list[dict], chats: dict[s
         if row.get("turnId"):
             turns.setdefault(row["messageId"], {}).setdefault(row["event"], []).append(row)
 
+    lines: dict[str, list[dict]] = {}
+    for row in record:
+        if row.get("turnId"):
+            lines.setdefault(row["messageId"], []).append(row)
+    languages = {r["conversation"]: r["language"] for r in log if r["event"] == "conversation"}
+
     messages = {(r["conversation"], r["messageId"]): r for r in log if r["event"] == "message"}
     before: dict[str, dict] = {}
     wiped = _before_a_reset(log)
@@ -146,13 +175,16 @@ def compare(record: list[dict], sent: list[dict], log: list[dict], chats: dict[s
         if rows is None:
             problems.append(f"{where}: no turn recorded")
             continue
+        problems += [f"{where}: the shop owed and did not show: {block}"
+                     for block in owed(lines[message_id], languages.get(name, "en"), still_open(message))]
         for event in ("turn_start", "turn_end"):
             problems.same(where, f"number of {event} lines", len(rows.get(event, [])), 1)
         turn_id = next(iter(rows.values()))[0]["turnId"]
         chat = chats[name]
         if message_id in wiped:
             chat = _wiped_chat(message, rows, calls.get(turn_id, []))
-        _compare_turn(problems, where, message_id, rows, calls.get(turn_id, []), message["after"], previous, chat)
+        _compare_turn(problems, where, message_id, rows, calls.get(turn_id, []), message["after"], previous, chat,
+                      cart)
     problems += [f"the turn of message {message_id} is in no conversation" for message_id in turns]
     return problems
 
@@ -175,7 +207,7 @@ def _wiped_chat(message: dict, rows: dict, sent: list[dict]) -> list[dict]:
 
 
 def _compare_turn(problems: _Problems, where: str, message_id: str, rows: dict, sent: list[dict], after: dict,
-                  previous: dict, chat: list[dict]) -> None:
+                  previous: dict, chat: list[dict], cart: Callable[[dict[str, int]], dict]) -> None:
     at = next((n for n, m in enumerate(chat) if m["msgId"] == message_id), None)
     if at is None:
         problems.append(f"{where}: its message is not in the chat")
@@ -226,17 +258,20 @@ def _compare_turn(problems: _Problems, where: str, message_id: str, rows: dict, 
             problems.same(name, "has a reason", bool(t["reason"]), status != "done")
 
     # each reply: the agent's texts, as sent, and what was made of them
-    texts = [c["arguments"]["text"] for c in called if c["name"] == "post_message"]
+    said = [(c["arguments"], result) for c, result in zip(called, told) if c["name"] == "post_message"]
+    texts = [arguments["text"] for arguments, _ in said]
     checks = rows.get("check", [])
     problems.same(where, "original texts", [c["original"] for c in checks], texts)
-    for n, c in enumerate(checks):
-        rewritten = n + 1 < len(texts)
-        problems.same(where, "rewrite", c["rewrite"], texts[n + 1] if rewritten else None)
+    for n, (c, (arguments, result)) in enumerate(zip(checks, said)):
+        rewritten = result.startswith("Not sent.")
+        problems.same(where, "what the agent declared", [c["about"], c["ask"]], [arguments.get("about"), arguments.get("ask")])
+        problems.same(where, "rewrite", c["rewrite"], (texts[n + 1:] or [""])[0] if rewritten else None)
         problems.same(where, "fault for which a rewrite was asked", bool(c["faults"]), rewritten or bool(c["removedSentences"]))
         problems += [f"{where}: a fault without its sentence" for f in c["faults"]
                      if not (isinstance(f, dict) and f.get("sentence") and _flat(f["sentence"]) in _flat(c["original"]))]
         labels = [line.strip() for line in c["original"].splitlines() if line.lstrip().startswith("Shop (")]
         problems.same(where, "copied labels", c["copiedLabels"], labels)
+        problems.same(where, "words left out, and an end cut off", None not in (c["leftOut"], c["cutEnd"]), False)
     replies = rows.get("reply", [])
     problems.same(where, "replies", [r["replyId"] for r in replies], list(posted))
     for r in replies:
@@ -246,32 +281,43 @@ def _compare_turn(problems: _Problems, where: str, message_id: str, rows: dict, 
         asked = _open_question(r["question"])
         for kind in ("order", "address"):
             problems.same(where, f"{kind} question open", r[f"{kind}QuestionOpen"], asked == kind)
-
-    # the parts of each reply: the agent's own words are what is left of its last text
-    finals = [c for c in checks if c["rewrite"] is None]
-    problems.same(where, "texts that were not written again", len(finals), len(replies))
-    for r, c in zip(replies, finals):
-        own = "\n".join(line for line in c["original"].splitlines() if line.strip() not in c["copiedLabels"])
-        for sentence in c["removedSentences"]:
-            own = _flat(own).replace(_flat(sentence), "", 1)
-        left_out = c.get("leftOut")
-        if left_out is not None:                    # a plain order: the shop's part is the whole reply
-            changed = c["faults"] or c["removedSentences"] or c["replacedQuestion"]
-            if changed or any(_flat(line) not in _flat(own) for line in left_out.splitlines()) or not r["question"]:
-                problems.append(f"{where}: words left out: {left_out!r}, but the text was {own!r}, changed: {changed!r}, "
-                                f"and the shop asks {r['question']!r}")
-            own = ""
-        if not own.strip() and not r["facts"] and not r["question"]:
-            own = r["ownWords"] if r["ownWords"] in [texts["fallback"] for texts in TEXTS.values()] else ""
-        problems.same(where, "own words", _flat(r["ownWords"]), _flat(own))
         for part in (*r["facts"], *([r["question"]] if r["question"] else [])):
             problems.same(where, f"{_short(part)} is a question of the shop", part in r["facts"], not _is_question(part))
+
+    # a reply of the shop alone comes at the end of the turn, and none of the agent's words are in it
+    kept_back = [c for c, (_, result) in zip(checks, said) if result.startswith("not posted")]
+    alone = [r for r in replies if r["alone"] is not None]
+    problems.same(where, "replies of the shop alone", len(alone), int(bool(kept_back or not texts)))
+    for r in alone:
+        problems.same(where, "why the shop answers alone", r["alone"], _why_alone(pairs, [a.get("about") for a, _ in said]))
+        if r["ownWords"] and not (r["ownWords"] in _FALLBACKS and not r["facts"] and not r["question"]):
+            problems.append(f"{where}: words of the agent in a reply of the shop alone: {r['ownWords']!r}")
+    for c in kept_back:
+        problems.same(where, "words left out", _flat(c["leftOut"]), _flat(_without_labels(c)))
+        problems.same(where, "question in place of one that was not shown", c["replacedQuestion"], None)
+
+    # the parts of any other reply: the agent's own words are what is left of its last text
+    finals = [c for c in checks if c["rewrite"] is None and c not in kept_back]
+    spoken = [r for r in replies if r["alone"] is None]
+    problems.same(where, "texts that were not written again", len(finals), len(spoken))
+    for r, c in zip(spoken, finals):
+        own = _flat(_without_labels(c))
+        for part, whole in (("cutEnd", False), ("leftOut", True)):
+            if c[part] is not None:
+                if not (own == _flat(c[part]) if whole else own.endswith(_flat(c[part])) and own != _flat(c[part])):
+                    problems.append(f"{where}: {part}: {c[part]!r}, but the text was {own!r}")
+                own = own.removesuffix(_flat(c[part])).strip()
+        for sentence in c["removedSentences"]:
+            own = " ".join(own.replace(_flat(sentence), "", 1).split())
+        if not own and not r["facts"] and not r["question"]:
+            own = r["ownWords"] if r["ownWords"] in _FALLBACKS else ""
+        problems.same(where, "own words", _flat(r["ownWords"]), own)
         if any(re.search(r"\?\W*$", s) for s in c["removedSentences"]):
             problems.same(where, "question in place of a wrong one", c["replacedQuestion"], r["question"])
         else:
             problems.same(where, "question in place of a wrong one", c["replacedQuestion"], None)
     for c in checks:
-        if c not in finals:
+        if c["rewrite"] is not None:
             problems.same(where, "question in place of one that was written again", c["replacedQuestion"], None)
 
     # the turn
@@ -287,9 +333,9 @@ def _compare_turn(problems: _Problems, where: str, message_id: str, rows: dict, 
             asked = [m for m in main[0]["messages"] if m["role"] == "user"][-1]["content"]
             shown = _context(asked)
             problems.same(where, "cart before", _held(start), _held(shown))
-            problems.same(where, "amounts of the cart before", [
-                f"${start['cart'][k]:,.2f}" for k in ("subtotal", "shipping", "total")], [
-                shown["cart"][k] for k in ("subtotal", "shipping", "total")])
+            problems.same(where, "amounts that the model was shown with the cart",      # plan §3.6 a
+                          sorted(set(shown["cart"]) & {"subtotal", "shipping", "total"}), [])
+        problems.same(where, "amounts of the cart before", _amounts(start["cart"]), _amounts(cart(_held(start))))
         problems.same(where, "orders before", len(start["orders"]), len(previous["orders"]))
         problems.same(where, "address before", start["address"], previous["address"])
         problems.same(where, "started after the message", start["time"] >= chat[at]["createdAt"], True)
@@ -304,7 +350,13 @@ def not_covered(record: list[dict], sent: list[dict], log: list[dict]) -> list[s
     """The cases that the stub plays on purpose, and that did not happen."""
     checks = [r for r in record if r["event"] == "check"]
     tools = [r for r in record if r["event"] == "tool"]
+    alone = [r.get("alone") for r in record if r["event"] == "reply"]
     cases = {
+        "a reply after which the end of the agent's words was cut off": any(c["cutEnd"] for c in checks),
+        "words that were left out": any(c["leftOut"] for c in checks),
+        "a message without a declaration": any(c["about"] is None for c in checks),
+        "a question that the agent had the shop ask": any(c["ask"] for c in checks),
+        **{f"a reply of the shop alone, because: {why}": why in alone for why in ("acted", "declared", "looked")},
         "a fault": any(c["faults"] for c in checks),
         "a rewrite": any(c["rewrite"] for c in checks),
         "a copied label": any(c["copiedLabels"] for c in checks),
@@ -314,6 +366,9 @@ def not_covered(record: list[dict], sent: list[dict], log: list[dict]) -> list[s
         "a replaced question": any(c["replacedQuestion"] for c in checks),
         "another name of the provider for the model": any(s["status"] == 200 and s["reported"] != s["model"] for s in sent),
         "a call of the query generator": any(s["line"] == "query generator" for s in sent),
+        "an order that was due and did not come": any(
+            r["event"] == "message" and r["after"] and "expected" in r
+            and len(r["expected"]["orders"]) > len(r["after"]["orders"]) for r in log),
         "an order one line early": any(r["event"] == "message" and r.get("addressOrder") for r in log),
     }
     return [case for case, happened in cases.items() if not happened]
@@ -420,12 +475,13 @@ def play(folder: Path, a: argparse.Namespace) -> dict:
         _until_up(shop, shop_url + "/shop/api/catalog?language=en", "the shop")
         runner = [sys.executable, HERE / "agent_run.py", "--out", folder / "log", "--base-url", shop_url,
                   "--expect-model", MODEL, "--budget", BUDGET, "--dry-run"]
-        code = run(*runner, "measure", check=False)
-        while code == paid_run.EXIT_CODES["step"]:
-            stops += 1
-            code = run(*runner, "--resume", "measure", check=False)
-        if code:
-            raise RuntimeError(f"agent_run.py ended with {code}: see steps.log")
+        for command in (["measure"], ["trials", HERE / "shop_alone_trial.json"]):
+            code = run(*runner, *command, check=False)
+            while code == paid_run.EXIT_CODES["step"]:
+                stops += 1
+                code = run(*runner, "--resume", *command, check=False)
+            if code:
+                raise RuntimeError(f"agent_run.py ended with {code}: see steps.log")
         request, chats = http_request(shop_url), {}
         for row in _rows(folder / "log/runner.jsonl"):
             if row["event"] == "joined":
@@ -448,7 +504,7 @@ def play(folder: Path, a: argparse.Namespace) -> dict:
 def judge(folder: Path, chats: dict, stops: int) -> dict:
     record, sent, log = (_rows(folder / name) for name in ("turns.jsonl", "sent.jsonl", "log/run_log.jsonl"))
     price = paid_run.price_of(MODEL, folder / "models.json")
-    problems = compare(record, sent, log, chats, model=MODEL, cost=price.cost)
+    problems = compare(record, sent, log, chats, model=MODEL, cost=price.cost, cart=Scripts.load().cart)
     problems += [f"planned, but it did not happen: {case}" for case in not_covered(record, sent, log)]
     if not stops:
         problems.append("planned, but it did not happen: a stop at a US$5 step")
@@ -467,7 +523,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--judge", metavar="RUN", help="only compare the files of an earlier run again, e.g. run-3")
     ap.add_argument("--graph-port", type=int, default=6397, help="of the test database on this machine")
     ap.add_argument("--port", type=int, default=8500, help="of the stub model; the shop gets the next one")
-    ap.add_argument("--name", default="dry-run-u5b3", help="of the workspace")
+    ap.add_argument("--name", default="dry-run-u6c", help="of the workspace")
     a = ap.parse_args(argv)
     if a.judge:
         folder = (a.out / a.judge).resolve()

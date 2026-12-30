@@ -20,6 +20,7 @@ import agent_record  # noqa: E402
 from shop_agent_scripts import Scripts  # noqa: E402
 
 SCRIPTS = Scripts.load()
+SET_OF_BATCH_1 = SCRIPTS.data["setOfBatch"][0]
 EMPTY = {"cart": {"items": [], "subtotal": 0, "shipping": 0, "total": 0}, "orders": [], "address": None}
 #: Stands in every recorded value a reader must not see.
 HIDDEN = "HIDDEN/FROM-READERS"
@@ -115,6 +116,63 @@ class LoadTests(unittest.TestCase):
         self.assertEqual(turn.before, EMPTY)
         self.assertEqual(turn.after["cart"]["total"], 44.99)
         self.assertTrue(turn.untouched)
+
+    def alone(self, posts, marks, tools=(), check=None):
+        """One turn; `marks`: what each of its replies has in `alone`, or "old" for no such field."""
+        r = Recording()
+        r.conversation()
+        r.turn("S5.1", "Hi", posts=posts, tools=tools, check=check)
+        for row, mark in zip([row for row in r.record if row["event"] == "reply"], marks):
+            row |= {} if mark == "old" else {"alone": mark}
+        return r
+
+    LOOK = ({"name": "view_cart", "arguments": {}, "result": "{}"},)
+
+    def test_who_wrote_a_reply_is_read(self):
+        two = [(["Your cart is empty."], "", None), ([], "It is light.", None)]
+        (turn,) = self.alone(two, ("looked", None)).load()[0].turns
+        self.assertEqual([p.alone for p in turn.posts], ["looked", None])
+
+    def test_a_reply_after_a_cart_tool_that_is_not_the_shops_alone_is_listed(self):
+        post = [(["Your cart is empty."], "It is light.", None)]
+        for name in agent_record.SHOP_TOOLS:
+            tools = ({"name": name, "arguments": {}, "result": "{}"},)
+            self.assertEqual(self.alone(post, (None,), tools).load()[0].turns[0].not_alone,
+                             ("Your cart is empty.\n\nIt is light.",), name)
+            self.assertEqual(self.alone(post, ("looked",), tools).load()[0].turns[0].not_alone, ())
+            self.assertEqual(self.alone(post, ("old",), tools).load()[0].turns[0].not_alone, ())
+        product = ({"name": "lookup_product_fact", "arguments": {}, "result": "{}"},)
+        self.assertEqual(self.alone(post, (None,), product).load()[0].turns[0].not_alone, ())
+
+    def test_a_reply_before_the_cart_tool_is_not_listed(self):
+        r = self.alone([([], "It is light.", None), (["Your cart is empty."], "", None)], (None, "looked"), self.LOOK)
+        rows = r.record
+        tool, first = (next(i for i, row in enumerate(rows) if row["event"] == e) for e in ("tool", "reply"))
+        rows.insert(first, rows.pop(tool))                      # the look between the two replies
+        self.assertEqual(r.load()[0].turns[0].not_alone, ())
+        rows[first + 1]["alone"] = None
+        self.assertEqual(r.load()[0].turns[0].not_alone, ("Your cart is empty.",))
+
+    def test_words_left_out_and_an_end_cut_off_never_stand_together(self):
+        for check, gaps in (({"leftOut": "All.", "cutEnd": None}, ()), ({"leftOut": None, "cutEnd": "The end."}, ()),
+                            ({"leftOut": "All.", "cutEnd": "The end."}, ("a check line has both leftOut and cutEnd",))):
+            r = self.alone([([], "Yes.", None)], (None,), check=check)
+            self.assertEqual(r.load()[0].turns[0].gaps, gaps)
+
+    def test_a_reply_line_that_contradicts_itself_is_named(self):
+        r = self.alone([([], "Yes.", None)], ("because",))
+        self.assertEqual(r.load()[0].turns[0].gaps, ("a reply line has an unknown reason in alone: 'because'",))
+        r = self.alone([([], "Yes.", None)], (None,))
+        next(row for row in r.record if row["event"] == "reply").update(orderQuestionOpen=True, addressQuestionOpen=True)
+        self.assertEqual(r.load()[0].turns[0].gaps, ("a reply line has both questions open",))
+
+    def test_what_a_new_run_must_have_and_an_old_one_has_not(self):
+        r = self.alone([([], "Yes.", None)], ("old",))
+        self.assertEqual(r.load()[0].turns[0].gaps, ())
+        self.assertEqual(agent_record.without_new_fields(r.record), [
+            "check without about", "check without ask", "check without cutEnd", "check without leftOut", "reply without alone"])
+        r = self.alone([([], "Yes.", None)], (None,), check=dict.fromkeys(("about", "ask", "leftOut", "cutEnd")))
+        self.assertEqual(agent_record.without_new_fields(r.record), [])
 
     def test_a_turn_a_check_touched_is_not_untouched(self):
         for check in ({"faults": [{"sentence": "x"}]}, {"rewrite": "x"}, {"removedSentences": ["x"]},
@@ -327,6 +385,35 @@ class ExtraMessageTests(unittest.TestCase):
         self.assertFalse(self.due(after={**EMPTY, "cart": cart(mouse=2)}))
         self.assertFalse(self.due(broke_off=True))
 
+    def line_of(self, name):
+        plan = SCRIPTS.conversation(name.split(".")[0], "1", "en")
+        at = next(n for n, x in enumerate(plan["lines"]) if x["id"] == name)
+        return plan["lines"][at], plan["lines"][at - 1]["expected"] if at else EMPTY
+
+    def after(self, name, **states):
+        line, before = self.line_of(name)
+        return agent_record.extra_message_due(SCRIPTS, line, expected=line["expected"], before=before,
+                                              after={**before, **states}, broke_off=False)
+
+    def test_a_part_that_is_missing_counts_if_it_was_not_touched(self):
+        """S1.3 saves the address and orders; S4.1 adds two products."""
+        line, before = self.line_of("S1.3")
+        right = line["expected"]["address"]
+        self.assertTrue(self.after("S1.3", address=right))                          # the shop asked for the order again
+        self.assertTrue(self.after("S1.3"))
+        self.assertFalse(self.after("S1.3", address="Elsewhere 1"))
+        self.assertFalse(self.after("S1.3", address=right, cart=cart(mouse=1)))
+        self.assertFalse(self.after("S1.3", **line["expected"]))
+        both = {i["name"]: i["quantity"] for i in self.line_of("S4.1")[0]["expected"]["cart"]["items"]}
+        self.assertEqual(len(both), 2)
+        self.assertFalse(self.after("S4.1", cart=SCRIPTS.cart(dict(list(both.items())[:1]))))
+        self.assertTrue(self.after("S4.1"))
+        line, before = self.line_of("S11.4")
+        held = {i["name"]: i["quantity"] for i in before["cart"]["items"]}
+        for click in line["during"]:
+            held[click["product"]] = held.get(click["product"], 0) + click["quantity"]
+        self.assertTrue(self.after("S11.4", cart=SCRIPTS.cart(held)))
+
     def test_a_click_of_the_script_is_no_change_of_the_reply(self):
         click = SCRIPTS.conversation("S11", "1", "en")["lines"][3]["during"]
         before, after = {**EMPTY, "cart": cart(ssd=1)}, {**EMPTY, "cart": cart(ssd=1, speaker=1)}
@@ -518,7 +605,7 @@ class MissingTests(unittest.TestCase):
 
     def test_the_click_during_a_turn_may_be_in_the_state_after_it_or_not(self):
         row = self.message("S11.4", "S11-en")
-        click = SCRIPTS.conversation("S11", "1", "en")["lines"][3]["during"]
+        click = SCRIPTS.conversation("S11", SET_OF_BATCH_1, "en")["lines"][3]["during"]
         late = {**row["after"], "cart": SCRIPTS.cart_without(row["after"]["cart"], click)}
         self.r.record = [{**e, **late} if e["event"] == "turn_end" and e.get("messageId") == row["messageId"] else e
                          for e in self.r.record]
@@ -531,7 +618,7 @@ class MissingTests(unittest.TestCase):
 
     def test_a_click_alone_is_no_change_by_an_unrecorded_tool(self):
         row = self.message("S11.4", "S11-en")
-        click = SCRIPTS.conversation("S11", "1", "en")["lines"][3]["during"]
+        click = SCRIPTS.conversation("S11", SET_OF_BATCH_1, "en")["lines"][3]["during"]
         (start,) = [e for e in self.r.record if e["event"] == "turn_start" and e.get("messageId") == row["messageId"]]
         held = {i["name"]: i["quantity"] for i in start["cart"]["items"]}
         held[click[0]["product"]] = held.get(click[0]["product"], 0) + click[0]["quantity"]

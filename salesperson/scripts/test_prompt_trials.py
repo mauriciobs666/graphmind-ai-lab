@@ -100,5 +100,50 @@ class CheckTests(unittest.TestCase):
             self.assertIn("not among its products", out.getvalue())
 
 
+class ShopAloneTests(unittest.TestCase):
+    """The approved trial of the shop alone (plan §5.3)."""
+    FILE = json.loads(agent_run.SHOP_ALONE_FILE.read_text(encoding="utf-8"))
+
+    def problems(self, change=lambda file: None):
+        file = copy.deepcopy(self.FILE)
+        change(file)
+        return check.problems(file, SCRIPTS)
+
+    def test_it_has_12_messages_in_each_language_and_no_problem(self):
+        self.assertEqual(self.problems(), [])
+        count = {}
+        for talk in self.FILE["conversations"]:
+            count[talk["language"]] = count.get(talk["language"], 0) + len(talk["messages"])
+        self.assertEqual(count, {"en": 12, "pt-BR": 12, "es": 12})
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(check.main([str(agent_run.SHOP_ALONE_FILE)]), 0)
+
+    def test_the_languages_have_the_same_plan(self):
+        plans = {}
+        for talk in self.FILE["conversations"]:
+            plans.setdefault(talk["name"].removeprefix(talk["language"] + "-"), []).append(
+                [([s["op"] for s in steps], e["about"], e["ask"], len(e["orders"]), bool(e["address"]))
+                 for steps, e in zip(talk["steps"], talk["expect"])])
+        for name, same in plans.items():
+            self.assertEqual(same, [same[0]] * 3, name)
+
+    def test_each_kind_of_problem_is_named(self):
+        def talk(change):
+            return lambda file: change(file["conversations"][0])
+        pair = list(SCRIPTS.data["productSets"]["U5b-1"])[:2]
+        clicks = [{"op": "add", "product": p, "quantity": 1} for p in pair]
+        for change, said in (
+                (talk(lambda t: t["steps"].pop()), "`steps` and `expect` must have one entry per message"),
+                (talk(lambda t: t["steps"][1].append({"op": "add", "product": "Toaster", "quantity": 1})), "not a step"),
+                (talk(lambda t: t["steps"].__setitem__(0, clicks)), "scripts combine these products"),
+                (talk(lambda t: t["messages"].__setitem__(3, SCRIPTS.data["addresses"]["en"])), "address"),
+                (talk(lambda t: t["messages"].__setitem__(1, "Do you deliver on Saturdays?")), "a script or a question is the same"),
+                (talk(lambda t: t["messages"].__setitem__(6, "Yes, place it.")), "the scripts have this sentence too"),
+                (lambda f: f["conversations"].pop(), "31 messages, but 36 were approved"),
+                (lambda f: f.update(approval="something"), "nobody approved")):
+            with self.subTest(said):
+                self.assertIn(said, "\n".join(self.problems(change)))
+
+
 if __name__ == "__main__":
     unittest.main()

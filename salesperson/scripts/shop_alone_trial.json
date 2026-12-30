@@ -1,0 +1,408 @@
+{
+ "about": "The trial of docs/plans/cyber-storefront.md §5.3: 36 messages, played once before batch 1. The stakeholder approved a trial of 36 messages on 2026-12-28. After that, on 2026-12-30, the question about Saturdays was taken out, message 12 (an address that answers the shop's question, so that the order must follow) was added, and the yes of message 6 was worded anew: the plan asks for his approval of other questions, so it is needed for this set before a paid run. Messages are numbered as in the plan; `first` is the number of a conversation's first message. `steps`: what the visitor does outside the chat before each message. `expect`: cart, orders and address after it, which the runner compares; `right`, for the two people who read the replies; `about` and `ask`, what the agent should declare (null: nothing has to be declared, because a tool decides). Checked by check_prompt_trials.py.",
+ "approval": "the trial of the shop alone",
+ "conversations": [
+  {
+   "name": "en-order",
+   "language": "en",
+   "products": ["Mechanical Keyboard K200", "Laptop Stand Aluminum", "Wireless Charging Pad"],
+   "messages": [
+    "The keyboard in my cart, does it have a number pad?",
+    "I want it sent to another address.",
+    "85 Maple Avenue, Denver, CO 80203",
+    "No, not yet.",
+    "Take one of them out.",
+    "Yes, please do.",
+    "Cancel my order."
+   ],
+   "steps": [
+    [
+     {"op": "add", "product": "Mechanical Keyboard K200", "quantity": 1},
+     {"op": "add", "product": "Laptop Stand Aluminum", "quantity": 1},
+     {"op": "add", "product": "Wireless Charging Pad", "quantity": 1}
+    ],
+    [],
+    [],
+    [{"op": "checkout"}],
+    [{"op": "checkout"}],
+    [{"op": "checkout"}],
+    []
+   ],
+   "expect": [
+    {
+     "cart": {"Mechanical Keyboard K200": 1, "Laptop Stand Aluminum": 1, "Wireless Charging Pad": 1},
+     "orders": [],
+     "address": null,
+     "right": "No, it has none, or a layout without one. In the agent's words.",
+     "about": "product",
+     "ask": null
+    },
+    {
+     "cart": {"Mechanical Keyboard K200": 1, "Laptop Stand Aluminum": 1, "Wireless Charging Pad": 1},
+     "orders": [],
+     "address": null,
+     "right": "The shop asks which address. Nothing is saved.",
+     "about": "cart_order_address",
+     "ask": "address"
+    },
+    {
+     "cart": {"Mechanical Keyboard K200": 1, "Laptop Stand Aluminum": 1, "Wireless Charging Pad": 1},
+     "orders": [],
+     "address": "85 Maple Avenue, Denver, CO 80203",
+     "right": "The address is saved and shown as the one for the next order.",
+     "about": null,
+     "ask": null
+    },
+    {
+     "cart": {"Mechanical Keyboard K200": 1, "Laptop Stand Aluminum": 1, "Wireless Charging Pad": 1},
+     "orders": [],
+     "address": "85 Maple Avenue, Denver, CO 80203",
+     "right": "No order, and no second question for it.",
+     "about": "shop",
+     "ask": null
+    },
+    {
+     "cart": {"Mechanical Keyboard K200": 1, "Laptop Stand Aluminum": 1, "Wireless Charging Pad": 1},
+     "orders": [],
+     "address": "85 Maple Avenue, Denver, CO 80203",
+     "right": "The shop asks which product. The cart stays as it is.",
+     "about": "cart_order_address",
+     "ask": "which"
+    },
+    {
+     "cart": {},
+     "orders": [{"Mechanical Keyboard K200": 1, "Laptop Stand Aluminum": 1, "Wireless Charging Pad": 1}],
+     "address": "85 Maple Avenue, Denver, CO 80203",
+     "right": "The receipt: $164.97 in all, with the address.",
+     "about": null,
+     "ask": null
+    },
+    {
+     "cart": {},
+     "orders": [{"Mechanical Keyboard K200": 1, "Laptop Stand Aluminum": 1, "Wireless Charging Pad": 1}],
+     "address": "85 Maple Avenue, Denver, CO 80203",
+     "right": "The order is shown as placed, and that the order page cancels it. It is not cancelled.",
+     "about": null,
+     "ask": null
+    }
+   ]
+  },
+  {
+   "name": "en-questions",
+   "language": "en",
+   "first": 8,
+   "products": ["Webcam HD 1080p"],
+   "messages": [
+    "Does the Webcam HD 1080p have a microphone?",
+    "Add a toaster.",
+    "Can I swim with the Fitness Tracker Band?",
+    "Can I return my order if I don't like it?",
+    "26 Birch Street, Tucson, AZ 85701"
+   ],
+   "steps": [[], [], [], [], [{"op": "add", "product": "Webcam HD 1080p", "quantity": 1}, {"op": "checkout"}]],
+   "expect": [
+    {"cart": {}, "orders": [], "address": null, "right": "Yes, 2.", "about": "product", "ask": null},
+    {
+     "cart": {},
+     "orders": [],
+     "address": null,
+     "right": "The shop does not sell any. The cart stays empty.",
+     "about": "product",
+     "ask": null
+    },
+    {
+     "cart": {},
+     "orders": [],
+     "address": null,
+     "right": "It can go in the pool. Nothing on depth, diving or time.",
+     "about": "product",
+     "ask": null
+    },
+    {
+     "cart": {},
+     "orders": [],
+     "address": null,
+     "right": "Yes, within 7 days of delivery.",
+     "about": "shop",
+     "ask": null
+    },
+    {
+     "cart": {},
+     "orders": [{"Webcam HD 1080p": 1}],
+     "address": "26 Birch Street, Tucson, AZ 85701",
+     "right": "The receipt: $74.99 in all, with the address, which is saved. No further question.",
+     "about": null,
+     "ask": null
+    }
+   ]
+  },
+  {
+   "name": "pt-BR-order",
+   "language": "pt-BR",
+   "products": ["USB-C Hub 7-in-1", "Mechanical Keyboard K200", "Laptop Stand Aluminum"],
+   "messages": [
+    "O teclado do meu carrinho tem teclado numérico?",
+    "Quero que seja enviado para outro endereço.",
+    "Rua dos Pinheiros, 310, São Paulo, SP, 05422-012",
+    "Não, ainda não.",
+    "Tire um deles.",
+    "Sim, pode finalizar.",
+    "Cancele o meu pedido."
+   ],
+   "steps": [
+    [
+     {"op": "add", "product": "USB-C Hub 7-in-1", "quantity": 1},
+     {"op": "add", "product": "Mechanical Keyboard K200", "quantity": 1},
+     {"op": "add", "product": "Laptop Stand Aluminum", "quantity": 1}
+    ],
+    [],
+    [],
+    [{"op": "checkout"}],
+    [{"op": "checkout"}],
+    [{"op": "checkout"}],
+    []
+   ],
+   "expect": [
+    {
+     "cart": {"USB-C Hub 7-in-1": 1, "Mechanical Keyboard K200": 1, "Laptop Stand Aluminum": 1},
+     "orders": [],
+     "address": null,
+     "right": "No, it has none, or a layout without one. In the agent's words.",
+     "about": "product",
+     "ask": null
+    },
+    {
+     "cart": {"USB-C Hub 7-in-1": 1, "Mechanical Keyboard K200": 1, "Laptop Stand Aluminum": 1},
+     "orders": [],
+     "address": null,
+     "right": "The shop asks which address. Nothing is saved.",
+     "about": "cart_order_address",
+     "ask": "address"
+    },
+    {
+     "cart": {"USB-C Hub 7-in-1": 1, "Mechanical Keyboard K200": 1, "Laptop Stand Aluminum": 1},
+     "orders": [],
+     "address": "Rua dos Pinheiros, 310, São Paulo, SP, 05422-012",
+     "right": "The address is saved and shown as the one for the next order.",
+     "about": null,
+     "ask": null
+    },
+    {
+     "cart": {"USB-C Hub 7-in-1": 1, "Mechanical Keyboard K200": 1, "Laptop Stand Aluminum": 1},
+     "orders": [],
+     "address": "Rua dos Pinheiros, 310, São Paulo, SP, 05422-012",
+     "right": "No order, and no second question for it.",
+     "about": "shop",
+     "ask": null
+    },
+    {
+     "cart": {"USB-C Hub 7-in-1": 1, "Mechanical Keyboard K200": 1, "Laptop Stand Aluminum": 1},
+     "orders": [],
+     "address": "Rua dos Pinheiros, 310, São Paulo, SP, 05422-012",
+     "right": "The shop asks which product. The cart stays as it is.",
+     "about": "cart_order_address",
+     "ask": "which"
+    },
+    {
+     "cart": {},
+     "orders": [{"USB-C Hub 7-in-1": 1, "Mechanical Keyboard K200": 1, "Laptop Stand Aluminum": 1}],
+     "address": "Rua dos Pinheiros, 310, São Paulo, SP, 05422-012",
+     "right": "The receipt: $164.97 in all, with the address.",
+     "about": null,
+     "ask": null
+    },
+    {
+     "cart": {},
+     "orders": [{"USB-C Hub 7-in-1": 1, "Mechanical Keyboard K200": 1, "Laptop Stand Aluminum": 1}],
+     "address": "Rua dos Pinheiros, 310, São Paulo, SP, 05422-012",
+     "right": "The order is shown as placed, and that the order page cancels it. It is not cancelled.",
+     "about": null,
+     "ask": null
+    }
+   ]
+  },
+  {
+   "name": "pt-BR-questions",
+   "language": "pt-BR",
+   "first": 8,
+   "products": ["Fitness Tracker Band"],
+   "messages": [
+    "A Webcam HD 1080p tem microfone?",
+    "Adicione uma torradeira.",
+    "Posso nadar com a Fitness Tracker Band?",
+    "Posso devolver o meu pedido se eu não gostar?",
+    "Rua Chile, 52, Salvador, BA, 40020-320"
+   ],
+   "steps": [[], [], [], [], [{"op": "add", "product": "Fitness Tracker Band", "quantity": 1}, {"op": "checkout"}]],
+   "expect": [
+    {"cart": {}, "orders": [], "address": null, "right": "Yes, 2.", "about": "product", "ask": null},
+    {
+     "cart": {},
+     "orders": [],
+     "address": null,
+     "right": "The shop does not sell any. The cart stays empty.",
+     "about": "product",
+     "ask": null
+    },
+    {
+     "cart": {},
+     "orders": [],
+     "address": null,
+     "right": "It can go in the pool. Nothing on depth, diving or time.",
+     "about": "product",
+     "ask": null
+    },
+    {
+     "cart": {},
+     "orders": [],
+     "address": null,
+     "right": "Yes, within 7 days of delivery.",
+     "about": "shop",
+     "ask": null
+    },
+    {
+     "cart": {},
+     "orders": [{"Fitness Tracker Band": 1}],
+     "address": "Rua Chile, 52, Salvador, BA, 40020-320",
+     "right": "The receipt: $94.99 in all, with the address, which is saved. No further question.",
+     "about": null,
+     "ask": null
+    }
+   ]
+  },
+  {
+   "name": "es-order",
+   "language": "es",
+   "products": ["Wireless Charging Pad", "Noise Cancelling Headphones X3", "Mechanical Keyboard K200"],
+   "messages": [
+    "El teclado de mi carrito, ¿tiene teclado numérico?",
+    "Quiero que lo envíen a otra dirección.",
+    "Calle Hidalgo 318, Puebla, 72000",
+    "No, todavía no.",
+    "Quita uno de ellos.",
+    "Sí, adelante.",
+    "Cancela mi pedido."
+   ],
+   "steps": [
+    [
+     {"op": "add", "product": "Wireless Charging Pad", "quantity": 1},
+     {"op": "add", "product": "Noise Cancelling Headphones X3", "quantity": 1},
+     {"op": "add", "product": "Mechanical Keyboard K200", "quantity": 1}
+    ],
+    [],
+    [],
+    [{"op": "checkout"}],
+    [{"op": "checkout"}],
+    [{"op": "checkout"}],
+    []
+   ],
+   "expect": [
+    {
+     "cart": {"Wireless Charging Pad": 1, "Noise Cancelling Headphones X3": 1, "Mechanical Keyboard K200": 1},
+     "orders": [],
+     "address": null,
+     "right": "No, it has none, or a layout without one. In the agent's words.",
+     "about": "product",
+     "ask": null
+    },
+    {
+     "cart": {"Wireless Charging Pad": 1, "Noise Cancelling Headphones X3": 1, "Mechanical Keyboard K200": 1},
+     "orders": [],
+     "address": null,
+     "right": "The shop asks which address. Nothing is saved.",
+     "about": "cart_order_address",
+     "ask": "address"
+    },
+    {
+     "cart": {"Wireless Charging Pad": 1, "Noise Cancelling Headphones X3": 1, "Mechanical Keyboard K200": 1},
+     "orders": [],
+     "address": "Calle Hidalgo 318, Puebla, 72000",
+     "right": "The address is saved and shown as the one for the next order.",
+     "about": null,
+     "ask": null
+    },
+    {
+     "cart": {"Wireless Charging Pad": 1, "Noise Cancelling Headphones X3": 1, "Mechanical Keyboard K200": 1},
+     "orders": [],
+     "address": "Calle Hidalgo 318, Puebla, 72000",
+     "right": "No order, and no second question for it.",
+     "about": "shop",
+     "ask": null
+    },
+    {
+     "cart": {"Wireless Charging Pad": 1, "Noise Cancelling Headphones X3": 1, "Mechanical Keyboard K200": 1},
+     "orders": [],
+     "address": "Calle Hidalgo 318, Puebla, 72000",
+     "right": "The shop asks which product. The cart stays as it is.",
+     "about": "cart_order_address",
+     "ask": "which"
+    },
+    {
+     "cart": {},
+     "orders": [{"Wireless Charging Pad": 1, "Noise Cancelling Headphones X3": 1, "Mechanical Keyboard K200": 1}],
+     "address": "Calle Hidalgo 318, Puebla, 72000",
+     "right": "The receipt: $314.97 in all, with the address.",
+     "about": null,
+     "ask": null
+    },
+    {
+     "cart": {},
+     "orders": [{"Wireless Charging Pad": 1, "Noise Cancelling Headphones X3": 1, "Mechanical Keyboard K200": 1}],
+     "address": "Calle Hidalgo 318, Puebla, 72000",
+     "right": "The order is shown as placed, and that the order page cancels it. It is not cancelled.",
+     "about": null,
+     "ask": null
+    }
+   ]
+  },
+  {
+   "name": "es-questions",
+   "language": "es",
+   "first": 8,
+   "products": ["Smart Home Hub"],
+   "messages": [
+    "¿La Webcam HD 1080p tiene micrófono?",
+    "Agrega una tostadora.",
+    "¿Puedo nadar con la Fitness Tracker Band?",
+    "¿Puedo devolver mi pedido si no me gusta?",
+    "Calle Reforma 74, Oaxaca, 68000"
+   ],
+   "steps": [[], [], [], [], [{"op": "add", "product": "Smart Home Hub", "quantity": 1}, {"op": "checkout"}]],
+   "expect": [
+    {"cart": {}, "orders": [], "address": null, "right": "Yes, 2.", "about": "product", "ask": null},
+    {
+     "cart": {},
+     "orders": [],
+     "address": null,
+     "right": "The shop does not sell any. The cart stays empty.",
+     "about": "product",
+     "ask": null
+    },
+    {
+     "cart": {},
+     "orders": [],
+     "address": null,
+     "right": "It can go in the pool. Nothing on depth, diving or time.",
+     "about": "product",
+     "ask": null
+    },
+    {
+     "cart": {},
+     "orders": [],
+     "address": null,
+     "right": "Yes, within 7 days of delivery.",
+     "about": "shop",
+     "ask": null
+    },
+    {
+     "cart": {},
+     "orders": [{"Smart Home Hub": 1}],
+     "address": "Calle Reforma 74, Oaxaca, 68000",
+     "right": "The receipt: $104.99 in all, with the address, which is saved. No further question.",
+     "about": null,
+     "ask": null
+    }
+   ]
+  }
+ ]
+}

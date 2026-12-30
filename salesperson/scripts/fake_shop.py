@@ -2,11 +2,11 @@
 object. It answers the routes of `/shop/api` and writes the turn record and the spending record
 as the server does, so the runner is tested with everything but the network and the model.
 
-The agent does what the script's line asks for (`right`), unless `special` says otherwise for
-that line. Every amount and token count is different from every other. `kill_at` ends the
-runner, by the exception `Killed`, at the n-th point where a real one could die: before and
-after every request and every line it writes.
-"""
+The agent does what the script's line asks for, unless `special` says otherwise for that line. A
+change of cart, order or address is answered by the shop alone, as in plan §3.6 (c). Every amount
+and token count is different from every other. `kill_at` ends the runner, by the exception
+`Killed`, at the n-th point where a real one could die: before and after every request and every
+line it writes."""
 
 from __future__ import annotations
 
@@ -29,14 +29,31 @@ class Killed(BaseException):
     """The runner died here."""
 
 
+def _amounts(cart: dict, t: dict) -> list[str]:
+    free = t["free"] if not cart["shipping"] else f"${cart['shipping']:,.2f}"
+    lines = [f"- {i['quantity']} × {i['name']}: ${i['lineTotal']:,.2f}" + (
+        " " + t["each"].format(price=f"${i['price']:,.2f}") if i["quantity"] > 1 else "") for i in cart["items"]]
+    return [*lines, f"{t['subtotal']}: ${cart['subtotal']:,.2f}", f"{t['shipping']}: {free}",
+            f"{t['total']}: ${cart['total']:,.2f}"]
+
+
 def cart_text(cart: dict, language: str) -> str:
     t = TEXTS[language]
     if not cart["items"]:
         return t["empty"]
-    free = t["free"] if not cart["shipping"] else f"${cart['shipping']:,.2f}"
-    return "\n".join([t["cart"], *(f"- {i['quantity']} × {i['name']}: ${i['lineTotal']:,.2f}" for i in cart["items"]),
-                      f"{t['subtotal']}: ${cart['subtotal']:,.2f}", f"{t['shipping']}: {free}",
-                      f"{t['total']}: ${cart['total']:,.2f}"])
+    missing = [t["to_free"].format(amount=f"${150 - cart['subtotal']:,.2f}")] if cart["shipping"] else []
+    return "\n".join([t["cart"], *_amounts(cart, t), *missing])
+
+
+def receipt_text(order: dict, address: str, language: str) -> str:
+    t = TEXTS[language]
+    return "\n".join([t["receipt"], *_amounts(order, t), t["address"].format(address=address)])
+
+
+def last_order_text(order: dict, language: str) -> str:
+    t = TEXTS[language]
+    return "\n".join([t["last_order"], *_amounts(order, t), t["status"].format(status=t[order["status"]]),
+                      *([t["can_cancel"]] if order["status"] == "placed" else [])])
 
 
 class FakeShop:
@@ -200,6 +217,7 @@ class FakeShop:
         t = TEXTS[v["language"]]
         question = t["address"].format(address=v["address"]) + "\n" + t["ask_order"] if v["address"] else t["ask_address"]
         text = cart_text(self.scripts.cart(v["held"]), v["language"]) + "\n\n" + question
+        text = f"{t['checkout']}\n\n{text}" if v["held"] else t["empty"]
         text = self.special.pop("opener", lambda text: text)(text)
         self._say(v, "assistant", text)
         return 200, {"text": text}
@@ -246,8 +264,8 @@ class FakeShop:
                 lines.append(texts["cleared"])
             elif op["op"] == "saveAddress":
                 v["address"] = op.get("address") or self.scripts.data["addresses"][v["language"]]
-            elif op["op"] == "order":
-                v["orders"].insert(0, self.scripts.cart(held))
+            elif op["op"] == "order" and held:
+                v["orders"].insert(0, {**self.scripts.cart(held), "status": "placed"})
                 held.clear()
         return lines
 
@@ -257,6 +275,18 @@ class FakeShop:
         return [{**op, "product": n, "quantity": op["quantity"] * each} if "quantity" in op else {**op, "product": n}
                 for op in source["change"] for n, each in roles.get(op.get("product"), {None: 1}).items()]
 
+    def _open_by_itself(self, turn, v) -> tuple:
+        """The question that is open after a right reply: before each order of a script the shop has shown
+        the cart and asked for the order, or for the address."""
+        found = turn["found"]
+        if not found or not v["held"]:
+            return (None,)
+        plan, line = found
+        at = next(n for n, other in enumerate(plan["lines"]) if other["id"] == line["id"])
+        then = plan["lines"][at + 1:at + 2]
+        orders = then and any(op["op"] == "order" for op in self.planned_ops(plan, then[0]))
+        return (("order" if v["address"] else "address") if orders else None,)
+
     def finish(self, v) -> None:
         """The whole answer of the agent to the visitor's last message."""
         turn, v["turn"] = v["turn"], None
@@ -264,7 +294,7 @@ class FakeShop:
         found = self.line(v)
         turn.update(v=v, ops=[], words=f"Reply {self.next()}.", question=None, tools=[], calls=2, failure=None,
                     plan=found and found[0], record=True, lines=True, reason=None, facts=None, model=self.answering,
-                    asks=(None,))
+                    asks=None, found=found, alone="", new=True, about=None, ask=None, cut=None)
         if found:
             extra = turn["text"] in self.scripts.data["extraMessage"].values()
             turn["ops"] = self.planned_ops(*found)
@@ -298,9 +328,7 @@ class FakeShop:
         if facts is None:
             facts = []
             if len(v["orders"]) > orders:
-                order = v["orders"][0]
-                facts.append("\n".join([texts["receipt"], *cart_text(order, v["language"]).split("\n")[1:],
-                                        texts["address"].format(address=v["address"])]))
+                facts += [receipt_text(v["orders"][0], v["address"], v["language"]), texts["thanks"]]
             elif lines:
                 facts += ["\n".join(lines), cart_text(self.scripts.cart(v["held"]), v["language"])]
         for op in turn["ops"]:
@@ -313,16 +341,25 @@ class FakeShop:
         for tool in turn["tools"]:
             write("tool", **tool)
         if not turn["failure"]:
+            alone = turn["alone"] if turn["alone"] != "" else ("acted" if turn["ops"] else None)
+            silent = alone is not None and turn["alone"] == ""      # else the test says what is shown
+            own = "" if silent else turn["words"]
+            new = {"about": turn["about"], "ask": turn["ask"], "leftOut": turn["words"] if silent else None,
+                   "cutEnd": turn["cut"]}
             write("check", original=turn["words"], faults=[], rewrite=None, removedSentences=[], copiedLabels=[],
-                  replacedQuestion=None)
-            text = "\n\n".join(p for p in (*facts, turn["words"], turn["question"]) if p)
+                  replacedQuestion=None, **(new if turn["new"] else {}))
+            if silent and not facts:                    # an address was saved
+                facts = [texts["address_next"].format(address=v["address"])] if v["address"] else [texts["empty"]]
+            mark = {"alone": alone} if turn["new"] else {}
+            text = "\n\n".join(p for p in (*facts, own, turn["question"]) if p)
             mid = self._say(v, "assistant", text)
-            *earlier, last = turn["asks"]
-            write("reply", replyId=mid, facts=facts, ownWords=turn["words"], question=turn["question"],
-                  **_open(earlier[0] if earlier else last))
+            *earlier, last = turn["asks"] or self._open_by_itself(turn, v)
+            write("reply", replyId=mid, facts=facts, ownWords=own, question=turn["question"],
+                  **_open(earlier[0] if earlier else last), **mark)
             if earlier:
                 mid = self._say(v, "assistant", "One more word.")
-                write("reply", replyId=mid, facts=[], ownWords="One more word.", question=None, **_open(last))
+                write("reply", replyId=mid, facts=[], ownWords="One more word.", question=None, **_open(last),
+                      **({"alone": None} if turn["new"] else {}))
         v["failed"] = bool(turn["failure"])
         self.steps.setdefault(v["thread"], []).append(
             ("failed", None) if turn["failure"] else ("done", turn["model"]))
@@ -367,6 +404,16 @@ def do(*ops, words="Done."):
     def special(turn) -> None:
         turn.update(ops=list(ops), words=words)
     return special
+
+
+def alone(reason, words="", **more):
+    """The shop's mark `alone`, with these words of the agent beside it all the same."""
+    return lambda turn: turn.update(alone=reason, words=words, **more)
+
+
+def old_program(turn) -> None:
+    """A server from before the shop wrote alone: its lines lack the new fields."""
+    turn["new"] = False
 
 
 def reports(name):

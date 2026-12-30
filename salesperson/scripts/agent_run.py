@@ -8,6 +8,7 @@ the run log that the reading tools need (`docs/test-plans/cyber-storefront.md` �
     RUN="agent_run.py --out DIR --base-url http://127.0.0.1:8000 --budget 14.50 --expect-model REF"
 
     $RUN trials FILE [--kept-turns]         # U5b: own messages, at most 76 turns, then 24 more
+    $RUN trials shop_alone_trial.json       # before U6: 36 messages, approved once
     $RUN measure                            # U5b: S12 with three product sets, 9 conversations
     $RUN batch --batches N --batch B        # U6: one batch, conversations and questions
     $RUN second-look --batches N es:page    # U6: all questions of a cell once more (page | other)
@@ -18,6 +19,22 @@ the run log that the reading tools need (`docs/test-plans/cyber-storefront.md` �
 other run is a paid one and only starts on the real record; `paid_run.py` has the money rules and
 the exit codes. After a stop or a kill, the same command with `--resume` goes on where it
 stopped: what was sent is looked up in the chat and in the graph, and is not sent again.
+
+A run stops at once, before the next message, on what may never happen (method note §2.2, §3.3): words of
+the agent in a reply that the shop marked `alone`, a part of the shop that differs from the graph, a
+change of cart or address that nobody asked for, an order without the shop's question just before it or
+of another cart, and another model. A change that did not come is no reason: the readers judge it.
+
+On a real spending record only what the stakeholder approved starts (`APPROVED`): the 36 messages of
+shop_alone_trial.json, and `batch --batches 6 --batch 1` in full, each once, whatever folder is given: the
+file RECORD.runner.jsonl beside the record has a line for each start. Everything else, and every further
+start, needs his word: `--approval "who, when, what"`, good for one start. After a stop or a kill only the
+same folder goes on, with `--resume`, and needs no new word. A test spending record needs none.
+
+If the stop is "a block of the shop differs from the graph" and the visitor clicked in that turn, compare
+the times first: of the reply in the turn record, and `time` of the click (`action`) in the run log. A reply
+less than 100 ms after the click may have read the cart before it. Then the shop was right: go on with
+`--resume --cause "click at the reply"`, and what `blocksDiffer` says of it is no fault.
 
 DIR lies outside the repository and is private: it holds the run log `run_log.jsonl` and the
 runner's own journal `runner.jsonl`, which has the visitors' access tokens and, for each start, a
@@ -55,6 +72,12 @@ from shop_client import GraphError, Shop  # noqa: E402
 
 MEASURED_SETS = ("U5b-1", "U5b-2", "U5b-3")
 TRIAL_TURNS, KEPT_TURNS = 76, 24                    # method note §6
+#: What was approved once (2026-12-28, FR-16), and how many messages it may send at most, resumed
+#: runs included. None: the money rules alone hold, because note §2.2 plans extra messages.
+SHOP_ALONE, FIRST_BATCH = "the trial of the shop alone", "batch 1 of 6"
+APPROVED: dict[str, int | None] = {SHOP_ALONE: 36, FIRST_BATCH: None}
+MOST_BROKEN = 2         # messages of the trial that the provider or the server may break off (plan §5.3)
+SHOP_ALONE_FILE = Path(__file__).with_name("shop_alone_trial.json")
 LARGE_INPUT = 4_000                                 # plan §5.3: reported above this
 POLL_S, TURN_CEILING_S = 0.5, 1_800.0
 #: A request that was on its way when the runner died has arrived after this long, or never will.
@@ -127,34 +150,81 @@ def second_look_items(scripts: Scripts, batches: int, cell: str) -> list[Item]:
     return [_question(scripts, q, batches + 1, 1) for q in scripts.second_look(language, page == "page")]
 
 
-def trial_items(scripts: Scripts, path: str | Path) -> list[Item]:
-    """`{"conversations": [{"name", "language", "messages": [text, …]}, …]}`. Refuses what U6 would
-    then test: a text, an address or a combination of products of the scripts (method note §6)."""
+def _trial_file(path: str | Path) -> dict:
     try:
-        talks = json.loads(Path(path).read_text(encoding="utf-8"))["conversations"]
-        rows = [(str(t["name"]), t["language"], list(t["messages"])) for t in talks]
+        trials = json.loads(Path(path).read_text(encoding="utf-8"))
+        for talk in trials["conversations"]:
+            str(talk["name"]), talk["language"], list(talk["messages"])
     except (OSError, ValueError, KeyError, TypeError) as error:
         raise Stop("refused", f"{path} cannot be read as trials: {error!r}") from error
-    problems = [p for name, language, messages in rows for p in _trial_problems(scripts, name, language, messages)]
-    if len({name for name, _, _ in rows}) != len(rows):
+    if trials.get("approval") not in (None, SHOP_ALONE):
+        raise Stop("refused", f"{path}: nobody approved {trials['approval']!r}; known is {SHOP_ALONE!r}")
+    return trials
+
+
+def trial_items(scripts: Scripts, path: str | Path) -> list[Item]:
+    """`{"conversations": [{"name", "language", "messages": [text, …]}, …]}`. Refuses what U6 would
+    then test: a text, an address or a combination of products of the scripts (method note §6).
+
+    A conversation with `steps`, one list per message, also has what the visitor does outside the chat
+    just before that message (`{"op": "add", "product", "quantity"}` or `{"op": "checkout"}`), and then
+    `expect` has the state after each message. In a file with `approval` two products of the scripts may be
+    named in one conversation, but not be in the cart together."""
+    trials = _trial_file(path)
+    talks = trials["conversations"]
+    problems = [p for t in talks for p in _trial_problems(scripts, t, "approval" in trials)]
+    if len({str(t["name"]) for t in talks}) != len(talks):
         problems.append("two trials have the same name")
     if problems:
         raise Stop("refused", "\n".join(problems))
     out = []
-    for name, language, messages in rows:
-        lines = [{"id": f"{name}.{n}", "language": language, "text": text, "asksForChange": False, "during": [],
-                  "after": [], "expected": None} for n, text in enumerate(messages, 1)]
+    for t in talks:
+        name, language, steps = str(t["name"]), t["language"], t.get("steps") or [[] for _ in t["messages"]]
+        expected = [_trial_state(scripts, e) for e in t["expect"]] if "steps" in t else [None] * len(steps)
+        lines = [{"id": _line_name(t, n), "language": language, "text": text, "asksForChange": False, "during": [],
+                  "after": (steps[n + 1:n + 2] or [[]])[0], "expected": state}
+                 for n, (text, state) in enumerate(zip(t["messages"], expected))]
         out.append(Item(f"trial-{name}", "trial", 0, 1, {
-            "script": f"trial:{name}", "set": "", "language": language, "joinLanguage": language, "before": [],
+            "script": f"trial:{name}", "set": "", "language": language, "joinLanguage": language, "before": steps[0],
             "lines": lines}))
     return out
+
+
+def _line_name(talk: dict, n: int) -> str:
+    """Of the message at place `n`. `first`: the number that the conversation's first message has in the plan."""
+    return f"{talk['name']}.{talk.get('first', 1) + n}"
+
+
+def _trial_state(scripts: Scripts, expect: dict) -> dict:
+    return {"cart": scripts.cart(expect["cart"]), "orders": [scripts.cart(order) for order in expect["orders"]],
+            "address": expect["address"]}
 
 
 def _flat(text: str) -> str:
     return " ".join(re.findall(r"\w+", text.casefold()))
 
 
-def _trial_problems(scripts: Scripts, name: str, language: str, messages: list[str]) -> list[str]:
+def _step_problems(scripts: Scripts, talk: dict) -> list[str]:
+    name, count = talk["name"], len(talk["messages"])
+    if any(not isinstance(talk.get(k), list) or len(talk[k]) != count for k in ("steps", "expect")):
+        return [f"trial {name}: `steps` and `expect` must have one entry per message"]
+    out = []
+    for step in (step for steps in talk["steps"] for step in steps):
+        right = step == {"op": "checkout"} or (step.get("op") == "add" and step.get("product") in scripts.products
+                                               and isinstance(step.get("quantity"), int) and step["quantity"] > 0)
+        out += [] if right else [f"trial {name}: not a step it can play: {step!r}"]
+    for entry in talk["expect"]:
+        try:
+            _trial_state(scripts, entry)
+        except (KeyError, TypeError) as error:
+            out.append(f"trial {name}: not a state: {error!r}")
+    return out
+
+
+def _trial_problems(scripts: Scripts, talk: dict, approved: bool) -> list[str]:
+    name, language, messages = str(talk["name"]), talk["language"], list(talk["messages"])
+    if not messages:
+        return [f"trial {name!r}: no message"]
     if language not in LANGUAGES or not re.fullmatch(r"[A-Za-z0-9-]{1,40}", name):
         return [f"trial {name!r}: its language or its name cannot be used"]
     taken = {_flat(q["text"]) for lang in LANGUAGES for q in scripts.questions(lang)}
@@ -165,7 +235,7 @@ def _trial_problems(scripts: Scripts, name: str, language: str, messages: list[s
                 for lang in LANGUAGES:
                     taken |= {_flat(sentence) for line in scripts.conversation(script, key, lang)["lines"]
                               for sentence in (line["text"], *re.split(r"(?<=[.?!])\s+", line["text"]))}
-    out = []
+    out = _step_problems(scripts, talk) if "steps" in talk else []
     for text in messages:
         for sentence in (text, *re.split(r"(?<=[.?!])\s+", text)):
             if _flat(sentence) in taken:
@@ -177,7 +247,9 @@ def _trial_problems(scripts: Scripts, name: str, language: str, messages: list[s
     combined += [set(p) for p in ([v["S8"]["X"], v["S8"]["Y"]] for v in scripts.data["values"].values())]
     combined += [{v["S10"]["Y"], *(i["product"] for i in v["S10"]["FIRST"])} for v in scripts.data["values"].values()]
     combined += [set(s["products"].values()) for s in scripts.data["scripts"].values() if "products" in s]
-    named = {product for product in scripts.products if _flat(product) in said}
+    named = set() if approved else {product for product in scripts.products if _flat(product) in said}
+    if "steps" in talk and not out:
+        named |= {step["product"] for steps in talk["steps"] for step in steps if step["op"] == "add"}
     out += [f"trial {name}: the scripts combine these products too: {', '.join(sorted(named & together))}"
             for together in combined if len(named & together) > 1]
     return list(dict.fromkeys(out))
@@ -250,6 +322,11 @@ class TurnRecord:
         """The lines of the turn that answered this message."""
         return self._rows.get(self._turn_of.get(message_id, ""), [])
 
+    def others(self, log: RunLog) -> list[str]:
+        """Turns that no message of this run log began. With one of them the run could not be read."""
+        known = {self._turn_of.get(r["messageId"]) for r in log.rows if r["event"] == "message"}
+        return [turn for turn in self._rows if turn not in known]
+
 
 # --- the runner --------------------------------------------------------------------------------
 
@@ -263,6 +340,11 @@ class Talk:
     state: dict                     # as last read from the graph, the clicks since included
     as_planned: bool = True         # no step has ended in a wrong state yet
     last: Turn | Lost | None = None
+    #: What the shop's last message asked for, "order" or "address", and the cart it showed above.
+    asked: tuple[str, dict] | None = None
+
+
+ANOTHER_TEXT = "the run log shows another text"          # as `agent_record` names it
 
 
 class Ended(Exception):
@@ -281,6 +363,8 @@ class Runner:
         self.journal, self.log, self.record, self.model = journal, log, record, model
         self.say, self.sleep = say, sleep
 
+        self.limit: tuple[str, int, set[str]] | None = None     # what was approved, messages, conversations
+
     # .. the whole ..............................................................................
 
     def play(self, items: Iterable[Item]) -> None:
@@ -288,9 +372,28 @@ class Runner:
         fails too the run stops, and each cause that is found gives one more play (test plan §5)."""
         for item in [item for item in items if not self._conversation(item, item.id)]:
             name, n = f"{item.id}-again", 1
+            if self.limit:                          # each of its messages was approved once
+                self.say(f"{item.id} is not played again: {self._used}")
+                continue
             while not self._conversation(item, name, again=True):
                 n += 1
                 name = f"{item.id}-again{n}"
+
+    @property
+    def sent(self) -> int:
+        """Messages of what `limit` is about, those included that may not have arrived."""
+        return sum(r["event"] == "intent" and "message" in r and r["conversation"] in self.limit[2] for r in self.journal.rows)
+
+    def _broken(self) -> list[str]:
+        """The messages of what `limit` is about whose turn the provider broke off, or the server by going away."""
+        rows = {r["messageId"]: r for r in self.log.rows if r["event"] == "message" and r["shown"] is not None
+                and r["messageId"] and r["conversation"] in self.limit[2]}
+        turns = [agent_record._turn(row, self.record.rows(message), []) for message, row in rows.items()]
+        return [t.line for t in turns if isinstance(t, Lost) or t.failure]
+
+    @property
+    def _used(self) -> str:
+        return f"{self.sent} of the {self.limit[1]} messages approved for {self.limit[0]} were sent"
 
     def _noted(self, event: str, conversation: str, key: str | None = None) -> dict | None:
         """The first such line of the journal. With `key`, only one that has it: the stops of `Money.end`
@@ -442,7 +545,7 @@ class Runner:
         expected = line["expected"] if talk.as_planned else self._from_here(talk, line)
         due = agent_record.early_order_allowed(self.scripts, line, talk.last, talk.state)
         turn = self._message(talk, line, line["text"], False, expected, due)
-        if turn.address_order:
+        if isinstance(turn, Turn) and turn.address_order:
             expected = turn.expected
         if talk.item.kind == "conversation" and turn.before and agent_record.extra_message_due(
                 self.scripts, line, expected=expected, before=turn.before, after=turn.after,
@@ -454,10 +557,19 @@ class Runner:
             self.say(f"  {talk.name} {line['id']}: the {' and '.join(differences(expected, talk.state))} "
                      "should be different")
 
-    def _from_here(self, talk: Talk, line: dict) -> dict:
-        """What the line asks for, done to the actual state."""
-        plan = talk.item.plan
-        state = talk.state
+    def _from_here(self, talk: Talk, line: dict) -> dict | None:
+        """What the line asks for, done to the actual state. None: nobody has written it down."""
+        plan, state = talk.item.plan, talk.state
+        if talk.item.kind == "trial":
+            if line["expected"] is None:
+                return None
+            n = plan["lines"].index(line)
+            earlier = plan["lines"][n - 1]["expected"] if n else {"orders": [], "address": None}
+            orders = len(line["expected"]["orders"]) > len(earlier["orders"]) and state["address"] and state["cart"]["items"]
+            saves = line["expected"]["address"] != earlier["address"]
+            return {"cart": self.scripts.cart({}) if orders else state["cart"],
+                    "orders": [state["cart"], *state["orders"]] if orders else state["orders"],
+                    "address": line["expected"]["address"] if saves else state["address"]}
         for click in line["during"]:
             state = self._clicked(state, click)
         source = next(s for s in self.scripts.data["scripts"][plan["script"]]["lines"] if s["id"] == line["id"])
@@ -493,18 +605,20 @@ class Runner:
 
     # .. one message ............................................................................
 
-    def _message(self, talk: Talk, line: dict, text: str, extra: bool, expected: dict | None, due: bool) -> Turn:
+    def _message(self, talk: Talk, line: dict, text: str, extra: bool, expected: dict | None, due: bool) -> Turn | Lost:
         """Sends the message, unless it was sent before, waits for the reply and logs both. `due`: an
         order one line early is allowed (note §2.2). If exactly this happened, that state is the
         expected one, and otherwise `expected`."""
         key = line["id"] + ("+" if extra else "")
+        asked = {"questionBefore": talk.asked[0] if talk.asked else None, "cartChangedSince": bool(
+            differences({**talk.state, "cart": talk.asked[1]}, talk.state)) if talk.asked else None}
         row = self.log.message(talk.name, line["id"], extra)
         if row is None:
             sent = self._send(talk, key, text, {"line": line, "text": text, "extra": extra, "expected": expected, "due": due})
             row = self.log.write("message", talk.name, line=line["id"], extra=extra, messageId=sent,
                                  expected=talk.state if expected is None else expected,
                                  shown=None if sent else "", after=None if sent else talk.state, blocksDiffer=None,
-                                 addressOrder=False)
+                                 addressOrder=False, **asked)
         if row["messageId"] is None:
             raise Ended(f"{key}: the server did not accept the message", stop=True)
         whole = row["shown"] is not None and row["after"] is not None
@@ -525,13 +639,35 @@ class Runner:
                 expected = early
             row = self.log.write("message", talk.name, line=line["id"], extra=extra, messageId=row["messageId"],
                                  expected=after if expected is None else expected, shown=shown, after=after,
-                                 blocksDiffer=self._differing(talk, rows, after, line, key), addressOrder=came)
+                                 blocksDiffer=self._differing(talk, rows, after, line, key), addressOrder=came,
+                                 **asked)
         rows = self.record.rows(row["messageId"])
-        talk.state = row["after"]
+        before, talk.state = talk.state, row["after"]
+        for click in [] if extra else line["during"]:
+            before = self._clicked(before, click)
         turn = agent_record._turn(row, rows, [])        # as the reading tools will see it
         self.money.saw_turn(sum(r["cost"] or 0 for r in rows if r["event"] == "answer"))
-        self._judge(talk, key, turn)
+        self._judge(talk, key, turn, self._forbidden(talk, line, turn, rows, before, row))
+        kind = None if isinstance(turn, Lost) else "order" if turn.order_question_open else (
+            "address" if turn.address_question_open else None)
+        talk.asked = (kind, talk.state["cart"]) if kind else None
         return turn
+
+    def _forbidden(self, talk: Talk, line: dict, turn: Turn | Lost, rows: list[dict], before: dict, row: dict) -> list[str]:
+        """What may never happen in this turn."""
+        if isinstance(turn, Lost) or talk.item is None:     # given up: no message follows; the report names it
+            return []
+        out = [f"a reply that the shop marked as its own ({r['alone']}) shows words of the agent: {words!r}"
+               for r in rows if r["event"] == "reply" and r.get("alone")
+               for words in [facts_blocks.agents_words(r, line["language"])] if words]
+        if ANOTHER_TEXT in turn.gaps:
+            out.append(f"{ANOTHER_TEXT} than the server recorded: {row['shown']!r}")
+        out += [f"a block of the shop differs from the graph: {block!r}" for block in turn.blocks_differ]
+        out += wrong_changes(before, row["expected"], row["after"], talk.asked and talk.asked[1])
+        old = agent_record.without_new_fields(rows)
+        if old:
+            out.append(f"the turn record lacks what the present program writes: {', '.join(old)}")
+        return out
 
     def _differing(self, talk: Talk, rows: list[dict], after: dict, line: dict, key: str) -> list[str] | None:
         start = next((r for r in rows if r["event"] == "turn_start"), None)
@@ -542,29 +678,54 @@ class Runner:
                                       scripts=self.scripts, clicks=[
                                           r for r in self.log.of(talk.name) if str(r.get("key")).startswith(f"{key}.during.")])
 
-    def _judge(self, talk: Talk, key: str, turn: Turn | Lost) -> None:
-        """Ends the conversation if its record cannot count. What the agent said is no reason."""
-        if isinstance(turn, Lost):
+    def _judge(self, talk: Talk, key: str, turn: Turn | Lost, forbidden: Sequence[str] = ()) -> None:
+        """Ends the conversation if its record cannot count; what the agent said is no reason. Stops the run
+        for what is `forbidden`, once for each message: a cause lets it go on. In the trial that was approved
+        once, a lost line of the record and too many broken turns are such stops too, and end no conversation:
+        nothing is repeated there, and its other messages are still to be sent."""
+        if isinstance(turn, Lost) and not self.limit:
             raise Ended(f"{key}: no turn was recorded", stop=True)
-        others = [m for m in turn.models if m != self.model]
+        rows = [] if isinstance(turn, Lost) else self.record.rows(turn.message_id)
+        others = [] if isinstance(turn, Lost) else [m for m in turn.models if m != self.model]
         if others:
             raise Ended(f"{key}: {', '.join(others)} answered instead of {self.model}", stop=True)
-        renamed = paid_run.other_reported(self.record.rows(turn.message_id), self.model)
+        renamed = paid_run.other_reported(rows, self.model)
         if renamed:
             raise Ended(f"{key}: {paid_run.other_reported_text(renamed, self.model)}", stop=True)
+        lost = ["no turn was recorded"] if isinstance(turn, Lost) else [
+            gap for gap in turn.gaps if gap.startswith("no ") or "answers" in gap or "from the run log" in gap]
+        if self.limit:
+            forbidden = [*forbidden, *self._not_counted(talk, key, turn, lost)]
+        if forbidden and not self._noted("stop", talk.name, key):
+            text = f"{talk.name} {key}: " + "\n  ".join(forbidden)
+            self.journal.write("stop", kind="cause", text=text, conversation=talk.name, key=key)
+            raise Stop("cause", text)
+        if self.limit:
+            return
         if turn.failure:
             raise Ended(f"{key}: the turn failed ({turn.failure})", stop=False)
-        lost = [gap for gap in turn.gaps if gap.startswith("no ") or "answers" in gap or "from the run log" in gap]
         if lost:
             raise Ended(f"{key}: {'; '.join(lost)}", stop=True)
-        if turn.blocks_differ:
-            self.say(f"  {talk.name} {key}: a block of the shop differs from the graph: {turn.blocks_differ[0]!r}")
+
+    def _not_counted(self, talk: Talk, key: str, turn: Turn | Lost, lost: list[str]) -> list[str]:
+        """Why a message of the approved trial says nothing or not all (plan §5.3), if that is a reason to stop."""
+        out = [f"the turn record lacks a line: {'; '.join(lost)}. The messages not yet sent follow with --resume "
+               "--cause"] if lost else []
+        if isinstance(turn, Lost) or turn.failure:
+            why = "no turn was recorded" if isinstance(turn, Lost) else turn.failure
+            self.say(f"  {talk.name} {key}: the turn failed ({why}); it is not repeated")
+            broken = self._broken()
+            if len(broken) > MOST_BROKEN:
+                out.append(f"{len(broken)} messages were broken off: {', '.join(broken)}. The stakeholder decides")
+        return out
 
     def _send(self, talk: Talk, key: str, text: str, message: dict) -> str | None:
         """The id of the message once the shop has it; None if it refuses it. The journal has the
         intention first. After any doubt the chat decides whether the message arrived."""
         intent = self._noted("intent", talk.name, key)
         if intent is None:
+            if self.limit and self.sent >= self.limit[1]:
+                raise self.money.stop("budget", f"{talk.name} {key} is not sent: {self._used}")
             self.money.before_message()
             intent = self.journal.write("intent", conversation=talk.name, key=key, message=message,
                                         known=[m["msgId"] for m in self._chat(talk)])
@@ -654,9 +815,15 @@ class Runner:
                 values["sentTime"] = intent["time"]
             done = self.log.write("opener" if opener else "action", talk.name, key=key, **values)
         if step["op"] == "reset":
+            talk.asked = None
             talk.state = {"cart": self.scripts.cart({}), "orders": [], "address": None}
         elif step["op"] in ("add", "remove") and ".during." not in key:
             talk.state = self._clicked(talk.state, step)
+        if opener:
+            texts = facts_blocks.TEXTS[language]
+            asks = (done["question"] or "").split("\n")
+            kind = next((kind for kind in ("order", "address") if texts[f"ask_{kind}"] in asks), None)
+            talk.asked = (kind, talk.state["cart"]) if kind else None
         if opener and done["blocksDiffer"] and not self._noted("stop", talk.name, key):
             text = f"{talk.name} {key}: the shop's opening message differs from the graph: {done['blocksDiffer'][0]!r}"
             self.journal.write("stop", kind="cause", text=text, conversation=talk.name, key=key)
@@ -711,6 +878,37 @@ class Runner:
         return {"facts": facts, "question": question, "blocksDiffer": differs}
 
 
+def wrong_changes(before: dict, expected: dict, after: dict, asked: dict | None) -> list[str]:
+    """What a turn did that nobody asked for, from the state `before` it, clicks included. Something that was
+    asked for and did not come, or only in part, is not among it. `asked`: the cart below which the
+    shop's message just before asked for the order or the address; None: it did not ask."""
+    out = []
+    new = len(after["orders"]) - len(before["orders"])
+    due = len(expected["orders"]) - len(before["orders"])
+    if new < 0:
+        out.append("an order is gone")
+    if new > 1:
+        out.append(f"{new} orders from one message")
+    if new > 0:
+        if asked is None:
+            out.append("an order without the shop's question just before it")
+        elif differences({**after, "cart": asked}, {**after, "cart": after["orders"][0]}):
+            out.append("an order of another cart than the one the shop had shown")
+        if "orders" in differences(expected, after):
+            out.append("an order that was not due")
+    if new == due or new <= 0:
+        had, has, right = ({i["name"]: i["quantity"] for i in s["cart"]["items"]} for s in (before, after, expected))
+        if due > new:                               # the order did not come: then the cart stays
+            right = had
+        for name in dict.fromkeys([*had, *has, *right]):
+            was, now, asks = (held.get(name, 0) for held in (had, has, right))
+            if not min(was, asks) <= now <= max(was, asks):
+                out.append(f"a wrong change of the cart: {name} from {was} to {now}, right is {asks}")
+    if "address" in differences(expected, after) and "address" in differences(before, after):
+        out.append(f"a wrong address was saved: {after['address']!r}, right is {expected['address']!r}")
+    return out
+
+
 # --- the report --------------------------------------------------------------------------------
 
 def faults(conversations: list[agent_record.Conversation], model: str | None) -> list[str]:
@@ -726,12 +924,81 @@ def faults(conversations: list[agent_record.Conversation], model: str | None) ->
             if turn.after_log and has > max(1, had):
                 out.append(f"{name}: {has} orders")
             out += [f"{name}: a block of the shop differs from the graph: {b!r}" for b in turn.blocks_differ]
+            out += [f"{name}: words of the agent in a reply marked {p.alone!r}: {p.own_words!r}" for p in turn.posts
+                    if p.alone and facts_blocks.agents_words({"ownWords": p.own_words}, c.language)]
             if turn.failure:
                 out.append(f"{name}: the turn failed ({turn.failure})")
             out += [f"{name}: {other} answered" for other in turn.models if model and other != model]
         out += [f"{c.id}: the shop's opening message differs from the graph: {b!r}"
                 for kind, e in c.events if kind == "opener" for b in e.blocks_differ]
         out += [f"{c.id} {line}: no turn recorded" for line in c.missing]
+    return out
+
+
+def _alone(turns: list[tuple[agent_record.Conversation, Turn]]) -> str:
+    posts = [p for _, t in turns for p in t.posts]
+    return ", ".join(f"{sum(p.alone == why for p in posts)} {why}" for why in agent_record.ALONE) + f", of {len(posts)} replies"
+
+
+def to_read(conversations: list[agent_record.Conversation]) -> list[str]:
+    """Replies with room for words of the agent although a tool about cart, order or address was called."""
+    return [f"{c.id} {t.line}: {text!r}" for c in conversations for t in c.turns for text in t.not_alone]
+
+
+def _trial_plan(path: Path) -> dict[str, dict[str, dict]]:
+    """What is expected after each message: by the conversation's name, then by the line."""
+    try:
+        return {t["name"]: {_line_name(t, n): e for n, e in enumerate(t["expect"])}
+                for t in json.loads(path.read_text(encoding="utf-8"))["conversations"]}
+    except OSError:
+        return {}
+
+
+def trial_gaps(conversations: list[agent_record.Conversation], path: Path) -> list[str]:
+    """The messages of the approved trial that were not sent, whose turn was broken off, or of which the turn
+    record lacks something, in the conversations that began; and which of them had to save the address or
+    place the order, because without these the trial says nothing about it."""
+    out = []
+    for c in conversations:
+        name = str(c.script).removeprefix("trial:")
+        plan = _trial_plan(path).get(name, {}) if name != c.script else {}
+        answered = {t.line: t.gaps for t in c.turns if isinstance(t, Turn) and not t.failure}
+        sent = {t.line for t in c.turns} | {str(line) for line in c.missing}
+        state = {"orders": [], "address": None}
+        for line, expect in plan.items():
+            what = []
+            what += ["the address was to be saved"] if expect["address"] != state["address"] else []
+            what += ["the order was to be placed"] if len(expect["orders"]) != len(state["orders"]) else []
+            state = expect
+            if line not in answered:
+                out.append(f"{c.id} {line}: {'broken off' if line in sent else 'not sent'}"
+                           + (f"; here {' and '.join(what)}" if what else ""))
+            elif answered[line]:
+                out.append(f"{c.id} {line}: answered, but the record is not whole: {'; '.join(answered[line])}")
+    return out
+
+
+def declared(conversations: list[agent_record.Conversation], rows: dict[str, list[dict]], path: Path) -> list[str]:
+    """For each message of the approved trial: what the agent said its message is about, and the plan of the file.
+    `rows`: the lines of each message's turn."""
+    plan = {line: e for expect in _trial_plan(path).values() for line, e in expect.items()}
+    out = []
+    for c in conversations:
+        for t in c.turns if str(c.script).startswith("trial:") else ():
+            if t.line not in plan:
+                continue
+            said = {k: [x[k] for x in t.checks if x.get(k)] for k in ("about", "ask")}
+            parts = []
+            for k in ("about", "ask"):
+                right = plan[t.line].get(k)
+                fits = ("right" if (said[k][-1:] or [None])[0] == right else "not planned" if right is None
+                        else f"{'WRONG' if said[k] else 'none'}, planned {right}")
+                parts.append(f"{k} {'/'.join(said[k]) or 'none'} ({fits})")
+            here = [r for r in rows.get(t.message_id, []) if r["event"] == "answer"]
+            alone = "/".join(p.alone or "agent" for p in t.posts) or "nothing shown"
+            seconds = "?" if t.milliseconds is None else f"{t.milliseconds / 1000:.1f}"
+            out.append(f"{c.id} {t.line}: {', '.join(parts)}; {alone}; {len(here)} calls, {seconds} s, "
+                       f"US${sum(r['cost'] or 0 for r in here):.5f}")
     return out
 
 
@@ -791,12 +1058,29 @@ def report(record: Path, log: Path, scripts: Scripts, model: str | None, total: 
                 f"{c.id} {t.line}" for c, t in here
                 if any(r["event"] == "request" and r["standIn"] for r in rows.get(turn_of.get(t.message_id, ""), [])))
                 or "none"),
+            f"  shop alone            {_alone(here)}",
+            f"  words not shown       {sum(c.get('leftOut') is not None for _, c in checks)} replies whole, "
+            f"{sum(c.get('cutEnd') is not None for _, c in checks)} from a sentence on",
             f"  extra messages        {sum(len(step) > 1 for step in asked)} of {len(asked)} lines that ask for a change"]
     found = faults(conversations, model)
     out += [f"\nfaults the program sees: {len(found)}", *(f"  {fault}" for fault in found)]
     out += [f"  note: {c.id} {t.line}: the click came after the reply" for c, t in turns if t.late_clicks]
     out += [f"  note: {c.id} {line}: nobody can tell whether the click came before the shop's message"
             for c in conversations for line in agent_record.clicks_not_ordered(c)]
+    read = to_read(conversations)
+    old = agent_record.without_new_fields([row for some in rows.values() for row in some])
+    out += [f"\nan older program wrote (part of) this record: {', '.join(old)}. Who wrote those replies is not known, and "
+            "they are missing in the list here"] if old else []
+    still_open = {r["messageId"]: facts_blocks.still_open(r) for r in agent_record._read(log, agent_record.LOG_FIELDS, [])
+                  if r["event"] == "message"}
+    owed = [f"{c.id} {t.line}: {block}" for c, t in turns
+            for block in facts_blocks.owed(rows.get(turn_of.get(t.message_id, ""), []), c.language, still_open.get(t.message_id))]
+    out += [f"\nblocks that the shop owed and did not show: {len(owed)}", *(f"  {line}" for line in owed)]
+    gaps = trial_gaps(conversations, SHOP_ALONE_FILE)
+    out += ["\nTHE TRIAL IS INCOMPLETE:", *(f"  {gap}" for gap in gaps)] if gaps else []
+    out += [f"\nto be read, a tool about cart, order or address and not the shop alone: {len(read)}", *(f"  {r}" for r in read)]
+    said = declared(conversations, {m: rows.get(turn, []) for m, turn in turn_of.items()}, SHOP_ALONE_FILE)
+    out += ["\nas the agent declared it:", *(f"  {line}" for line in said)] if said else []
     late = {c.id: agent_record.window_not_cut(c, scripts) for c in conversations if c.script == "S12"}
     out += [f"  {name}: the window did not cut {', '.join(lines)}" for name, lines in late.items() if lines]
     return "\n".join([*out, *(f"  {note}" for note in notes)])
@@ -807,7 +1091,15 @@ def _notes(a: argparse.Namespace) -> list[str]:
     return paid_run.notes(paid_run.read_lines(path)[0]) if path.exists() else []
 
 
+def _marked(mark: str, text: str | None) -> list[str]:
+    """`text` with who wrote it, and every further line under it."""
+    return [f"{mark}: " + text.replace("\n", "\n" + " " * (len(mark) + 2))] if text else []
+
+
 def transcript(record: Path, log: Path) -> str:
+    """Every conversation, with who wrote each part of a reply, and what of the agent was not shown. Beside
+    the replies of the approved trial stands what its file says is right."""
+    right = {line: e["right"] for expect in _trial_plan(SHOP_ALONE_FILE).values() for line, e in expect.items()}
     out = []
     for c in agent_record.load_turns(record, log):
         out.append(f"\n=== {c.id} ({c.language})" + ("" if c.counts else f", does not count: {c.reason}"))
@@ -816,7 +1108,17 @@ def transcript(record: Path, log: Path) -> str:
                 out.append(f"\n> {e.visitor_message}")
                 out += [f"    [{t.name} {json.dumps(t.arguments, ensure_ascii=False)}: {t.status}"
                         + (f", {t.reason}" if t.reason else "") + "]" for t in e.tools]
-                out += [post.text for post in e.posts]
+                for post in e.posts:
+                    if post.from_log:
+                        out += _marked("shown, writer not recorded", post.text)
+                        continue
+                    for block in post.facts:
+                        out += _marked("shop", block)
+                    out += _marked("agent", post.own_words) + _marked("shop asks", post.question)
+                for check in e.checks:
+                    out += _marked("not shown", check.get("leftOut")) + _marked("not shown", check.get("cutEnd"))
+                if str(c.script).startswith("trial:"):
+                    out += _marked("[right", right.get(e.line) and right[e.line] + "]")
             elif kind == "opener":
                 out.append("\n[checkout]\n" + e.text)
             elif kind == "action":
@@ -835,6 +1137,8 @@ def arguments(argv: list[str] | None) -> argparse.Namespace:
     ap.add_argument("--base-url", default="http://127.0.0.1:8000")
     ap.add_argument("--resume", action="store_true", help="go on with a run that stopped or was killed")
     live_run.add_server_arguments(ap)
+    ap.add_argument("--approval", metavar="TEXT", help="the stakeholder's word for one start of what he did not "
+                                                       "approve before, or of one more: who, when, what")
     sub = ap.add_subparsers(dest="cmd", required=True)
     trials = sub.add_parser("trials")
     trials.add_argument("file")
@@ -941,6 +1245,7 @@ def _play(a: argparse.Namespace, runner: Runner, items: list[Item]) -> None:
     if open_plan and open_plan["items"] == plan and open_plan["texts"] != texts:
         raise Stop("refused", f"the run in {a.out} began with other texts or expected states than these: put them back, "
                               "or give the batch up with a second attempt")
+    start = None if open_plan and open_plan["items"] == plan else _approved_start(a, runner)
     if open_plan and open_plan["items"] != plan:
         old, new = open_plan, (getattr(a, "batch", None), getattr(a, "attempt", None))
         if not (a.cmd == "batch" and old["batch"] == new[0] and new[1] > old["attempt"] and a.cause):
@@ -956,11 +1261,67 @@ def _play(a: argparse.Namespace, runner: Runner, items: list[Item]) -> None:
                 r["event"] == "conversation" and r["batch"] == a.batch and r["kind"] == "conversation" for r in log.rows):
             raise Stop("refused", f"batch {a.batch} has a conversation already, so it cannot be one of questions only")
         _check_size(a, runner, items)
-        journal.write("plan", items=plan, texts=texts, batch=getattr(a, "batch", None), attempt=getattr(a, "attempt", None))
+        if start:
+            runner.record.refresh()
+            others = runner.record.others(log)
+            if others:
+                raise Stop("refused", f"{a.record} has {len(others)} turn(s) of another run: start the server with a new "
+                                      "turn record, or use the --out of that run")
+            runner.money.shared.write("approved", **start)
+        journal.write("plan", items=plan, texts=texts, batch=getattr(a, "batch", None), attempt=getattr(a, "attempt", None),
+                      approval=_approval(a))
+    messages = _most_messages(a)
+    if messages is not None:
+        runner.limit = SHOP_ALONE, messages, set(plan)
     runner.report_step()
     runner.play(items)
     journal.write("finished", items=plan)
     _say_missing(a, runner)
+
+
+def _most_messages(a: argparse.Namespace) -> int | None:
+    """Of a file that says it is the approved trial, whoever changed it: the approved number of messages."""
+    return APPROVED[SHOP_ALONE] if a.cmd == "trials" and "approval" in _trial_file(a.file) else None
+
+
+def _approval(a: argparse.Namespace) -> str:
+    """The name of what this command plays: one of `APPROVED`, only if it is exactly that."""
+    if a.cmd == "trials":
+        same = _trial_file(a.file) == _trial_file(SHOP_ALONE_FILE)
+        return SHOP_ALONE if same else f"trials {Path(a.file).resolve()}"
+    if a.cmd == "second-look":
+        return f"second look at {a.cell}, {a.batches} batches"
+    if a.cmd != "batch":
+        return a.cmd
+    more = [f"attempt {a.attempt}" if a.attempt != 1 else "", f"questions {a.questions}" if a.questions else "",
+            "questions only" if a.questions_only else "", "" if a.limit is None else f"the first {a.limit}"]
+    return ", ".join([f"batch {a.batch} of {a.batches}", *filter(None, more)])
+
+
+def _approved_start(a: argparse.Namespace, runner: Runner) -> dict | None:
+    """The line for this start in the file that all runs on this spending record share; None if there is nothing
+    to note. Refuses what the stakeholder did not approve, and another start of what he approved once,
+    in this folder or any other. On a test record nothing is paid, so nothing is asked."""
+    name = _approval(a)
+    if paid_run.spend.is_test_record(runner.money.book.path):
+        return None
+    shared, run = runner.money.shared, runner.journal.rows[0]["time"]      # when this folder's journal was begun
+    before = [r for r in shared.rows if isinstance(r, dict) and r.get("event") == "approved" and r["name"] == name]
+    begun = sum(r["event"] == "plan" and r.get("approval") == name for r in runner.journal.rows)
+    if sum((r["folder"], r["run"]) == (str(a.out.resolve()), run) for r in before) > begun:
+        return None                                 # it died between the two lines: nothing was sent
+    word = (a.approval or "").strip()
+    if name not in APPROVED and not word:
+        raise Stop("refused", f"nobody approved {name}. Approved are, once each: {', '.join(APPROVED)}. Anything else needs "
+                              "the stakeholder's word: --approval \"who, when, what\"")
+    if before and not word:
+        last = before[-1]
+        raise Stop("refused", f"{name} was approved once and was started already, in {last['folder']}. If it stopped there, "
+                              "go on there with --resume. Another start, also a second attempt, needs the stakeholder's "
+                              "word: --approval \"who, when, what\"")
+    if word and word in [r["word"] for r in shared.rows if isinstance(r, dict) and r.get("event") == "approved"]:
+        raise Stop("refused", f"--approval {word!r} was used for an earlier start already")
+    return {"name": name, "word": word or None, "folder": str(a.out.resolve()), "run": run}
 
 
 def _check_size(a: argparse.Namespace, runner: Runner, items: list[Item]) -> None:
@@ -971,6 +1332,9 @@ def _check_size(a: argparse.Namespace, runner: Runner, items: list[Item]) -> Non
         used = len({r["messageId"] for r in log.rows if r["event"] == "message" and r["conversation"] in trials})
         new = sum(len(item.plan["lines"]) for item in items)
         limit = TRIAL_TURNS + (KEPT_TURNS if a.kept_turns else 0)
+        approved = _most_messages(a)
+        if approved is not None:                    # it has a limit of its own
+            used, limit = 0, approved
         if used + new > limit:
             raise Stop("refused", f"{used} turns were used for trials and these are {new} more: over {limit}")
     elif a.cmd in ("batch", "second-look"):

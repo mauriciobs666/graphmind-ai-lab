@@ -27,8 +27,8 @@ MODEL = "stub/shop"
 EMPTY = {"items": [], "subtotal": 0, "shipping": 0, "total": 0}
 ONE = {"items": [{"name": "Mouse", "quantity": 2, "price": 2.5, "lineTotal": 5.0}], "subtotal": 5.0, "shipping": 15.0,
        "total": 20.0}
-CONTEXT = ('CONTEXT:\n{"cart": {"items": [{"name": "Mouse", "quantity": 2}], "subtotal": "$5.00", "shipping": "$15.00", '
-           '"total": "$20.00"}, "language": "en", "earlierMessagesNotShown": true}')
+CONTEXT = ('CONTEXT:\n{"cart": {"items": [{"name": "Mouse", "quantity": 2}]}, "language": "en", '
+           '"earlierMessagesNotShown": true}')
 ORDER = "Shall I place this order?"
 #: The last text of the agent: a label it copied, a sound sentence, and a wrong question.
 LAST = "Shop (already shown): y\nFine. Do you want the X?"
@@ -58,7 +58,7 @@ def example():
         {"line": "x", "status": 200, "model": "shop", "reported": "shop-20260101", "messages": head + results[:3], "toolCalls": [call("post_message", text="It is $1.")],
          "inputTokens": 103, "outputTokens": 13},
         {"line": "x", "status": 200, "model": "shop", "reported": "shop-20260101", "messages": head + results, "toolCalls": [
-            call("post_message", text=LAST)], "inputTokens": 104, "outputTokens": 14},
+            call("post_message", text=LAST, about="product", ask="which")], "inputTokens": 104, "outputTokens": 14},
         {"line": "x", "status": 200, "model": "shop", "reported": "shop-20260101", "messages": [*head, *results, posted], "toolCalls": [], "inputTokens": 105, "outputTokens": 15}]
     turn = {"turnId": "t1", "threadId": "th", "messageId": "m3"}
     request = {"event": "request", **turn, "messagesSent": 2, "firstMessageId": "m2", "windowCut": True,
@@ -74,7 +74,8 @@ def example():
 
     def check(original, faults, rewrite, removed, labels, replaced):
         return {"event": "check", **turn, "original": original, "faults": faults, "rewrite": rewrite,
-                "removedSentences": removed, "copiedLabels": labels, "replacedQuestion": replaced}
+                "removedSentences": removed, "copiedLabels": labels, "replacedQuestion": replaced, "about": None, "ask": None, "leftOut": None,
+                "cutEnd": None}
     record = [
         {"event": "turn_start", **turn, "time": 2_010, "visitorMessage": "One more?", "cart": ONE, "orders": [],
          "address": None},
@@ -82,21 +83,82 @@ def example():
         tool("add", {"n": 1}, HELD, "held", "already in the cart"), answer(2),
         request, answer(3), request, answer(4),
         check("It is $1.", [{"rule": "price", "sentence": "It is $1."}], LAST, [], [], None),
-        check(LAST, [{"rule": "name", "sentence": "Do you want the X?"}], None, ["Do you want the X?"],
-              ["Shop (already shown): y"], ORDER),
-        {"event": "reply", **turn, "replyId": "m4", "facts": ["Cart: 1"], "ownWords": "Fine.", "question": ORDER,
+        {**check(LAST, [{"rule": "name", "sentence": "Do you want the X?"}], None, ["Do you want the X?"],
+                 ["Shop (already shown): y"], ORDER), "about": "product", "ask": "which"},
+        {"event": "reply", **turn, "replyId": "m4", "facts": ["Cart: 1"], "ownWords": "Fine.", "question": ORDER, "alone": None,
          "orderQuestionOpen": True, "addressQuestionOpen": False},
         request, answer(5),
         {"event": "turn_end", **turn, "time": 2_600, "cart": ONE, "orders": [], "address": "Elm", "failure": None}]
     log = [{"event": "message", "conversation": "c", "line": "L1", "messageId": "m1", "shown": "Hi.",
             "after": {"cart": EMPTY, "orders": [], "address": None}},
            {"event": "message", "conversation": "c", "line": "L2", "messageId": "m3", "shown": "x",
-            "after": {"cart": ONE, "orders": [], "address": "Elm"}, "addressOrder": True}]
+            "after": {"cart": ONE, "orders": [], "address": "Elm"}, "addressOrder": True,
+            "expected": {"cart": EMPTY, "orders": [ONE], "address": "Elm"}}]
     return copy.deepcopy({"record": [dict(r) for r in record], "sent": sent, "log": log, "chats": {"c": chat}})
 
 
+WARRANTY = "The warranty is 2 years. Your cart has 9 items."
+NEW_ADDRESS = dry_run.TEXTS["en"]["ask_new_address"]
+SAVED = dry_run.TEXTS["en"]["address_next"].format(address="Elm")
+SHOWN = "Your cart:\n- 2 × Mouse: $5.00"
+#: The tool the agent calls, its message if it writes one, what the check keeps of it, and the shop's reply.
+SHORT_TURNS = {
+    "looked": (call("view_cart"), None, {}, ([SHOWN], "", None)),
+    "acted": (call("remove_from_cart", productId="p"), {"text": "Done.", "about": "product"}, {"leftOut": "Done."},
+              ([SHOWN], "", None)),
+    "declared": (None, {"text": "Which one?", "about": "cart_order_address", "ask": "address"}, {"leftOut": "Which one?"},
+                 ([SAVED], "", NEW_ADDRESS)),
+    "nothing left": (None, {"text": "Your cart has 9 items."}, {"leftOut": "Your cart has 9 items."}, ([SHOWN], "", None)),
+    "cut": (None, {"text": WARRANTY, "about": "shop"}, {"cutEnd": "Your cart has 9 items."},
+            ([], "The warranty is 2 years.", None)),
+}
+
+
+def short(kind, turn=None, result='{"items": []}', orders=()):
+    """One conversation of one turn: a reply of the shop alone, or one whose end was cut off. `turn`: another
+    one than that of `SHORT_TURNS`, in which the tool gave `result` and the visitor had `orders`."""
+    tool, message, kept, (facts, own, question) = copy.deepcopy(turn or SHORT_TURNS[kind])
+    alone = None if kind == "cut" else kind
+    ids = {"turnId": f"t-{kind}", "threadId": f"th-{kind}", "messageId": f"v-{kind}"}
+    head = [{"role": "system", "content": "s"}, {"role": "user", "content": "Customer: Hm?\n\n" + CONTEXT.replace(
+        ', "earlierMessagesNotShown": true', "")}]
+    steps = ([(tool, result)] if tool else []) + ([(call("post_message", **message), '{"posted": "x"}' if alone is None
+                                                             else "not posted: the shop answers")] if message else [])
+    state = {"cart": ONE, "orders": list(orders), "address": None}
+    record, sent, messages = [{"event": "turn_start", **ids, "time": 10, "visitorMessage": "Hm?", **state}], [], head
+    for n in range(len(steps) + 1):
+        sent.append({"line": "x", "status": 200, "model": "shop", "reported": "shop-20260101", "messages": list(messages),
+                     "toolCalls": [steps[n][0]] if n < len(steps) else [], "inputTokens": 100, "outputTokens": 10})
+        record += [{"event": "request", **ids, "messagesSent": 1, "firstMessageId": ids["messageId"], "windowCut": False,
+                    "firstRole": "user", "standIn": False},
+                   {"event": "answer", **ids, "model": MODEL, "reportedModel": "shop-20260101", "inputTokens": 100,
+                    "outputTokens": 10, "cost": 230 / 1e6, "status": "known", "failure": None}]
+        if n < len(steps):
+            messages = [*messages, {"role": "assistant", "content": ""}, {"role": "tool", "content": steps[n][1]}]
+            if steps[n][0] is tool:
+                record.append({"event": "tool", **ids, **tool, "result": steps[n][1], "status": "done", "reason": None})
+            else:
+                record.append({"event": "check", **ids, "original": message["text"], "faults": [], "rewrite": None,
+                               "removedSentences": [], "copiedLabels": [], "replacedQuestion": None, "leftOut": None,
+                               "cutEnd": None, "about": message.get("about"), "ask": message.get("ask"), **kept})
+    record += [{"event": "reply", **ids, "replyId": f"r-{kind}", "facts": facts, "ownWords": own, "question": question,
+                "orderQuestionOpen": False, "addressQuestionOpen": False, "alone": alone},
+               {"event": "turn_end", **ids, "time": 30, **state, "failure": None}]
+    shown = "\n\n".join(p for p in (*facts, own, question) if p)
+    return copy.deepcopy({
+        "record": record, "sent": sent, "chats": {kind: [
+            {"msgId": ids["messageId"], "role": "user", "text": "Hm?", "createdAt": 1},
+            {"msgId": f"r-{kind}", "role": "assistant", "text": shown, "createdAt": 20}]},
+        "log": [{"event": "message", "conversation": kind, "line": "L", "messageId": ids["messageId"], "shown": shown,
+                 "after": state}]})
+
+
+def right_cart(held):
+    return {EMPTY["total"]: EMPTY, 2: ONE}.get(held.get("Mouse", 0), {**EMPTY, "total": -1})
+
+
 def compare(data):
-    return dry_run.compare(**data, model=MODEL, cost=lambda i, o: i * 2_000 + o * 3_000)
+    return dry_run.compare(**data, model=MODEL, cost=lambda i, o: i * 2_000 + o * 3_000, cart=right_cart)
 
 
 def not_covered(data):
@@ -109,7 +171,62 @@ class CompareTests(unittest.TestCase):
     def test_equal_records_have_no_problem_and_cover_the_planned_cases(self):
         data = example()
         self.assertEqual([p for p in compare(data) if "L1" not in p], [])
+        for kind in SHORT_TURNS:
+            one = short(kind)
+            with self.subTest(kind):
+                self.assertEqual(compare(one), [])
+            for key in ("record", "sent", "log"):
+                data[key] += one[key]
         self.assertEqual(not_covered(data), [])
+
+    #: which short turn, event, field, another value
+    SHORT_CHANGES = [
+        *((kind, "reply", "alone", other) for kind in SHORT_TURNS for other in (*SHORT_TURNS, None)
+          if other not in (kind, "cut") and (kind, other) != ("cut", None)),
+        *((kind, "reply", "ownWords", "It is yours.") for kind in SHORT_TURNS),
+        ("acted", "check", "leftOut", None), ("acted", "check", "leftOut", "Do"), ("acted", "check", "cutEnd", "Done."),
+        ("acted", "check", "about", "shop"), ("acted", "check", "about", None), ("declared", "check", "ask", None),
+        ("declared", "check", "ask", "which"), ("declared", "reply", "question", None), ("declared", "reply", "facts", []),
+        ("declared", "reply", "addressQuestionOpen", True), ("cut", "check", "cutEnd", None),
+        ("cut", "check", "cutEnd", "Your cart"), ("cut", "check", "cutEnd", WARRANTY), ("cut", "check", "leftOut", WARRANTY),
+        ("cut", "check", "about", None), ("nothing left", "check", "about", "shop"), ("acted", "check", "replacedQuestion", ORDER)]
+
+    def test_every_value_of_a_reply_of_the_shop_alone_is_noticed(self):
+        for kind, event, field, value in self.SHORT_CHANGES:
+            with self.subTest(kind=kind, field=field, value=value):
+                data = short(kind)
+                (row,) = [r for r in data["record"] if r["event"] == event]
+                self.assertNotEqual(row[field], value)
+                row[field] = value
+                self.assertNotEqual(compare(data), [])
+
+    def test_own_words_that_were_shown_in_the_chat_too_are_noticed(self):
+        for kind in SHORT_TURNS:
+            data = short(kind)
+            reply = next(r for r in data["record"] if r["event"] == "reply")
+            reply["ownWords"] = "It is yours."
+            data["chats"][kind][1]["text"] = "\n\n".join(p for p in (*reply["facts"], "It is yours.", reply["question"]) if p)
+            self.assertTrue([p for p in compare(data) if "words" in p], kind)
+
+    def test_amounts_in_what_the_model_is_shown_are_noticed(self):
+        data = short("looked")
+        for s in data["sent"]:
+            s["messages"][1]["content"] = s["messages"][1]["content"].replace('"cart": {', '"cart": {"total": "$20.00", ')
+        self.assertEqual(len(compare(data)), 1)
+
+    def test_a_block_that_the_shop_owes_and_leaves_out_is_named(self):
+        """Record, chat and run log agree, so nothing else can tell."""
+        texts = dry_run.TEXTS["en"]
+        added = texts["added"].format(quantity=1, name="Mouse")
+        add = call("add_to_cart", productId="p", quantity=1), '{"found": true, "name": "Mouse"}', "acted"
+        order = call("view_order"), '{"found": true}', "looked"
+        for (tool, result, alone), facts, missing in (
+                (add, [added, SHOWN], None), (add, [added], "the cart"), (add, [SHOWN], "what changed in the cart"),
+                (order, [f"{texts['last_order']}\n- 1 × Mouse: $2.50"], None), (order, [texts["empty"]], "the last order")):
+            with self.subTest(facts=facts):
+                data = short(alone, (tool, None, {}, (facts, "", None)), result, orders=[ONE] if tool["name"] == "view_order" else [])
+                found = [p for p in compare(data) if "orders before" not in p]      # nobody wrote the earlier turn
+                self.assertEqual(found, [f"{alone} L: the shop owed and did not show: {missing}"] if missing else [])
 
     def test_a_turn_that_was_never_recorded_is_named(self):
         self.assertEqual(compare(example()), ["c L1: no turn recorded"])
@@ -154,7 +271,8 @@ class CompareTests(unittest.TestCase):
                 row = [r for r in data["record"] if r["event"] == event][which]
                 self.assertNotEqual(row[field], value)
                 row[field] = value
-                found = [p for p in compare(data) if "L1" not in p] + not_covered(data)
+                found = [p for p in compare(data) if "L1" not in p] + [
+                    case for case in not_covered(data) if case not in not_covered(example())]
                 self.assertNotEqual(found, [])
 
     def test_text_that_stands_in_the_part_beside_its_own_is_noticed(self):
@@ -187,27 +305,10 @@ class CompareTests(unittest.TestCase):
         fallback = "I could not answer that. Could you ask it another way?"
         self.assertNotEqual(turn(["Cart: 1"], ORDER, fallback), [])          # said only when there is nothing else
 
-    def test_words_that_the_shop_left_out_are_no_part_of_the_reply(self):
-        """A plain order is held: the shop's cart and question are the whole answer."""
-        def turn(own="", left="Fine. Do you want the X?", **check):
-            data = example()
-            data["chats"]["c"][3]["text"] = "\n\n".join(p for p in ("Cart: 1", own, ORDER) if p)
-            last = [r for r in data["record"] if r["event"] == "check"][1]
-            last.update({"faults": [], "removedSentences": [], "replacedQuestion": None, "leftOut": left} | check)
-            next(r for r in data["record"] if r["event"] == "reply").update(ownWords=own)
-            return [p for p in compare(data) if "L1" not in p]
-        self.assertEqual(turn(), [])
-        self.assertEqual(turn(left=""), [])                                     # it had only copied lines
-        self.assertTrue(any("own words" in p for p in turn(own="Fine.")))       # shown all the same
-        self.assertTrue(any("own words" in p for p in turn(left=None)))         # gone without a word in the record
-        self.assertTrue(any("words left out" in p for p in turn(left="Your cart is wrong.")))
-        self.assertTrue(any("words left out" in p for p in turn(replacedQuestion=ORDER)))
-        self.assertTrue(any("words left out" in p for p in turn(faults=[{"rule": "x", "sentence": "Fine."}])))
-
     def test_the_open_question_is_the_one_that_the_shop_asked(self):
         texts = dry_run.TEXTS["en"]
         shown = texts["address"].format(address="Elm")
-        for question, right in ((ORDER, "order"), (f"{shown}\n{ORDER}", "order"), (shown, "order"),
+        for question, right in ((ORDER, "order"), (f"{shown}\n{ORDER}", "order"), (shown, None),
                                 (texts["ask_address"], "address"), (texts["ask_which_any"], None), (None, None)):
             for noted in ("order", "address", None, "both"):
                 data = example()
@@ -217,8 +318,7 @@ class CompareTests(unittest.TestCase):
 
     def test_a_sum_that_is_wrong_everywhere_is_noticed(self):
         text = json.dumps(example())
-        for right, wrong in (('"subtotal": 5.0', '"subtotal": 6.0'), ('"total": 20.0', '"total": 21.0'), ("$5.00", "$6.00"),
-                             ("$20.00", "$21.00")):
+        for right, wrong in (('"subtotal": 5.0', '"subtotal": 6.0'), ('"total": 20.0', '"total": 21.0')):
             self.assertIn(right, text)
             text = text.replace(right, wrong)
         self.assertTrue(any("sums in the cart" in p for p in compare(json.loads(text))))
@@ -260,16 +360,21 @@ class CompareTests(unittest.TestCase):
 
     def test_a_planned_case_that_did_not_happen_is_named(self):
         data = example()
-        self.assertEqual(len(dry_run.not_covered([], [], [])), 10)
+        self.assertEqual(len(dry_run.not_covered([], [], [])), 18)
         data["record"] = [r for r in data["record"] if r.get("status") != "held"]
+        for kind in SHORT_TURNS:
+            for key in ("record", "sent", "log"):
+                data[key] += short(kind)[key]
         self.assertEqual(not_covered(data), ["a held call"])
         for row in data["record"]:
             row.update({k: v for k, v in (("standIn", False), ("replacedQuestion", None)) if k in row})
         for s in data["sent"]:
             s["reported"] = s["model"]
         data["log"][1]["addressOrder"] = False
+        data["log"][1]["expected"]["orders"] = []
         self.assertEqual(not_covered(data)[1:], [
-            "a stand-in", "a replaced question", "another name of the provider for the model", "an order one line early"])
+            "a stand-in", "a replaced question", "another name of the provider for the model",
+            "an order that was due and did not come", "an order one line early"])
 
 
 class StartTests(unittest.TestCase):

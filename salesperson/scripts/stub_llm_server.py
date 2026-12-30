@@ -19,7 +19,7 @@ Usage:
     python3 stub_llm_server.py --port 8899 --delay-ms 0 --agent rehearsal --log /abs/sent.jsonl
 
 With `--agent` it plays the shop's agent instead, with tool calls and token counts, for the fixed
-conversations of `shop_agent_scripts.json`: `right`, `dry-run`, `rehearsal`, or a JSON file with a
+conversations of `shop_agent_scripts.json` and `shop_alone_trial.json`: `right`, `dry-run`, `rehearsal`, `extra`, or a JSON file with a
 scenario of your own (`stub_shop_agent.py` has the format). `--log` keeps every answer.
 
 Point a scratch `opencode.json`'s `provider.lmstudio.options.baseURL` at

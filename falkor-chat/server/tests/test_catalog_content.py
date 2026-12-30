@@ -217,3 +217,15 @@ def test_product_words_are_single_lowercase_words(locale):
     assert len(words) == len(set(words))
     for word in words:
         assert word == word.lower() and all(part.isalpha() for part in word.split("-"))
+
+
+@pytest.mark.parametrize(
+    ("locale", "words"),
+    [("en", "can go in the pool"), ("pt-BR", "pode ir à piscina"), ("es", "puede ir a la piscina")],
+)
+def test_products_with_the_same_water_rating_say_the_same_about_the_pool(locale, words):
+    """FR-5, decision of 2026-12-28: the band's page may not be silent on what the watch's says."""
+    texts = {p["productId"]: p["text"][locale] for p in _load()["products"]}
+    rated = {i for i, text in texts.items() if any(s["value"] == "5 ATM" for s in text["specs"])}
+    assert rated == {"smartwatch-series-5", "fitness-tracker-band"}
+    assert {i for i, text in texts.items() if words in text["description"]} == rated

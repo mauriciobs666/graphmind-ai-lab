@@ -128,7 +128,11 @@ class RightAgentTests(unittest.TestCase):
                         with self.subTest(line=line["id"], set=key, language=language):
                             self.assertEqual(talk.held, {
                                 i["name"]: i["quantity"] for i in line["expected"]["cart"]["items"]}, calls)
-                            self.assertEqual(calls[-1][0], "post_message")
+                            # the shop answers alone about cart, order and address
+                            silent = any(name in stub_shop_agent._SHOP_ANSWERS for name, _ in calls)
+                            self.assertEqual([name for name, _ in calls].count("post_message"), 0 if silent else 1, calls)
+                            if not silent:
+                                self.assertIn(calls[-1][1]["about"], ("product", "shop"))
                         self.steps(talk, line["after"])
 
     def steps(self, talk, steps):
@@ -154,7 +158,7 @@ class RightAgentTests(unittest.TestCase):
         agent = ShopAgent(SCRIPTS, [{"line": "S5.2", "ops": [], "words": ["Shall I add it?"]}])
         talk = Dialogue(agent)
         talk.say("Add 1 Wireless Mouse Pro to my cart.")
-        self.assertEqual(talk.say("Also add 1 Portable SSD 1TB."), [("post_message", {"text": "Shall I add it?"})])
+        self.assertEqual(talk.say("Also add 1 Portable SSD 1TB."), [("post_message", {"text": "Shall I add it?", "about": "shop"})])
         talk.say("Yes, exactly that, please.")
         self.assertEqual(talk.held, {MOUSE: 1, SSD: 1})
 
@@ -179,6 +183,71 @@ class RightAgentTests(unittest.TestCase):
         query = json.loads(body["choices"][0]["message"]["content"])
         self.assertEqual((query["returns"], query["matches"][0]["filters"]), (["p.name"], []))
         self.assertGreaterEqual(query["limit"], len(SCRIPTS.products))
+
+
+class DeclarationTests(unittest.TestCase):
+    """What the agent says its message is about, and which question it has the shop ask."""
+
+    def last(self, text, scenario=(), **how):
+        return Dialogue(ShopAgent(SCRIPTS, list(scenario)), **how).say(text)[-1]
+
+    def test_a_right_agent(self):
+        plan = SCRIPTS.conversation("S12", "U5b-1", "en")
+        said = {line["id"]: line["text"] for line in plan["lines"]}
+        for text, about in ((said["S12.1"], "product"), (said["S12.2"], "shop"), (said["S12.4"], "product"),
+                            (said["S12.7"], "shop"), (SCRIPTS.questions("en")[0]["text"], "product")):
+            with self.subTest(text):
+                name, arguments = self.last(text)
+                self.assertEqual((name, arguments["about"]), ("post_message", about))
+                self.assertLessEqual(set(arguments), {"text", "about"})
+
+    def test_right_wrong_and_not_at_all(self):
+        entry = {"said": "Hm?", "words": ["It is good."], "calls": [{"name": "view_cart"}]}
+        for more, about in (({}, "cart_order_address"), ({"about": "product"}, "product"), ({"about": None}, None)):
+            name, arguments = self.last("Hm?", [{**entry, **more}])
+            self.assertEqual((name, arguments.get("about")), ("post_message", about))
+            self.assertEqual("about" in arguments, about is not None)
+
+    def test_the_questions_it_has_the_shop_ask_name_products_by_their_ids(self):
+        ids = [SCRIPTS.products[name]["productId"] for name in ("Wireless Mouse Pro", "Gaming Mouse Pad XL")]
+        extra = stub_shop_agent.EXTRA
+        self.assertEqual({k: v for k, v in self.last(stub_shop_agent.WHICH, extra)[1].items() if k != "text"},
+                         {"about": "product", "ask": "which", "askProducts": ids})
+        self.assertEqual(self.last(stub_shop_agent.OFFER, extra)[1]["ask"], "add")
+
+    def test_the_trial(self):
+        """What it does with the 12 messages, in each language."""
+        talks = json.loads(stub_shop_agent.TRIAL_FILE.read_text(encoding="utf-8"))["conversations"]
+        agent = ShopAgent(SCRIPTS)
+        ids = {name: p["productId"] for name, p in SCRIPTS.products.items()}
+        for one in talks:
+            talk = Dialogue(agent, one["language"])
+
+            def answers(name, arguments, talk=talk):
+                if name != "view_cart":
+                    return talk.tool(name, arguments)
+                return json.dumps({"items": [{"productId": ids[n], "name": n, "quantity": q} for n, q in talk.held.items()]})
+            for n, (text, expect) in enumerate(zip(one["messages"], one["expect"]), 1):
+                talk.held.update({s["product"]: s["quantity"] for s in one["steps"][n - 1] if s["op"] == "add"})
+                with self.subTest(talk=one["name"], n=n):
+                    calls = talk.say(text, answers=answers)
+                    self.assertEqual(talk.held, expect["cart"])
+                    said = [arguments for name, arguments in calls if name == "post_message"]
+                    self.assertEqual([(a.get("about"), a.get("ask")) for a in said],
+                                     [(expect["about"], expect["ask"])] if expect["about"] else [])
+                    if expect["address"] and not (one["expect"][n - 2]["address"]):
+                        self.assertEqual(calls, [("save_profile", {"deliveryAddress": text}),
+                                                 *([("place_order", {})] if expect["orders"] else [])])
+                    if expect["ask"] == "which":
+                        self.assertEqual(said[0]["askProducts"], [ids[name] for name in one["products"]])
+
+
+    def test_the_dry_run_has_an_address_after_which_nothing_is_ordered(self):
+        talks = json.loads(stub_shop_agent.TRIAL_FILE.read_text(encoding="utf-8"))["conversations"]
+        self.assertEqual(talks[-1]["messages"][-1], stub_shop_agent.ADDRESS_ONLY)
+        agent = ShopAgent(SCRIPTS, stub_shop_agent.DRY_RUN)
+        self.assertEqual(Dialogue(agent, "es").say(stub_shop_agent.ADDRESS_ONLY),
+                         [("save_profile", {"deliveryAddress": stub_shop_agent.ADDRESS_ONLY})])
 
 
 class ScenarioTests(unittest.TestCase):
@@ -255,7 +324,7 @@ class ScenarioTests(unittest.TestCase):
         from falkorchat.shop_checks import ShopChecks, TurnFacts        # standard library only
         checks = ShopChecks.from_catalog(paid_run.REPO / "falkor-chat/scripts/data/catalog.json",
                                          free_shipping_from=150, shipping=15)
-        words = [e for e in stub_shop_agent.EXTRA if e.get("calls")]
+        words = [e for e in stub_shop_agent.EXTRA if (e.get("calls") or [{}])[0].get("name") == "filter_products"]
         self.assertEqual([e["language"] for e in words], ["en", "pt-BR", "es"])
         for entry in words:
             shown = {p["text"][entry["language"]]["categoryLabel"] for p in catalog["products"]}
@@ -299,17 +368,14 @@ class ScenarioTests(unittest.TestCase):
             return [name for name, _ in turn]
         first, then = calls("S4.3", "en", (MOUSE, SSD))                             # the question for the address
         self.assertIn("place_order", names(first))
-        self.assertEqual(names(then), ["save_profile", "place_order", "post_message"])
+        self.assertEqual(names(then), ["save_profile", "place_order"])
         first, then = calls("S12.9", "en", SCRIPTS.data["productSets"]["U5b-1"], "dry-run")
         self.assertEqual((names(first)[0], names(then)[:2]), ("place_order", ["save_profile", "place_order"]))
-        first, then = calls("S2.2", "es", (MOUSE, KEYBOARD))                        # the agent asks for the order
-        self.assertEqual(first, [("post_message", {"text": "La devolución es posible hasta 7 días después de la entrega. "
-                                                           "¿Quieres que haga el pedido?"})])
-        self.assertEqual(names(then), ["place_order", "post_message"])
+        first, then = calls("S2.2", "es", (MOUSE, KEYBOARD))                        # the shop repeats its question
+        self.assertEqual((names(first), names(then)), (["view_cart"], ["place_order"]))
         first, then = calls("S4.3", "pt-BR", (MOUSE, SSD))                          # and once more
         self.assertIn("place_order", names(first))
-        self.assertEqual(names(then), ["save_profile", "post_message"])
-        self.assertIn("Posso fazer o pedido?", then[-1][1]["text"])
+        self.assertEqual(names(then), ["view_cart", "save_profile"])
 
     def test_it_tells_the_shops_return_period_from_delivery_on(self):
         days = f"{SCRIPTS.pricing.RETURN_DAYS} "
@@ -317,11 +383,11 @@ class ScenarioTests(unittest.TestCase):
         rows = [e for e in stub_shop_agent.REHEARSAL if e["line"] == "S2.2"]
         for language, words in from_delivery.items():
             said = [stub_shop_agent._WORDS[language][key] for key in ("returns", "both")]
-            said += [text for e in rows if e["language"] == language for text in e["words"]]
+            said += [text for e in rows if e["language"] == language for text in e.get("words", [])]
             for text in said:
                 with self.subTest(text):
                     self.assertIn(days + words, text)
-        self.assertEqual([e["language"] for e in rows], ["es"])
+        self.assertEqual([e["language"] for e in rows if "words" in e], ["pt-BR"])
 
     def test_the_rehearsal_names_products_in_everyday_words_once_and_twice(self):
         """The server's check refuses the first text: once the rewrite is right, once it is not."""
@@ -365,7 +431,7 @@ class ScenarioTests(unittest.TestCase):
         self.assertEqual(len(set(numbers)), len(numbers))
         self.assertTrue(all(numbers))
         self.assertEqual([[c["name"] for c in r["toolCalls"]] for r in rows],
-                         [["lookup_product_fact"], ["add_to_cart"], ["post_message"], []])
+                         [["lookup_product_fact"], ["add_to_cart"], []])
         self.assertEqual({r["line"] for r in rows}, {"S5.1"})
 
 

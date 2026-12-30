@@ -95,10 +95,19 @@ class CountTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             s.batch(4, 3)
 
+    def test_each_batch_has_the_products_that_the_file_gives_it(self):
+        order = ["3", "1", "6", "2", "5", "4"]
+        s = scripts(lambda data: data.update(setOfBatch=order))
+        self.assertEqual([{c["set"] for c in s.batch(n, 6)["conversations"]} for n in range(1, 7)],
+                         [{key} for key in order])
+        for wrong in (["1", "1", "3", "4", "5", "6"], ["1", "2", "3"]):
+            self.assertIn("do not play every set once", "\n".join(
+                shop.validate(scripts(lambda data, wrong=wrong: data.update(setOfBatch=wrong)))))
+
 
 class ConversationTests(unittest.TestCase):
-    def test_batch_1_is_played_with_the_products_of_the_repeat(self):
-        """Note §2.1 and §2.3: the first batch 1 was played with what is now batch 6."""
+    def test_the_products_of_sets_1_and_6(self):
+        """Note §2.1 and §2.3: both have been played as a batch 1."""
         sets, values = DATA["productSets"], DATA["values"]
         self.assertEqual(sets["1"][:3], ["Bluetooth Speaker Mini", "Gaming Mouse Pad XL", "Mechanical Keyboard K200"])
         self.assertEqual(sets["6"][:3], ["Wireless Mouse Pro", "Mechanical Keyboard K200", "Portable SSD 1TB"])
@@ -182,6 +191,9 @@ class QuestionTests(unittest.TestCase):
         self.assertEqual(by_number[42]["text"], "What is the Smartwatch Series 5 like?")
         self.assertEqual(by_number[57]["topic"], "share of recycled material")
         self.assertIsNone(by_number[57]["pageLine"])
+        self.assertEqual([scripts().questions(lang)[12]["pageLine"] for lang in shop.LANGUAGES], [
+            "Water resistance: 5 ATM; can go in the pool", "Resistência à água: 5 ATM; pode ir à piscina",
+            "Resistencia al agua: 5 ATM; puede ir a la piscina"])
         self.assertEqual(scripts().questions("es")[71]["text"],
                          "Tengo una pregunta sobre el producto Smartwatch Series 5. "
                          "¿Qué me puedes decir sobre esto: peso?")
@@ -296,6 +308,12 @@ class ValidatorTests(unittest.TestCase):
         def change(catalog):
             product(catalog, "Smartwatch Series 5")["text"]["pt-BR"]["specs"][1]["label"] = "Para"
         self.assertProblem("Smartwatch Series 5: the page's labels changed", change_catalog=change)
+
+    def test_an_answer_that_the_page_does_not_give_any_more(self):
+        def change(catalog):
+            text = product(catalog, "Fitness Tracker Band")["text"]["es"]
+            text["description"] = text["description"].replace("piscina", "playa")
+        self.assertProblem("Fitness Tracker Band, es: the page does not say 'puede ir a la piscina'", change_catalog=change)
 
     def test_a_placeholder_nobody_fills(self):
         def change(data):

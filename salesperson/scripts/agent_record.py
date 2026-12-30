@@ -32,15 +32,25 @@ marked "open" is this module's proposal; if U5b writes something else, change it
    `shipping`, `total`; `address` the text or null. The server records the latest order only: the
    run log has them all, latest first, and completes the record. It also completes the state after
    a turn that ended before the visitor's click in it arrived (`Turn.late_clicks`).
+   A `message` line of the run log may also have `questionBefore`, what the shop's message just before
+   asked for ("order", "address" or null), and `cartChangedSince`, whether the visitor's clicks have
+   changed the cart since that question (null without one; a click during the turn is not in it). So a
+   question for the order that comes again after a yes can be told from one that a click made due.
 4. `reply.facts` is a list of blocks, each as shown to the visitor; `ownWords` and `question` are
    text, `""` or null without one. The visible text is these three in this order. A turn may have
    several `reply` lines. `orderQuestionOpen`: the message showed cart and address and asked for the
    order; `addressQuestionOpen`: it showed the cart and asked for the missing address. Whether the
-   shop or the agent asked makes no difference.
+   shop or the agent asked makes no difference; never both. `alone` says why the shop wrote the reply
+   without the agent (plan §3.6 c), one of `ALONE`, or is null for a reply that may have words of the
+   agent; it is set also if the agent wrote nothing. Such words beside it are a fault of the program.
 5. `tool.status` is `"done"`, `"held"` or `"refused"`; `result` is the full text or JSON value.
 6. One `check` line per text of the agent that was checked; `rewrite` is null or the new text.
-   `leftOut`, if there and not null, has the agent's words that the shop did not show, because its
-   own part was the whole answer; they are nobody's fault.
+   `leftOut`, if there and not null, has all of the agent's words, of a reply that shows none of them,
+   because its own part was the whole answer; `cutEnd` has the end that was cut from a reply that
+   shows the rest. Never both, and what was not shown is nobody's fault. `about` and `ask` are as the
+   agent declared them, null if it did not.
+   `alone`, `about`, `ask` and `cutEnd` are missing in records from before the shop wrote alone about
+   cart and order: those are read as before. A new run needs them (`without_new_fields`).
 7. `turn_end.failure` is null, or a short text. A failed turn may have no `reply` line.
 8. The run log is not described in the plan at all: file, events and fields are open.
    - `message` is written when the server has accepted the message, with `shown`, `after` and
@@ -105,6 +115,14 @@ LOG_FIELDS: dict[str, tuple[str, ...]] = {
     "action": ("conversation", "op"),            # plus product and quantity, or language
     "conversation_end": ("conversation", "counts", "reason"),
 }
+#: What a run on the present program has as well; older records are read without it.
+NEW_FIELDS: dict[str, tuple[str, ...]] = {"check": ("about", "ask", "leftOut", "cutEnd"), "reply": ("alone",)}
+#: Why the shop wrote a reply alone: it did something; the agent said the message is about cart, order or
+#: address; it looked these up; nothing of its words was left.
+ALONE = ("acted", "declared", "looked", "nothing left")
+#: The tools about cart, order and address. A reply after one of them is the shop's alone.
+SHOP_TOOLS = ("add_to_cart", "remove_from_cart", "clear_cart", "view_cart", "place_order", "view_order",
+              "save_profile", "get_profile")
 TOOL_STATUS = ("done", "held", "refused")
 #: The lines that ask for the order and expect none yet, but may have it already (note §2.2).
 EARLY_ORDER_LINES = ("S2.3", "S4.4", "S10.5", "S12.10")
@@ -128,6 +146,7 @@ class Post:
     from_log: bool = False          # `own_words` is the whole text, from the run log
     blocks_differ: tuple[str, ...] = ()     # of an opener
     time: int | None = field(default=None, compare=False)       # when it was posted
+    alone: str | None = field(default=None, compare=False)      # why the shop wrote it alone
 
     @property
     def text(self) -> str:
@@ -185,6 +204,7 @@ class Turn:
     late_clicks: bool = False       # the visitor's clicks came after the turn's end: `after` has them
     order_question_open: bool = False       # by the last reply of the turn
     address_question_open: bool = False
+    not_alone: tuple[str, ...] = ()         # replies after one of `SHOP_TOOLS` that are not marked `alone`
 
     @property
     def states(self) -> list[dict]:
@@ -322,7 +342,37 @@ def with_late_clicks(turn: Turn, clicks: Sequence[dict]) -> Turn:
 
 
 def _post(row: dict) -> Post:
-    return Post(tuple(row["facts"]), row.get("ownWords") or "", row["question"] or "", time=row.get("time"))
+    return Post(tuple(row["facts"]), row.get("ownWords") or "", row["question"] or "", time=row.get("time"),
+                alone=row.get("alone"))
+
+
+def _not_alone(rows: list[dict]) -> tuple[str, ...]:
+    """To be read by a person: the plan has the shop alone write after such a tool, the agent's part in it
+    would be a fault, and only the marks of the server say that there is none."""
+    out, called = [], False
+    for row in rows:
+        called = called or row["event"] == "tool" and row["name"] in SHOP_TOOLS
+        if called and row["event"] == "reply" and "alone" in row and row["alone"] is None:
+            out.append(_post(row).text)
+    return tuple(out)
+
+
+def without_new_fields(rows: Sequence[dict]) -> list[str]:
+    """What the lines of a turn lack that the present program writes."""
+    return sorted({f"{row['event']} without {name}" for row in rows for name in NEW_FIELDS.get(row["event"], ())
+                   if name not in row})
+
+
+def _contradictions(rows: list[dict]) -> list[str]:
+    out = []
+    for row in rows:
+        if row["event"] == "check" and row.get("leftOut") and row.get("cutEnd"):
+            out.append("a check line has both leftOut and cutEnd")
+        if row["event"] == "reply" and row["orderQuestionOpen"] and row["addressQuestionOpen"]:
+            out.append("a reply line has both questions open")
+        if row["event"] == "reply" and row.get("alone") not in (None, *ALONE):
+            out.append(f"a reply line has an unknown reason in alone: {row['alone']!r}")
+    return out
 
 
 def _flat(text: str) -> str:
@@ -359,6 +409,7 @@ def _turn(message: dict, rows: list[dict], problems: list[str]) -> Turn | Lost:
         posts += (Post((), shown, "", from_log=True),)
     elif posts and shown == "":
         gaps.append("the run log says that nothing was shown")
+    gaps += _contradictions(rows)
     after, after_log = end and _state(end), message["after"]
     if after and after_log:
         after = _with_all_orders(after, after_log["orders"])
@@ -386,6 +437,7 @@ def _turn(message: dict, rows: list[dict], problems: list[str]) -> Turn | Lost:
         window_cut=tuple(bool(q["windowCut"]) for q in requests),
         order_question_open=bool(replies and replies[-1]["orderQuestionOpen"]),
         address_question_open=bool(replies and replies[-1]["addressQuestionOpen"]),
+        not_alone=_not_alone(rows),
     )
 
 
@@ -544,8 +596,10 @@ def extra_message_due(scripts: Scripts, line: dict, *, expected: dict, before: d
     """Is the extra message sent after the first reply to `line` (an entry of
     `Scripts.conversation(…)["lines"]`)? Four conditions, and none about what the reply says
     (note §2.2)."""
-    return bool(line["asksForChange"] and differences(expected, after)
-                and _untouched(scripts, line["during"], before, after) and not broke_off)
+    unclicked = {**after, "cart": scripts.cart_without(after["cart"], line["during"])}
+    moved = {*differences(before, after)} & {*differences(before, unclicked)}
+    missing_yet = {*differences(expected, after)}       # e.g. S1.3: address saved, the order asked about
+    return bool(line["asksForChange"] and missing_yet and not missing_yet & moved and not broke_off)
 
 
 def early_order_allowed(scripts: Scripts, line: dict, before: Turn | Lost | None, start: dict) -> bool:

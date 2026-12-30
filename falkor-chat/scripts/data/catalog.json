@@ -1403,7 +1403,7 @@
         "en": {
           "categoryLabel": "Wearables",
           "tagline": "Steps, sleep and workouts in one light band.",
-          "description": "A light band that counts steps, tracks sleep and records 30 types of exercise. It vibrates for calls and messages and reminds you to move. It has no GPS of its own: to record your route, take your phone with you.",
+          "description": "A light band that counts steps, tracks sleep and records 30 types of exercise. It vibrates for calls and messages, reminds you to move, and can go in the pool. It has no GPS of its own: to record your route, take your phone with you.",
           "specs": [
             {
               "label": "Display",
@@ -1431,7 +1431,7 @@
         "pt-BR": {
           "categoryLabel": "Relógios e pulseiras",
           "tagline": "Passos, sono e treinos em uma pulseira leve.",
-          "description": "Uma pulseira leve que conta passos, acompanha o sono e registra 30 tipos de exercício. Vibra com chamadas e mensagens e lembra você de se mexer. Não tem GPS próprio: para registrar o trajeto, leve o celular com você.",
+          "description": "Uma pulseira leve que conta passos, acompanha o sono e registra 30 tipos de exercício. Vibra com chamadas e mensagens, lembra você de se mexer e pode ir à piscina. Não tem GPS próprio: para registrar o trajeto, leve o celular com você.",
           "specs": [
             {
               "label": "Tela",
@@ -1459,7 +1459,7 @@
         "es": {
           "categoryLabel": "Relojes y pulseras",
           "tagline": "Pasos, sueño y ejercicio en una pulsera ligera.",
-          "description": "Una pulsera ligera que cuenta pasos, mide tu sueño y registra 30 tipos de ejercicio. Vibra con llamadas y mensajes y te recuerda que te muevas. No tiene GPS propio: para registrar el recorrido, lleva el celular contigo.",
+          "description": "Una pulsera ligera que cuenta pasos, mide tu sueño y registra 30 tipos de ejercicio. Vibra con llamadas y mensajes, te recuerda que te muevas y puede ir a la piscina. No tiene GPS propio: para registrar el recorrido, lleva el celular contigo.",
           "specs": [
             {
               "label": "Pantalla",

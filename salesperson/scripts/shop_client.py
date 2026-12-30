@@ -150,7 +150,7 @@ class Graph:
     # .. what the runner needs ..................................................................
 
     def state(self, visitor: str, scripts) -> dict:
-        """Cart, all orders (the latest first) and address, as `shop_agent_scripts` compares them.
+        """Cart, all orders with their status (the latest first) and address, as `shop_agent_scripts` compares them.
         Prices and totals of the cart come from the catalogue and the shop's own rules."""
         names = {p["productId"]: name for name, p in scripts.products.items()}
         cart = self.query("MATCH (:Cart {customerId: $visitor})-[:HAS_ITEM]->(i:CartItem) "
@@ -159,12 +159,12 @@ class Graph:
         if unknown:
             raise GraphError(f"the cart of {visitor} has a product that is not in the catalogue: {unknown}")
         orders: dict[str, dict] = {}
-        for order, shipping, name, price, quantity, line_total in self.query(
+        for order, status, shipping, name, price, quantity, line_total in self.query(
                 "MATCH (:Customer {customerId: $visitor})-[:PLACED]->(o:Order) "
                 "OPTIONAL MATCH (o)-[:HAS_LINE]->(l:OrderLine) "
-                "RETURN o.orderId, coalesce(o.shipping, 0), l.name, l.unitPrice, l.quantity, l.lineTotal "
+                "RETURN o.orderId, o.status, coalesce(o.shipping, 0), l.name, l.unitPrice, l.quantity, l.lineTotal "
                 "ORDER BY o.placedAt DESC, o.orderId DESC", visitor=visitor):
-            entry = orders.setdefault(order, {"items": [], "shipping": _number(shipping)})
+            entry = orders.setdefault(order, {"items": [], "status": status, "shipping": _number(shipping)})
             if name is not None:
                 entry["items"].append({"name": name, "quantity": quantity, "price": _number(price),
                                        "lineTotal": _number(line_total)})

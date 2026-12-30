@@ -74,14 +74,15 @@ class GraphTests(unittest.TestCase):
         ids = {name: p["productId"] for name, p in SCRIPTS.products.items()}
         graph = self.graph({
             "CartItem": [[ids["Wireless Mouse Pro"], 2], [ids["Portable SSD 1TB"], 1]],
-            "OrderLine": [["o2", "0", "Portable SSD 1TB", "109.99", 2, "219.98"],
-                          ["o1", "15", "Wireless Mouse Pro", "29.99", 1, "29.99"],
-                          ["o1", "15", "Gaming Mouse Pad XL", "19.99", 1, "19.99"]],
+            "OrderLine": [["o2", "placed", "0", "Portable SSD 1TB", "109.99", 2, "219.98"],
+                          ["o1", "cancelled", "15", "Wireless Mouse Pro", "29.99", 1, "29.99"],
+                          ["o1", "cancelled", "15", "Gaming Mouse Pad XL", "19.99", 1, "19.99"]],
             "deliveryAddress": [["12 Elm Street é"]]})
         state = graph.state("p1", SCRIPTS)
         self.assertEqual(state["cart"], SCRIPTS.cart({"Wireless Mouse Pro": 2, "Portable SSD 1TB": 1}))
         self.assertEqual([o["total"] for o in state["orders"]], [219.98, 64.98])
         self.assertEqual([o["shipping"] for o in state["orders"]], [0, 15])
+        self.assertEqual([o["status"] for o in state["orders"]], ["placed", "cancelled"])
         self.assertEqual([i["quantity"] for i in state["orders"][1]["items"]], [1, 1])
         self.assertEqual(state["address"], "12 Elm Street é")
 

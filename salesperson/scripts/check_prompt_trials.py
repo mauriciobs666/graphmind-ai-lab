@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Checks the messages of the prompt trials (`shop_prompt_trials.json`) before a paid run plays them.
+"""Checks the messages of the prompt trials (`shop_prompt_trials.json`), or those of the trial of the shop
+alone (`shop_alone_trial.json`), before a paid run plays them.
 
     python3 check_prompt_trials.py [FILE]
 
@@ -8,6 +9,8 @@ So it is compared with the scripts, their addresses, the questions and the promp
 entries with the catalogue. `freshCore` is checked like the trials that are played. Problems end the
 command with 1. Notes are for a person to judge: a sentence that is nearly one of the scripts, and a
 cart that a script has too, which cannot be avoided with a single product.
+
+A file with `approval` must have the approved number of messages.
 
 No server, no model. It reads the prompt and the price rules from the server's source.
 """
@@ -52,7 +55,7 @@ def _sentences(text: str) -> list[str]:
 
 
 def _talks(trials: dict) -> list[dict]:
-    return [*trials["conversations"], *trials["freshCore"]]
+    return [*trials["conversations"], *trials.get("freshCore", [])]
 
 
 @functools.cache
@@ -91,6 +94,9 @@ def _carts(entry: dict) -> list[dict]:
 
 def problems(trials: dict, scripts: Scripts) -> list[str]:
     out = _refused(trials, scripts)
+    approved, planned = agent_run.APPROVED.get(trials.get("approval")), sum(len(t["messages"]) for t in trials["conversations"])
+    if approved is not None and planned != approved:
+        out.append(f"{planned} messages, but {approved} were approved")
     taken, prompt = _taken(scripts), system_prompt()
     of_prompt = {_flat(part) for part in (*_sentences(prompt), *re.findall(r'"([^"]+)"', prompt))}
     together = _products_together(scripts)
@@ -128,7 +134,8 @@ def _refused(trials: dict, scripts: Scripts) -> list[str]:
     """What the runner itself says, about the trials for a second round too."""
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "all.json"
-        path.write_text(json.dumps({"conversations": _talks(trials)}), encoding="utf-8")
+        approval = {"approval": trials["approval"]} if "approval" in trials else {}
+        path.write_text(json.dumps({"conversations": _talks(trials), **approval}), encoding="utf-8")
         try:
             agent_run.trial_items(scripts, path)
         except Stop as stop:
@@ -188,7 +195,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("file", nargs="?", type=Path, default=TRIALS)
     path = ap.parse_args(argv).file
     trials, scripts = json.loads(path.read_text(encoding="utf-8")), Scripts.load()
-    for title, talks in (("played", trials["conversations"]), ("for a second round", trials["freshCore"])):
+    for title, talks in (("played", trials["conversations"]), ("for a second round", trials.get("freshCore", []))):
         print(f"{title}: {len(talks)} conversations, {sum(len(t['messages']) for t in talks)} turns")
     for note in notes(trials, scripts):
         print(f"note: {note}")

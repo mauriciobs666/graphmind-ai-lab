@@ -181,6 +181,8 @@ class Scripts:
                     at = spec_position(i, kind)
                     spec = product["text"][language]["specs"][at - 1]
                     topic, page_line = spec["label"], f"{spec['label']}: {spec['value']}"
+                    also = q["pageAlsoSays"].get(name, {}).get(kind)
+                    page_line += f"; {also[language]}" if also else ""
                 elif kind == "general-topic":
                     key = q["generalTopicInstead"].get(name) or keys[(i - 1) % len(keys)]
                     topic = topics[key]["text"][language]
@@ -206,7 +208,7 @@ class Scripts:
         random.Random(number).shuffle(order)
         questions = {lang: self.questions(lang) for lang in LANGUAGES}
         return {
-            "conversations": [self.conversation(s, str(number), lang) for s, lang in order],
+            "conversations": [self.conversation(s, self.data["setOfBatch"][number - 1], lang) for s, lang in order],
             "questions": [questions[lang][n] for n in range(len(questions["en"]))
                           if question_batch(n + 1, batches) == number for lang in LANGUAGES],
         }
@@ -436,6 +438,8 @@ def _check_values(s: Scripts) -> list[str]:
     sets = s.data["productSets"]
     if not set(BATCH_SETS) <= set(sets) or set(s.data["values"]) != set(BATCH_SETS):
         return ["products or values of a batch are missing"]
+    if sorted(s.data["setOfBatch"]) != sorted(BATCH_SETS):
+        out.append(f"the batches do not play every set once: {s.data['setOfBatch']}")
     for key, names in sets.items():
         if len(set(names)) != 3 or not set(names) <= set(s.products):
             out.append(f"products {key}: not three different products of the catalogue: {names}")
@@ -505,6 +509,9 @@ def _check_questions(s: Scripts) -> list[str]:
                 for lang in LANGUAGES} for kind in ("spec-1", "spec-2")]
         if now != q["specificationLabels"].get(name):
             out.append(f"{name}: the page's labels changed since they were read: {now}")
+    for name, kinds in q["pageAlsoSays"].items():       # what else on the page answers a question
+        out += [f"{name}, {lang}: the page does not say {text!r}" for texts in kinds.values()
+                for lang, text in texts.items() if text not in s.products[name]["text"][lang]["description"]]
     # No page may mention what its "page does not answer" questions ask for.
     by_name = {t["product"]: t for t in q["ownTopics"]}
     topics = {t["key"]: t for t in q["generalTopics"]}

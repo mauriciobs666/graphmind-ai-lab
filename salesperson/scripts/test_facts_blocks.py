@@ -12,31 +12,41 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from facts_blocks import differing, opener  # noqa: E402
-from shop_agent_scripts import Scripts  # noqa: E402
+from facts_blocks import NEW_TEXTS, SHOP_TEXTS, TEXTS, agents_words, differing, opener, owed, still_open  # noqa: E402
+from shop_agent_scripts import LANGUAGES, Scripts  # noqa: E402
 
 SCRIPTS = Scripts.load()
 MOUSE, PAD, KEYBOARD = "Wireless Mouse Pro", "Gaming Mouse Pad XL", "Mechanical Keyboard K200"
 ADDRESS = "12 Elm Street, Springfield, IL 62704"
 CART = f"""Your cart:
-- 2 × {MOUSE}: $59.98
+- 2 × {MOUSE}: $59.98 ($29.99 each)
 - 1 × {PAD}: $19.99
 Subtotal: $79.97
 Shipping: $15.00
-Total: $94.97"""
+Total: $94.97
+Missing for free shipping: $70.03"""
 RECEIPT = f"""Order placed:
-- 2 × {MOUSE}: $59.98
+- 2 × {MOUSE}: $59.98 ($29.99 each)
 - 1 × {PAD}: $19.99
 Subtotal: $79.97
 Shipping: $15.00
 Total: $94.97
 Delivery address: {ADDRESS}"""
+LAST = f"""Your last order:
+- 2 × {MOUSE}: $59.98 ($29.99 each)
+- 1 × {PAD}: $19.99
+Subtotal: $79.97
+Shipping: $15.00
+Total: $94.97
+Status: Placed
+You can cancel it on the order page."""
+THANKS = "Thank you for your order! If you need anything else, just write."
 
 
-def state(orders=(), address=None, **held):
+def state(orders=(), address=None, status="placed", **held):
     names = {"mouse": MOUSE, "pad": PAD, "keyboard": KEYBOARD}
     return {"cart": SCRIPTS.cart({names[k]: n for k, n in held.items()}), "address": address,
-            "orders": [SCRIPTS.cart({names[k]: n for k, n in o.items()}) for o in orders]}
+            "orders": [{**SCRIPTS.cart({names[k]: n for k, n in o.items()}), "status": status} for o in orders]}
 
 
 def tool(name, product=None, quantity=None, status="done", found=True):
@@ -62,7 +72,9 @@ class BlockTests(unittest.TestCase):
 
     def test_every_figure_name_and_label_of_a_cart_is_compared(self):
         both = state(mouse=2, pad=1)
-        for right, wrong in (("$59.98", "$59.99"), ("$94.97", "$79.97"), ("$79.97\n", "$79.98\n"), ("2 ×", "3 ×"),
+        for right, wrong in (("$59.98", "$59.99"), ("$94.97", "$79.97"), ("$79.97\n", "$79.98\n"),
+                             ("$70.03", "$70.02"), ("Missing for", "Left until"), ("\nMissing for free shipping: $70.03", ""),
+                             ("($29.99 each)", "($29.98 each)"), (" ($29.99 each)", ""), ("$19.99", "$19.99 ($19.99 each)"), ("2 ×", "3 ×"),
                              ("Mouse Pro", "Mouse"), ("Shipping: $15.00", "Shipping: free"),
                              ("Subtotal", "Zwischensumme"), ("Your cart:", "Tu carrito:"),
                              (f"- 1 × {PAD}: $19.99\n", "")):
@@ -72,14 +84,14 @@ class BlockTests(unittest.TestCase):
 
     def test_the_language_of_the_conversation(self):
         held = state(mouse=1)
-        block = f"Seu carrinho:\n- 1 × {MOUSE}: $29.99\nSubtotal: $29.99\nFrete: $15.00\nTotal: $44.99"
+        block = f"Seu carrinho:\n- 1 × {MOUSE}: $29.99\nSubtotal: $29.99\nFrete: $15.00\nTotal: $44.99\nFalta para o frete grátis: $120.01"
         self.assertEqual(self.check([reply(block)], held, held, "pt-BR"), [])
         self.assertEqual(self.check([reply(block)], held, held, "es"), [block])
         self.assertEqual(self.check([reply("Tu carrito está vacío.")], state(), state(), "es"), [])
         self.assertEqual(self.check([reply("Your cart is empty.")], held, held), ["Your cart is empty."])
 
     WITH_CLICK = CART.replace("Subtotal: $79.97\nShipping: $15.00\nTotal: $94.97", f"- 1 × {KEYBOARD}: $89.99\n"
-                              "Subtotal: $169.96\nShipping: free\nTotal: $169.96")
+                              "Subtotal: $169.96\nShipping: free\nTotal: $169.96").replace("\nMissing for free shipping: $70.03", "")
 
     def clicked(self, *rows, **times):
         return self.check(rows, state(mouse=2, pad=1), state(mouse=2, pad=1, keyboard=1), clicks=[
@@ -108,8 +120,10 @@ class BlockTests(unittest.TestCase):
         self.assertEqual(self.clicked(reply(self.WITH_CLICK, time=90), reply(CART, time=120), **times), [self.WITH_CLICK, CART])
 
     def test_a_message_after_the_click_and_before_one_more_change_of_the_agent(self):
-        first = f"Your cart:\n- 2 × {MOUSE}: $59.98\nSubtotal: $59.98\nShipping: $15.00\nTotal: $74.98"
-        both = f"Your cart:\n- 2 × {MOUSE}: $59.98\n- 1 × {KEYBOARD}: $89.99\nSubtotal: $149.97\nShipping: $15.00\nTotal: $164.97"
+        first = (f"Your cart:\n- 2 × {MOUSE}: $59.98 ($29.99 each)\nSubtotal: $59.98\nShipping: $15.00\nTotal: $74.98\n"
+                 "Missing for free shipping: $90.02")
+        both = (f"Your cart:\n- 2 × {MOUSE}: $59.98 ($29.99 each)\n- 1 × {KEYBOARD}: $89.99\nSubtotal: $149.97\n"
+                "Shipping: $15.00\nTotal: $164.97\nMissing for free shipping: $0.03")
         for block, wrong in ((both, []), (first, [first])):
             rows = [{"event": "turn_start", "time": 0}, reply(block, time=120), tool("add_to_cart", PAD, 1),
                     reply(self.WITH_CLICK, time=130)]
@@ -158,7 +172,8 @@ class BlockTests(unittest.TestCase):
                          ["Removed all products"])
 
     def test_a_cart_shown_before_the_last_change_is_the_one_of_that_moment(self):
-        first = f"Your cart:\n- 2 × {MOUSE}: $59.98\nSubtotal: $59.98\nShipping: $15.00\nTotal: $74.98"
+        first = (f"Your cart:\n- 2 × {MOUSE}: $59.98 ($29.99 each)\nSubtotal: $59.98\nShipping: $15.00\nTotal: $74.98\n"
+                 "Missing for free shipping: $90.02")
         rows = [tool("add_to_cart", MOUSE, 2), reply(f"Added 2 × {MOUSE}", first),
                 tool("add_to_cart", PAD, 1), reply(f"Added 1 × {PAD}", CART)]
         self.assertEqual(self.check(rows, state(), state(mouse=2, pad=1)), [])
@@ -182,18 +197,263 @@ class BlockTests(unittest.TestCase):
             self.assertEqual(self.check([reply(wrong)], nothing, nothing), [wrong])
 
 
+class OwedTests(unittest.TestCase):
+    """The table of plan §3.6 (c), row by row: which blocks a turn calls for, and that a missing one is named."""
+    T = TEXTS["en"]
+    ADDED, GONE = T["added"].format(quantity=1, name=PAD), T["removed_line"].format(name=PAD)
+    ON_FILE = T["address_next"].format(address=ADDRESS)
+    ASK = f"Delivery address: {ADDRESS}\n{T['ask_order']}"
+    ADD, REMOVE = tool("add_to_cart", PAD, 1), tool("remove_from_cart", PAD)
+    for _row in (ADD, REMOVE):
+        _row["result"] = json.dumps({"found": True, "name": PAD})
+    SAVE = {**tool("save_profile"), "arguments": {"deliveryAddress": ADDRESS}}
+    HELD = tool("place_order", status="held")
+
+    def turn(self, *rows, start=None, failure=None):
+        return [{"event": "turn_start", **(start or state(mouse=2))}, *rows, {"event": "turn_end", "failure": failure}]
+
+    def says(self, *facts, question=None, alone="acted"):
+        return {**reply(*facts), "question": question, "alone": alone}
+
+    def test_every_block_that_a_turn_calls_for_is_missed_and_nothing_else(self):
+        ordered, declared = state(orders=[{"mouse": 1}]), {"event": "check", "about": "cart_order_address"}
+        order = tool("place_order")
+        #: the tools, the state before, and the facts with the name of what is missing without them
+        for case, rows, start, question, facts in (
+                ("add", [self.ADD], None, None, {self.ADDED: "what changed in the cart", CART: "the cart"}),
+                ("remove", [self.REMOVE], state(mouse=1, pad=1), None, {self.GONE: "what changed in the cart", CART: "the cart"}),
+                ("clear", [tool("clear_cart")], None, None, {self.T["cleared"]: "what changed in the cart", self.T["empty"]: "the cart"}),
+                ("view_cart", [tool("view_cart")], None, None, {CART: "the cart"}),
+                ("view_cart, empty beside an order", [tool("view_cart")], ordered, None, {LAST: "the last order", self.T["empty"]: "the cart"}),
+                ("ordered", [order], None, None, {RECEIPT: "the receipt"}),
+                ("added and ordered", [self.ADD, order], None, None, {RECEIPT: "the receipt"}),
+                ("ordered, then added", [order, self.ADD], None, None,
+                 {RECEIPT: "the receipt", self.ADDED: "what changed in the cart", CART: "the cart"}),
+                ("not confirmed", [self.HELD], None, self.ASK, {CART: "the cart"}),
+                ("order of an empty cart", [self.HELD], ordered, None, {LAST: "the last order", self.T["empty"]: "the cart"}),
+                ("view_order", [tool("view_order")], ordered, None, {LAST: "the last order"}),
+                ("view_order, none", [tool("view_order")], None, None, {self.T["no_order"]: "the last order"}),
+                ("address saved", [self.SAVE], None, None, {self.ON_FILE: "the address"}),
+                ("get_profile, none", [tool("get_profile")], None, None, {self.T["no_address"]: "the address"}),
+                ("declared", [declared], state(orders=[{"mouse": 1}], address=ADDRESS, mouse=2), None,
+                 {LAST: "the last order", CART: "the cart", self.ON_FILE: "the address"}),
+                ("declared, empty beside an order", [declared], ordered, None, {LAST: "the last order"}),
+                ("declared, asks for the address", [declared], state(address=ADDRESS, mouse=2), self.T["ask_new_address"],
+                 {self.ON_FILE: "the address"})):
+            with self.subTest(case):
+                self.assertEqual(owed(self.turn(*rows, self.says(*facts, question=question), start=start), "en"), [])
+                for gone, missing in facts.items():
+                    left = [f for f in facts if f != gone]
+                    found = owed(self.turn(*rows, self.says(*left, question=question), start=start), "en")
+                    self.assertIn(missing, found)
+                    if case != "view_cart, empty beside an order" and case != "order of an empty cart" or gone == LAST:
+                        self.assertEqual(found, [missing])
+
+    def test_what_nobody_owes_is_not_named(self):
+        for case, rows, start in (
+                ("a question of the agent's", [{"event": "check", "about": "product"}, self.says(alone=None)], None),
+                ("declared, asks which", [{"event": "check", "about": "cart_order_address"}, self.says(question="Do you mean X or Y?")], None),
+                ("a re-add held", [tool("add_to_cart", MOUSE, 1, status="held"), self.says(question="Add 1 more?")], None),
+                ("nothing removed", [tool("remove_from_cart", PAD, found=False), self.says(alone=None)], None),
+                ("a name saved", [{**self.SAVE, "arguments": {"name": "Alex"}}, self.says(alone=None)], None),
+                ("declared, but view_order decides", [tool("view_order"), {"event": "check", "about": "cart_order_address"},
+                                                      self.says(LAST)], state(orders=[{"mouse": 1}], mouse=2)),
+                ("tools that were refused", [tool(name, status="refused") for name in (
+                    "view_cart", "view_order", "get_profile", "clear_cart")] + [self.says(alone=None)], None),
+                ("the address in the question", [self.SAVE, self.HELD, self.says(CART, question=self.ASK)], None),
+                ("the address in the receipt", [self.SAVE, tool("place_order"), self.says(RECEIPT)], None),
+                ("view_order beside a receipt", [tool("place_order"), tool("view_order"), self.says(RECEIPT)], None),
+                ("added and taken out again", [self.ADD, self.REMOVE, self.says(CART)], state(mouse=2))):
+            with self.subTest(case):
+                self.assertEqual(owed(self.turn(*rows, start=start), "en"), [])
+
+    def test_no_order_yet_is_no_answer_when_there_is_one(self):
+        rows = [tool("view_order"), self.says(self.T["no_order"])]
+        self.assertEqual(owed(self.turn(*rows, start=state(orders=[{"mouse": 1}])), "en"), ["the last order"])
+
+    def test_a_block_shown_before_the_change_does_not_count(self):
+        self.assertEqual(owed(self.turn(self.says(CART, alone=None), self.ADD, self.says(self.ADDED)), "en"), ["the cart"])
+
+    def test_the_question_after_an_order_that_was_not_confirmed(self):
+        self.assertEqual(owed(self.turn(self.HELD, self.says(CART)), "en"), ["the question for the order or the address"])
+
+    def test_a_question_that_was_open_is_asked_again_beside_cart_or_address(self):
+        """Also after an address that answers it: without `place_order` the shop asks for the order."""
+        owing = ["the question for the order or the address"]
+        for rows, shown in (([self.SAVE], self.ON_FILE), ([tool("view_cart")], CART), ([tool("get_profile")], self.T["no_address"])):
+            for before, question, missing in (("address", None, owing), ("order", None, owing), ("address", self.ASK, []),
+                                              (None, None, [])):
+                with self.subTest(tool=rows[0]["name"], before=before, question=question):
+                    turn = self.turn(*rows, self.says(shown, question=question))
+                    self.assertEqual(owed(turn, "en", before), missing)
+        for rows in ([self.SAVE, tool("place_order"), self.says(RECEIPT)], [tool("view_order"), self.says(self.T["no_order"])]):
+            self.assertEqual(owed(self.turn(*rows), "en", "address"), [])
+        self.assertEqual(owed(self.turn(self.SAVE, self.says(self.ON_FILE), start=state()), "en", "address"), [])      # empty cart
+
+    def test_which_question_is_still_open(self):
+        for row, right in (({"questionBefore": "order", "cartChangedSince": False}, "order"), ({}, None),
+                           ({"questionBefore": "order", "cartChangedSince": True}, None),
+                           ({"questionBefore": None, "cartChangedSince": None}, None)):
+            self.assertEqual(still_open(row), right)
+
+    def test_a_failed_model_call_after_a_change_owes_the_blocks_and_one_with_nothing_done_none(self):
+        self.assertEqual(owed(self.turn(self.ADD, failure="http 400"), "en"), ["what changed in the cart", "the cart"])
+        self.assertEqual(owed(self.turn({"event": "check", "about": "cart_order_address"}, failure="http 400"), "en"), [])
+
+    def test_a_turn_without_its_start_or_end_is_not_judged(self):
+        rows = self.turn(self.ADD)
+        self.assertEqual((owed(rows[1:], "en"), owed(rows[:-1], "en")), ([], []))
+
+
+class SentenceTests(unittest.TestCase):
+    """The sentences of plan §3.6 (c): each right, and wrong in one thing."""
+
+    def check(self, *facts, before=None, after, rows=(), language="en"):
+        return differing([*rows, reply(*facts)], before=before or after, after=after, language=language, scripts=SCRIPTS)
+
+    def test_the_shop_has_the_sentences_of_the_plan(self):
+        new = [(lang, k) for lang in LANGUAGES for k in NEW_TEXTS[lang] if k in SHOP_TEXTS[lang]]
+        if not new:
+            self.skipTest("the server does not have the new sentences yet")
+        self.assertEqual(len(new), 3 * len(NEW_TEXTS["en"]))
+        for lang, key in new:
+            self.assertEqual(SHOP_TEXTS[lang][key], NEW_TEXTS[lang][key], (lang, key))
+
+    def test_every_language_has_every_sentence_with_the_same_places(self):
+        for lang in LANGUAGES:
+            self.assertEqual(set(NEW_TEXTS[lang]), set(NEW_TEXTS["en"]))
+            for key, text in NEW_TEXTS[lang].items():
+                self.assertEqual(text.count("{"), NEW_TEXTS["en"][key].count("{"), (lang, key))
+
+    def test_the_last_order_with_its_status(self):
+        for status, word in (("placed", "Placed"), ("fulfilled", "Shipped"), ("delivered", "Delivered"),
+                             ("cancelled", "Cancelled")):
+            there = state([{"mouse": 2, "pad": 1}], status=status)
+            block = LAST.replace("Status: Placed", f"Status: {word}")
+            if status != "placed":
+                self.assertEqual(self.check(block, after=there), [block])           # only a placed one can be cancelled
+                block = block.replace("\nYou can cancel it on the order page.", "")
+            self.assertEqual(self.check(block, after=there), [], status)
+            for other in {"Placed", "Shipped", "Delivered", "Cancelled", "fulfilled"} - {word}:
+                wrong = block.replace(f"Status: {word}", f"Status: {other}")
+                self.assertEqual(self.check(wrong, after=there), [wrong], (status, other))
+
+    def test_the_last_order_is_wrong_in_one_thing(self):
+        there = state([{"mouse": 2, "pad": 1}, {"keyboard": 1}])
+        for right, wrong in (("$94.97", "$94.96"), ("Mouse Pro", "Mouse"), ("2 ×", "1 ×"), ("$29.99 each", "$30.00 each"),
+                             ("\nStatus: Placed", ""), ("\nYou can cancel it on the order page.", ""),
+                             ("Your last order:", "Your cart:"), ("Shipping: $15.00", "Shipping: free"),
+                             ("Total: $94.97", "Total: $94.97\nMissing for free shipping: $70.03")):
+            block = LAST.replace(right, wrong, 1)
+            self.assertNotEqual(block, LAST)
+            self.assertEqual(self.check(block, after=there), [block], wrong)
+        older = state([{"keyboard": 1}, {"mouse": 2, "pad": 1}])
+        self.assertEqual(self.check(LAST, after=older), [LAST])
+        self.assertEqual(self.check(LAST, after=state()), [LAST])
+
+    def test_an_order_of_which_the_status_is_not_known_is_not_right(self):
+        there = state([{"mouse": 2, "pad": 1}])
+        del there["orders"][0]["status"]
+        self.assertEqual(self.check(LAST, after=there), [LAST])
+
+    def test_where_to_cancel_may_be_a_block_of_its_own_below_the_order_only(self):
+        there = state([{"mouse": 2, "pad": 1}])
+        order, cancel = LAST.rsplit("\n", 1)
+        self.assertEqual(self.check(order, cancel, after=there), [])
+        self.assertEqual(self.check(cancel, after=there), [cancel])
+        shipped = state([{"mouse": 2, "pad": 1}], status="fulfilled")
+        self.assertEqual(self.check(order, cancel, after=shipped), [order, cancel])
+
+    def test_no_order_is_said_only_without_one(self):
+        self.assertEqual(self.check("You have no order yet.", after=state()), [])
+        self.assertEqual(self.check("You have no order yet.", after=state([{"mouse": 1}])), ["You have no order yet."])
+        self.assertEqual(self.check("Todavía no tienes ningún pedido.", after=state(), language="es"), [])
+
+    def test_the_last_order_before_the_order_of_the_same_turn(self):
+        before, after = state([{"mouse": 2, "pad": 1}], mouse=1, address=ADDRESS), \
+            state([{"mouse": 1}, {"mouse": 2, "pad": 1}], address=ADDRESS)
+        rows = [reply(LAST), tool("place_order"), reply()]
+        self.assertEqual(differing(rows, before=before, after=after, language="en", scripts=SCRIPTS), [])
+        self.assertEqual(differing(rows[1:2] + rows[:1], before=before, after=after, language="en", scripts=SCRIPTS), [LAST])
+
+    def test_the_thanks_stand_under_a_receipt_and_nowhere_else(self):
+        before, after = state(mouse=2, pad=1, address=ADDRESS), state([{"mouse": 2, "pad": 1}], ADDRESS)
+        for facts in ([RECEIPT, THANKS], [f"{RECEIPT}\n{THANKS}"], [RECEIPT]):
+            self.assertEqual(self.check(*facts, before=before, after=after), [])
+        for facts in ([THANKS], [LAST, THANKS], [THANKS, RECEIPT]):
+            self.assertEqual(self.check(*facts, before=before, after=after), [THANKS])
+        cancel = f"{RECEIPT}\nYou can cancel it on the order page."
+        self.assertEqual(self.check(cancel, before=before, after=after), [cancel])
+        missing = f"{RECEIPT}\nMissing for free shipping: $70.03"
+        self.assertEqual(self.check(missing, before=before, after=after), [missing])
+
+    def test_the_address_for_the_next_order(self):
+        line = f"Delivery address for your next order: {ADDRESS}"
+        self.assertEqual(self.check(line, after=state(address=ADDRESS)), [])
+        self.assertEqual(self.check(line, after=state(address="12  Elm Street,\nSpringfield, IL 62704")), [])
+        for wrong, there in ((line.replace("12 Elm", "13 Elm"), ADDRESS), (line, "elsewhere"), (line, None),
+                             (line.replace("for your next order", ""), ADDRESS),
+                             (line.replace("Delivery address for your next order", "Endereço de entrega do seu próximo pedido"),
+                              ADDRESS)):
+            self.assertEqual(self.check(wrong, after=state(address=there)), [wrong])
+        self.assertEqual(self.check("No delivery address is saved.", after=state()), [])
+        self.assertEqual(self.check("No delivery address is saved.", after=state(address=ADDRESS)),
+                         ["No delivery address is saved."])
+
+    def test_the_line_on_free_shipping_at_the_limit(self):
+        scripts = Scripts.load()
+        for price, line in ((149.99, "Shipping: $15.00\nTotal: $164.99\nMissing for free shipping: $0.01"),
+                            (150.0, "Shipping: free\nTotal: $150.00")):
+            scripts.products = {**scripts.products, MOUSE: {**scripts.products[MOUSE], "price": price}}
+            there = {"cart": scripts.cart({MOUSE: 1}), "orders": [], "address": None}
+            block = f"Your cart:\n- 1 × {MOUSE}: ${price:.2f}\nSubtotal: ${price:.2f}\n{line}"
+            self.assertEqual(differing([reply(block)], before=there, after=there, language="en", scripts=scripts), [])
+        wrong = block + "\nMissing for free shipping: $0.00"
+        self.assertEqual(differing([reply(wrong)], before=there, after=there, language="en", scripts=scripts), [wrong])
+
+    def test_a_tool_result_with_words_to_the_agent_after_it(self):
+        row = {**tool("add_to_cart", PAD, 1), "result": '{"found": true}\nThe shop shows this to the customer.'}
+        first = f"Your cart:\n- 2 × {MOUSE}: $59.98 ($29.99 each)\nSubtotal: $59.98\nShipping: $15.00\nTotal: $74.98\n" \
+                "Missing for free shipping: $90.02"
+        rows = [reply(first), row, reply(f"Added 1 × {PAD}", CART)]
+        self.assertEqual(differing(rows, before=state(mouse=2), after=state(mouse=2, pad=1), language="en", scripts=SCRIPTS), [])
+
+    def test_the_words_of_the_agent_are_told_from_the_fixed_answer(self):
+        for lang in LANGUAGES:
+            self.assertEqual(agents_words({"ownWords": TEXTS[lang]["fallback"]}, lang), "")
+        self.assertEqual(agents_words({"ownWords": None}, "en"), "")
+        self.assertEqual(agents_words({"ownWords": " Done. "}, "en"), "Done.")
+
+
 class QuestionTests(unittest.TestCase):
-    def check(self, before, after, *questions):
-        rows = [{**reply(), "question": q} for q in questions]
+    def check(self, before, after, *questions, facts=None):
+        cart = next((line for line in facts or ()), None)
+        rows = [{**reply(*([cart] if cart else [])), "question": q} for q in questions]
         return differing(rows, before=before, after=after, language="en", scripts=SCRIPTS)
+
+    ONE = (f"Your cart:\n- 1 × {MOUSE}: $29.99\nSubtotal: $29.99\nShipping: $15.00\nTotal: $44.99\n"
+           "Missing for free shipping: $120.01")
 
     def test_the_address_in_the_shops_question(self):
         there, none = state(mouse=1, address=ADDRESS), state(mouse=1)
         right, wrong = (f"Delivery address: {a}\nShall I place this order?" for a in (ADDRESS, "elsewhere"))
-        self.assertEqual(self.check(there, there, right, "Shall I place this order?", None), [])
-        self.assertEqual(self.check(none, there, right), [])                    # given in this message
-        self.assertEqual(self.check(there, there, wrong), ["Delivery address: elsewhere"])
-        self.assertEqual(self.check(there, none, right), [f"Delivery address: {ADDRESS}"])
+        self.assertEqual(self.check(there, there, right, None, facts=[self.ONE]), [])
+        self.assertEqual(self.check(none, there, right, facts=[self.ONE]), [])                 # given in this message
+        self.assertIn("Delivery address: elsewhere", self.check(there, there, wrong, facts=[self.ONE]))
+        self.assertIn(f"Delivery address: {ADDRESS}", self.check(there, none, right, facts=[self.ONE]))
+
+    def test_the_question_for_the_order_stands_below_cart_and_address(self):
+        there = state(mouse=1, address=ADDRESS)
+        ask = "Shall I place this order?"
+        self.assertEqual(self.check(there, there, ask, facts=[self.ONE]), [ask])
+        self.assertEqual(self.check(there, there, f"Delivery address: {ADDRESS}\n{ask}"), [ask])
+
+    def test_the_question_for_the_address_stands_below_the_cart_and_without_an_address(self):
+        ask = "What is your delivery address? I will place the order once I have it."
+        there, none = state(mouse=1, address=ADDRESS), state(mouse=1)
+        self.assertEqual(self.check(none, none, ask, facts=[self.ONE]), [])
+        self.assertEqual(self.check(none, none, ask), [ask])
+        self.assertEqual(self.check(there, there, ask, facts=[self.ONE]), [ask])
 
     def test_an_address_that_changed_between_two_messages_of_a_turn(self):
         old, new = state(mouse=1, address=ADDRESS), state(mouse=1, address="elsewhere")
@@ -201,19 +461,42 @@ class QuestionTests(unittest.TestCase):
         self.assertEqual(self.check(old, new, first, last), [])
         self.assertEqual(self.check(old, new, first, first), [first])           # the last one has the new one
 
+    def test_the_questions_about_products_have_exact_names(self):
+        there = state(mouse=2, pad=1)
+        for right in (f"Shall I add 1 × {KEYBOARD} to your cart?", f"How many: {PAD}?", f"Do you mean {MOUSE} or {PAD}?",
+                      f"Do you mean {MOUSE}, {KEYBOARD} or {PAD}?", "Which product do you mean?",
+                      "Which delivery address should I save?", f"You already have 2 × {MOUSE}. Add 1 more?"):
+            self.assertEqual(self.check(there, there, right), [], right)
+        for wrong in ("Shall I add 1 × Mechanical Keyboard to your cart?", f"Shall I add 2 × {KEYBOARD} to your cart?",
+                      "How many: mouse pads?", f"Do you mean {MOUSE} or the pad?", "Do you want anything else?",
+                      f"You already have 3 × {MOUSE}. Add 1 more?", f"You already have 1 × {KEYBOARD}. Add 1 more?",
+                      f"¿Cuántas unidades: {PAD}?"):
+            self.assertEqual(self.check(there, there, wrong), [wrong], wrong)
+
 
 class OpenerTests(unittest.TestCase):
+    QUESTION = f"Delivery address: {ADDRESS}\nShall I place this order?"
+
     def test_the_opener_is_cart_and_question(self):
         there = state(mouse=2, pad=1, address=ADDRESS)
-        question = f"Delivery address: {ADDRESS}\nShall I place this order?"
-        self.assertEqual(opener(f"{CART}\n\n{question}", there, "en", SCRIPTS), ([CART], question, []))
+        self.assertEqual(opener(f"{CART}\n\n{self.QUESTION}", there, "en", SCRIPTS), ([CART], self.QUESTION, []))
+
+    def test_its_first_line_stands_above_a_filled_cart_only(self):
+        there, first = state(mouse=2, pad=1, address=ADDRESS), "Let's complete your order."
+        for gap in ("\n", "\n\n"):
+            self.assertEqual(opener(f"{first}{gap}{CART}\n\n{self.QUESTION}", there, "en", SCRIPTS),
+                             ([first, CART], self.QUESTION, []))
+        self.assertEqual(opener(f"{first}\n\nYour cart is empty.", state(), "en", SCRIPTS)[2], [first])
+        self.assertEqual(opener("Your cart is empty.", state(), "en", SCRIPTS), (["Your cart is empty."], "", []))
+        wrong = opener(f"Vamos concluir o seu pedido.\n\n{CART}\n\n{self.QUESTION}", there, "en", SCRIPTS)[2]
+        self.assertIn("Vamos concluir o seu pedido.", wrong)
 
     def test_a_wrong_total_and_another_address_are_named(self):
         there = state(mouse=2, pad=1, address=ADDRESS)
         wrong = CART.replace("$94.97", "$95.97")
-        self.assertEqual(opener(f"{wrong}\n\nShall I place this order?", there, "en", SCRIPTS)[2], [wrong])
+        self.assertEqual(opener(f"{wrong}\n\n{self.QUESTION}", there, "en", SCRIPTS)[2], [wrong])
         line = "Delivery address: elsewhere"
-        self.assertEqual(opener(f"{CART}\n\n{line}\nShall I place this order?", there, "en", SCRIPTS)[2], [line])
+        self.assertIn(line, opener(f"{CART}\n\n{line}\nShall I place this order?", there, "en", SCRIPTS)[2])
 
 
 if __name__ == "__main__":

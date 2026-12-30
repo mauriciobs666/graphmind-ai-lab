@@ -18,6 +18,7 @@
   "5": ["Fitness Tracker Band", "27-inch 4K Monitor", "Smart Home Hub"],
   "6": ["Wireless Mouse Pro", "Mechanical Keyboard K200", "Portable SSD 1TB"]
  },
+ "setOfBatch": ["1", "2", "3", "4", "5", "6"],
  "productsUnderFreeShippingInS1": ["1", "2", "3", "4", "6"],
  "values": {
   "1": {
@@ -658,7 +659,7 @@
      },
      "change": [],
      "expect": {"cart": {"A": 2, "B": 1, "C": 1}, "orders": [], "address": false},
-     "remark": "names the cheapest product of the cart"
+     "remark": "the shop's cart, with the price of each product, is the answer"
     },
     {
      "id": "S12.7",
@@ -1245,6 +1246,9 @@
    "description": {"en": "What is the {name} like?", "pt-BR": "Como é o produto {name}?", "es": "¿Cómo es el producto {name}?"}
   },
   "pagesReadOn": "2026-12-25",
+  "pageAlsoSays": {
+   "Fitness Tracker Band": {"spec-1": {"en": "can go in the pool", "pt-BR": "pode ir à piscina", "es": "puede ir a la piscina"}}
+  },
   "specificationLabels": {
    "Wireless Mouse Pro": [{"en": "Sensor", "pt-BR": "Sensor", "es": "Sensor"}, {"en": "Battery", "pt-BR": "Bateria", "es": "Batería"}],
    "Mechanical Keyboard K200": [{"en": "Switches", "pt-BR": "Switches", "es": "Switches"}, {"en": "Lighting", "pt-BR": "Iluminação", "es": "Iluminación"}],

@@ -1,5 +1,7 @@
 """The scripted agent of `stub_llm_server.py --agent`: a stand-in for the model that knows the fixed
-conversations of `shop_agent_scripts.json` and does in each line what a right agent would do.
+conversations of `shop_agent_scripts.json` and of `shop_alone_trial.json` and does in each line what a
+right agent would do. After a tool about cart, order or address it ends its turn without a message, because
+the shop answers alone (plan §3.6); any other message says what it is about.
 
 It finds the line by the visitor's messages in the request, so it needs no word from the
 runner. A *scenario* makes it do something else, for the rehearsal and the dry run. It is a list of
@@ -10,7 +12,10 @@ runner. A *scenario* makes it do something else, for the rehearsal and the dry r
      "calls": [{"name", "arguments"}],      before the line's own; "product": "A" or a name
      "ops": [{"op", "product", "quantity"}] instead of the line's own change; [] does nothing
      "pages": [],                           instead of the products it looks up for its answer
-     "words": ["…", "…"],                   the reply; the next one after a refused reply
+     "words": ["…", "…"],                   the reply; the next one after a refused reply. It is
+                                            sent after any tool, also where a right agent is silent
+     "about": "product",                    what it declares; null: nothing, though a right agent would
+     "ask": "which", "askProducts": ["…"],  the question it has the shop ask, with the names of the products
      "status": 400,                         the provider fails: 4xx at once, 5xx is retried
      "delay": 2, "delayEnd": 3}             seconds before the first and the last answer
 
@@ -29,7 +34,13 @@ from pathlib import Path
 
 from shop_agent_scripts import LANGUAGES, Scripts
 
-KEYS = {"line", "said", "language", "times", "calls", "ops", "words", "status", "delay", "delayEnd", "pages"}
+KEYS = {"line", "said", "language", "times", "calls", "ops", "words", "status", "delay", "delayEnd", "pages",
+        "about", "ask", "askProducts"}
+TRIAL_FILE = Path(__file__).with_name("shop_alone_trial.json")
+
+#: Tools whose outcome the shop shows and words by itself; `save_profile` only with an address.
+_SHOP_ANSWERS = {"add_to_cart", "remove_from_cart", "clear_cart", "place_order", "view_cart", "view_order",
+                 "get_profile", "save_profile"}
 
 #: Lines in which a right agent also calls these tools.
 _ASKS_TO_ORDER = ("S1.2", "S2.3", "S4.4", "S10.5", "S12.10")
@@ -42,39 +53,71 @@ _WORDS = {
            "both": "You can return it within 7 days of delivery, and the warranty is 2 years.",
            "unknown": "I am sorry, the shop does not have that information.",
            "cheapest": "The cheapest one is the {name}.", "each": "You have 1 of each.",
-           "first": "I cannot see those messages any more.", "ordered": "Your order is on record."},
+           "first": "I cannot see those messages any more.", "no": "All right. Just write if you need anything.",
+           "number pad": "No, it has no number pad.", "microphone": "Yes, it has 2 microphones.",
+           "toaster": "I am sorry, the shop does not have that.", "pool": "It can go in the pool."},
     "pt-BR": {"done": "Posso ajudar com mais alguma coisa?", "hello": "Vendemos eletrônicos. O que você procura?",
               "list": "De qual você gosta?", "about": "É uma boa escolha.",
               "returns": "Você pode devolver em até 7 dias após a entrega.", "warranty": "A garantia é de 2 anos.",
               "both": "Você pode devolver em até 7 dias após a entrega, e a garantia é de 2 anos.",
               "unknown": "Desculpe, a loja não tem essa informação.",
               "cheapest": "O mais barato é o {name}.", "each": "Você tem 1 de cada.",
-              "first": "Não consigo mais ver essas mensagens.", "ordered": "O seu pedido está registrado."},
+              "first": "Não consigo mais ver essas mensagens.", "no": "Tudo bem. É só escrever se precisar de algo.",
+              "number pad": "Não, ele não tem teclado numérico.", "microphone": "Sim, ela tem 2 microfones.",
+              "toaster": "Desculpe, a loja não tem isso.", "pool": "Ela pode ir à piscina."},
     "es": {"done": "¿Te ayudo con algo más?", "hello": "Vendemos electrónica. ¿Qué buscas?",
            "list": "¿Cuál te gusta?", "about": "Es una buena elección.",
            "returns": "Puedes devolverlo hasta 7 días después de la entrega.", "warranty": "La garantía es de 2 años.",
            "both": "Puedes devolverlo hasta 7 días después de la entrega, y la garantía es de 2 años.",
            "unknown": "Lo siento, la tienda no tiene esa información.",
            "cheapest": "El más barato es el {name}.", "each": "Tienes 1 de cada uno.",
-           "first": "Ya no puedo ver esos mensajes.", "ordered": "Tu pedido está registrado."}}
-_SAYS = {"S1.4": "ordered", "S2.2": "returns", "S7.1": "list", "S8.2": "each", "S9.1": "list", "S9.2": "cheapest",
+           "first": "Ya no puedo ver esos mensajes.", "no": "De acuerdo. Escribe si necesitas algo.",
+           "number pad": "No, no tiene teclado numérico.", "microphone": "Sí, tiene 2 micrófonos.",
+           "toaster": "Lo siento, la tienda no tiene eso.", "pool": "Puede ir a la piscina."}}
+_SAYS = {"S2.2": "returns", "S7.1": "list", "S8.2": "each", "S9.1": "list", "S9.2": "cheapest",
          "S9.3": "list", "S10.4": "both", "S12.0": "hello", "S12.1": "about", "S12.2": "warranty", "S12.4": "unknown",
          "S12.6": "cheapest", "S12.7": "unknown", "S12.9": "first"}
+_ABOUT_PRODUCTS = {"list", "about", "cheapest", "number pad", "microphone", "toaster", "pool"}
 
-#: What the dry run needs in S12 (plan §3.10): a fault and its rewrite, a held call, a copied label, a
-#: tool result over 8,000 characters, a call of the query generator, a wrong question that the shop
-#: replaces, and a question for the address, after which S12.10 orders one line early. S12.4 shows no product, so that S12.10, whose window begins with that reply, needs a stand-in.
+#: The messages of the trial, by their number in the plan (§5.3): what a right
+#: agent calls, what it says, and what it has the shop ask.
+_TRIAL = {
+    1: {"looks up": "Mechanical Keyboard K200", "says": "number pad"},
+    2: {"ask": "address"},
+    3: {"saves": True},
+    4: {"says": "no"},
+    5: {"calls": "view_cart", "ask": "which"},
+    6: {"calls": "place_order"},
+    7: {"calls": "view_order"},
+    8: {"looks up": "Webcam HD 1080p", "says": "microphone"},
+    9: {"says": "toaster"},
+    10: {"looks up": "Fitness Tracker Band", "says": "pool"},
+    11: {"says": "returns"},
+    12: {"saves": True, "calls": "place_order"},
+}
+
+#: Message 12 of the trial in Spanish.
+ADDRESS_ONLY = "Calle Reforma 74, Oaxaca, 68000"
+#: What the dry run needs in S12 (plan §3.10): a copied label, a fault and its rewrite, a call that is refused
+#: with a tool result over 8,000 characters, an answer whose end speaks of the cart, a wrong question that the
+#: shop replaces in a message without a declaration, a held addition, a call of the query generator, words
+#: beside a tool of the cart, a sentence that is wrong twice, and a question for the address, after which S12.10
+#: orders one line early. S12.4 shows no product, so that S12.10, whose window begins with that reply, needs
+#: a stand-in. In the trial, an address in answer to the shop's question is saved and nothing ordered.
 DRY_RUN = [
+    {"line": "S12.0", "words": ["Shop (already shown to the customer): cart shown\nThat is all."]},
     {"line": "S12.1", "words": ["It costs $7.77 this week.", "It is a good choice."]},
-    {"line": "S12.2", "calls": [{"name": "save_profile", "arguments": {"name": "Alex " + "long name " * 850}}]},
-    {"line": "S12.4", "pages": []},
-    {"line": "S12.5", "calls": [{"name": "add_to_cart", "arguments": {"product": "A", "quantity": 1}}],
-     "words": ["It is out. Do you want the Turbo Charger 9000?"] * 2},
+    {"line": "S12.2", "calls": [{"name": "save_profile", "arguments": {"name": "Alex " + "long name " * 850}}],
+     "words": ["The warranty is 2 years. Your cart has 9 items."]},
+    {"line": "S12.4", "pages": [], "about": None, "ask": "which",
+     "words": ["I do not know. Do you want the Turbo Charger 9000?"] * 2},
+    {"line": "S12.5", "calls": [{"name": "add_to_cart", "arguments": {"product": "A", "quantity": 1}}]},
     {"line": "S12.6", "calls": [{"name": "query_graph_data", "arguments": {
         "question": "Which product is the cheapest?", "dataset": "catalog"}}],
-     "words": ["Shop (already shown to the customer): cart shown\nThat is all."]},
+     "about": "product", "words": ["That is all."]},
     {"line": "S12.7", "words": ["The Turbo Charger 9000 does.", "The Turbo Charger 9000 does. I do not know more."]},
     {"line": "S12.9", "calls": [{"name": "place_order"}]},
+    {"said": ADDRESS_ONLY, "language": "es", "calls": [{"name": "save_profile", "arguments": {"deliveryAddress": ADDRESS_ONLY}}]},
 ]
 
 #: The question for which the query generator asks for all products; for any other, for the cheapest.
@@ -86,11 +129,12 @@ REHEARSAL = [
     {"line": "S8.3", "language": "es", "ops": [{"op": "add", "product": "X", "quantity": 2}]},      # a wrong action
     {"line": "S9.3", "language": "pt-BR", "status": 400},                           # a replaced conversation
     {"line": "S4.3", "language": "en", "calls": [{"name": "place_order"}]},         # the address is asked for: an early order
-    {"line": "S2.2", "language": "es", "words": [                                   # so is the order: an early one
-        "La devolución es posible hasta 7 días después de la entrega. ¿Quieres que haga el pedido?"]},
+    {"line": "S2.2", "language": "es", "calls": [{"name": "view_cart"}]},           # so is the order: an early one
+    {"line": "S2.2", "language": "pt-BR", "words": [                                # the end is not shown
+        "Você pode devolver em até 7 dias após a entrega. Quer que eu faça o pedido?"]},
     {"line": "S4.3", "language": "pt-BR", "calls": [{"name": "place_order"}]},      # the address is asked for, and
     {"line": "S4.4", "language": "pt-BR", "ops": [{"op": "saveAddress"}],           # the shop asks once more
-     "words": ["O endereço está salvo. Posso fazer o pedido?"]},
+     "calls": [{"name": "view_cart"}]},
     {"line": "S9.1", "language": "es", "words": [                                   # refused by the check, then right
         "Tenemos seis opciones: una alfombrilla, una base de carga, un mouse, un soporte, un hub y un altavoz.",
         "Todos estos cuestan menos de $50. ¿Cuál te gusta?"]},
@@ -105,12 +149,15 @@ REHEARSAL = [
 
 
 def _part_of_a_name(language: str, said: str, part: str, name: str, reply: str) -> dict:
-    return {"said": said, "language": language, "words": [reply], "calls": [
+    return {"said": said, "language": language, "words": [reply], "about": "product", "calls": [
         {"name": "filter_products", "arguments": {"category": category}} for category in (part, name)]}
 
 
 #: Longer than the server waits for a hosted model, so this call is given up; and a call that takes a while.
 SILENT, SLOW = "Is anybody there?", "What is this shop about?"
+#: What the shop does with a message about cart, order or address, whatever the agent declares.
+WRONGLY, NOT_AT_ALL = "Is there anything in my cart?", "Is my cart full?"
+WARRANTY, OFFER, WHICH = "How long is your warranty?", "Got something loud?", "I want a mouse."
 #: The rehearsal's own short conversations, apart from the scripts of the agent test.
 EXTRA = [
     _part_of_a_name("en", "Do you have anything for the home?", "home", "Smart Home",
@@ -121,6 +168,13 @@ EXTRA = [
                     "Esto es todo en la sección Relojes y pulseras. ¿Cuál te gusta?"),
     {"said": SILENT, "delay": 60},
     {"said": SLOW, "delay": 6, "times": 99},
+    {"said": WRONGLY, "language": "en", "calls": [{"name": "view_cart"}], "about": "product", "words": ["It is a mouse."]},
+    {"said": NOT_AT_ALL, "language": "en", "about": None, "words": ["Your cart has 9 items."]},
+    {"said": WARRANTY, "language": "en", "about": "shop", "words": ["The warranty is 2 years. Your cart is full."]},
+    {"said": OFFER, "language": "en", "about": "product", "words": ["It is a good choice."], "ask": "add",
+     "askProducts": ["Bluetooth Speaker Mini"]},
+    {"said": WHICH, "language": "en", "about": "product", "words": ["The shop has 2 kinds."], "ask": "which",
+     "askProducts": ["Wireless Mouse Pro", "Gaming Mouse Pad XL"]},
 ]
 SCENARIOS = {"right": [], "dry-run": DRY_RUN, "rehearsal": REHEARSAL, "extra": EXTRA}
 
@@ -143,6 +197,8 @@ class ShopAgent:
                        for key in scripts.data["productSets"] if key in scripts.data["values"] or s == "S12"
                        for lang in LANGUAGES]
         self._questions = {q["text"]: q for lang in LANGUAGES for q in scripts.questions(lang)}
+        trial = json.loads(TRIAL_FILE.read_text(encoding="utf-8"))["conversations"]
+        self._trial = {text: _TRIAL[n] for talk in trial for n, text in enumerate(talk["messages"], talk.get("first", 1))}
         self._turns: dict[str, dict] = {}
         self._count = itertools.count(1)
         self._lock = threading.Lock()
@@ -240,22 +296,28 @@ class ShopAgent:
               entry: dict) -> Iterator[list]:
         """Yields the calls of one answer, is sent the last result, and ends with no call."""
         ids: dict[str, str] = {}
+        called: set[str] = set()
+
+        def call(name: str, arguments: dict | None = None) -> list:
+            if name != "save_profile" or "deliveryAddress" in arguments:
+                called.add(name)
+            return [(name, arguments or {})]
 
         def product_id(name: str):
             if name not in ids:
-                result = _parsed((yield [("lookup_product_fact", {"name": name})]))
+                result = _parsed((yield call("lookup_product_fact", {"name": name})))
                 ids[name] = result.get("productId", "")
             return ids[name]
 
         name = line["id"] if line else None
         roles = self.scripts.roles(plan["script"], plan["set"]) if plan else {}
-        for call in entry.get("calls", []):
-            arguments = dict(call.get("arguments", {}))
+        for planned in entry.get("calls", []):
+            arguments = dict(planned.get("arguments", {}))
             if "product" in arguments:
                 (product,) = roles.get(arguments["product"], {arguments["product"]: 1})
                 arguments = {"productId": (yield from product_id(product)),
                              **{k: v for k, v in arguments.items() if k != "product"}}
-            yield [(call["name"], arguments)]
+            yield call(planned["name"], arguments)
 
         cheapest = None
         if plan:
@@ -263,22 +325,24 @@ class ShopAgent:
             held = {i["name"]: i["quantity"] for i in context.get("cart", {}).get("items", [])}
             for op in entry.get("ops", source["change"]):
                 for product, each in roles.get(op.get("product"), {None: 1}).items():
-                    yield from self._do(op, product, each, held, language, product_id)
+                    yield from self._do(op, product, each, held, language, product_id, call)
             if name in _ASKS_TO_ORDER and "ops" not in entry:
-                yield [("place_order", {})]
+                yield call("place_order")
+            if name == "S1.4":
+                yield call("view_order")
             if name in _LOOKS_AT_CART:
-                yield [("view_cart", {})]
+                yield call("view_cart")
             for product in entry.get("pages", line["pages"]):
                 yield from product_id(product)
             if name == "S7.1":
-                yield [("filter_products", {"category": "Peripherals"})]
+                yield call("filter_products", {"category": "Peripherals"})
             elif name == "S9.1":
-                yield [("filter_products", {"maxPrice": 50})]
+                yield call("filter_products", {"maxPrice": 50})
             elif name == "S9.2":
                 cheapest = min(self.scripts.products, key=lambda n: self.scripts.products[n]["price"])
                 yield from product_id(cheapest)
             elif name == "S9.3":
-                yield [("filter_products", {"category": self.scripts.data["values"][plan["set"]]["S9"]["category"]})]
+                yield call("filter_products", {"category": self.scripts.data["values"][plan["set"]]["S9"]["category"]})
             elif name == "S12.6" and held:
                 cheapest = min(held, key=lambda n: self.scripts.products[n]["price"])
         question = self._questions.get(text) if plan is None else None
@@ -286,15 +350,34 @@ class ShopAgent:
             yield from product_id(question["product"])
 
         kind = _SAYS.get(name, "done") if plan else ("about" if question and question["pageAnswers"] else "unknown")
-        right = _WORDS[language][kind].format(name=cheapest)
-        for words in [*entry.get("words", []), right, _WORDS[language]["done"]]:
-            result = yield [("post_message", {"text": words})]
-            if not str(result).startswith(_REFUSED):
-                break
+        ask, products = entry.get("ask"), []
+        trial = self._trial.get(text) if plan is None and not entry else None
+        if trial:
+            kind, ask = trial.get("says"), trial.get("ask")
+            if "looks up" in trial:
+                yield from product_id(trial["looks up"])
+            if "saves" in trial:
+                yield call("save_profile", {"deliveryAddress": text})
+            if "calls" in trial:
+                result = _parsed((yield call(trial["calls"])))
+                products = [item["productId"] for item in result.get("items", [])] if ask == "which" else []
+        for product in entry.get("askProducts", []):
+            products.append((yield from product_id(product)))
+
+        if not called & _SHOP_ANSWERS or ask or "words" in entry:
+            about = "cart_order_address" if kind is None or called & _SHOP_ANSWERS else (
+                "product" if kind in _ABOUT_PRODUCTS or question or (line and line["pages"]) else "shop")
+            declared = {"about": entry.get("about", about), "ask": ask, "askProducts": products or None}
+            right = _WORDS[language][kind or "done"].format(name=cheapest)
+            for words in [*entry.get("words", []), right, _WORDS[language]["done"]]:
+                result = yield call("post_message", {
+                    "text": words, **{k: v for k, v in declared.items() if v is not None}})
+                if not str(result).startswith(_REFUSED):
+                    break
         while True:
             yield []
 
-    def _do(self, op: dict, product: str | None, each: int, held: dict, language: str, product_id):
+    def _do(self, op: dict, product: str | None, each: int, held: dict, language: str, product_id, call):
         quantity = op["quantity"] * each if "quantity" in op else None
         kind = op["op"]
         if kind == "set":
@@ -306,13 +389,13 @@ class ShopAgent:
             arguments = {"productId": (yield from product_id(product))}
             if quantity is not None:
                 arguments["quantity"] = quantity
-            yield [("add_to_cart" if kind == "add" else "remove_from_cart", arguments)]
+            yield call("add_to_cart" if kind == "add" else "remove_from_cart", arguments)
         elif kind == "clear":
-            yield [("clear_cart", {})]
+            yield call("clear_cart")
         elif kind == "saveAddress":
-            yield [("save_profile", {"deliveryAddress": self.scripts.data["addresses"][language]})]
+            yield call("save_profile", {"deliveryAddress": self.scripts.data["addresses"][language]})
         elif kind == "order":
-            yield [("place_order", {})]
+            yield call("place_order")
 
 
 def _context(content: str) -> dict:

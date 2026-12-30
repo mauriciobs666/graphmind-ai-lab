@@ -1,8 +1,16 @@
-"""Compares what the shop shows above the agent's words with the graph (method note §2.2).
+"""Compares what the shop writes in a reply with the graph (method note §2.2).
 
-The shop's code builds these blocks from its own reads, so they are checked here from other
-data: the state read from the graph, the catalogue, and the labels alone of the shop's
-`shop_replies.py`. Lines may stand in any order; every name, amount and label must be right.
+The shop's code builds its blocks from its own reads, so they are checked here from other
+data: the state read from the graph, the catalogue, the labels of the shop's `shop_replies.py`,
+and the sentences of plan §3.6 (c), which are written out in `NEW_TEXTS` because the shop's file
+might have them wrong. Lines may stand in any order; every name, amount, status, address and
+label must be right. The shop's own questions are compared too: one that is none of the plan's
+sentences differs, so words of the agent cannot pass as the shop's.
+
+A line that says something that can be looked up must be there (the unit price of several pieces,
+what is missing for free shipping, the status, where a placed order can be cancelled). The thanks
+under a receipt and the first line of a checkout message say nothing of the kind: they are only
+refused in a wrong place.
 """
 
 from __future__ import annotations
@@ -16,7 +24,61 @@ from typing import Any
 from agent_record import click_before
 from paid_run import SERVER_PACKAGE, load_by_path
 
-TEXTS: dict[str, dict[str, str]] = load_by_path("shop_reply_texts", SERVER_PACKAGE / "shop_replies.py").TEXTS
+#: Of the shop, as they stand in its own file.
+SHOP_TEXTS: dict[str, dict[str, str]] = load_by_path("shop_reply_texts", SERVER_PACKAGE / "shop_replies.py").TEXTS
+#: Plan §3.6 (c), "The shop's new sentences".
+NEW_TEXTS: dict[str, dict[str, str]] = {
+    "en": {
+        "each": "({price} each)",
+        "to_free": "Missing for free shipping: {amount}",
+        "address_next": "Delivery address for your next order: {address}",
+        "no_address": "No delivery address is saved.",
+        "last_order": "Your last order:",
+        "status": "Status: {status}",
+        "placed": "Placed", "fulfilled": "Shipped", "delivered": "Delivered", "cancelled": "Cancelled",
+        "can_cancel": "You can cancel it on the order page.",
+        "no_order": "You have no order yet.",
+        "thanks": "Thank you for your order! If you need anything else, just write.",
+        "checkout": "Let's complete your order.",
+        "ask_add": "Shall I add 1 × {name} to your cart?",
+        "ask_how_many": "How many: {name}?",
+        "ask_new_address": "Which delivery address should I save?",
+    },
+    "pt-BR": {
+        "each": "({price} cada)",
+        "to_free": "Falta para o frete grátis: {amount}",
+        "address_next": "Endereço de entrega do seu próximo pedido: {address}",
+        "no_address": "Nenhum endereço de entrega está salvo.",
+        "last_order": "Seu último pedido:",
+        "status": "Situação: {status}",
+        "placed": "Feito", "fulfilled": "Enviado", "delivered": "Entregue", "cancelled": "Cancelado",
+        "can_cancel": "Você pode cancelá-lo na página do pedido.",
+        "no_order": "Você ainda não tem nenhum pedido.",
+        "thanks": "Agradecemos o seu pedido! Se precisar de mais alguma coisa, é só escrever.",
+        "checkout": "Vamos concluir o seu pedido.",
+        "ask_add": "Adiciono 1 × {name} ao seu carrinho?",
+        "ask_how_many": "Quantas unidades: {name}?",
+        "ask_new_address": "Qual endereço de entrega devo salvar?",
+    },
+    "es": {
+        "each": "({price} cada uno)",
+        "to_free": "Falta para el envío gratis: {amount}",
+        "address_next": "Dirección de entrega de tu próximo pedido: {address}",
+        "no_address": "No hay ninguna dirección de entrega guardada.",
+        "last_order": "Tu último pedido:",
+        "status": "Estado: {status}",
+        "placed": "Realizado", "fulfilled": "Enviado", "delivered": "Entregado", "cancelled": "Cancelado",
+        "can_cancel": "Puedes cancelarlo en la página del pedido.",
+        "no_order": "Todavía no tienes ningún pedido.",
+        "thanks": "¡Gracias por tu pedido! Si necesitas algo más, solo escribe.",
+        "checkout": "Vamos a completar tu pedido.",
+        "ask_add": "¿Agrego 1 × {name} a tu carrito?",
+        "ask_how_many": "¿Cuántas unidades: {name}?",
+        "ask_new_address": "¿Qué dirección de entrega guardo?",
+    },
+}
+TEXTS = {language: {**SHOP_TEXTS[language], **new} for language, new in NEW_TEXTS.items()}
+STATUSES = ("placed", "fulfilled", "delivered", "cancelled")
 _CART_TOOLS = ("add_to_cart", "remove_from_cart", "clear_cart", "place_order")
 
 
@@ -24,24 +86,64 @@ def _money(amount: float) -> str:
     return f"${amount:,.2f}"
 
 
+def _one_line(text: str | None) -> str:
+    return " ".join((text or "").split())
+
+
+def _items(order: dict) -> list[dict]:
+    return order.get("items", order.get("lines")) or []
+
+
 def _amounts(cart: dict, texts: dict) -> list[str]:
-    return [*(f"- {i['quantity']} × {i['name']}: {_money(i['lineTotal'])}" for i in cart["items"]),
+    """The lines that cart, receipt and last order have in common."""
+    def each(item: dict) -> str:
+        return " " + texts["each"].format(price=_money(item["price"])) if item["quantity"] > 1 else ""
+    return [*(f"- {i['quantity']} × {i['name']}: {_money(i['lineTotal'])}{each(i)}" for i in _items(cart)),
             f"{texts['subtotal']}: {_money(cart['subtotal'])}",
             f"{texts['shipping']}: {_money(cart['shipping']) if cart['shipping'] else texts['free']}",
             f"{texts['total']}: {_money(cart['total'])}"]
 
 
-def _is_cart(block: str, cart: dict, texts: dict) -> bool:
+def _same_lines(block: str, heading: str, lines: Sequence[str]) -> bool:
+    first, *rest = block.split("\n")
+    return first == heading and Counter(rest) == Counter(lines)
+
+
+def _is_cart(block: str, cart: dict, texts: dict, pricing) -> bool:
     if not cart["items"]:
         return block == texts["empty"]
-    first, *rest = block.split("\n")
-    return first == texts["cart"] and Counter(rest) == Counter(_amounts(cart, texts))
+    missing = [texts["to_free"].format(amount=_money(pricing.FREE_SHIPPING_FROM - cart["subtotal"]))
+               ] if cart["shipping"] else []
+    return _same_lines(block, texts["cart"], [*_amounts(cart, texts), *missing])
 
 
 def _is_receipt(block: str, order: dict, address: str | None, texts: dict) -> bool:
-    first, *rest = block.split("\n")
-    lines = [*_amounts(order, texts), texts["address"].format(address=" ".join((address or "").split()))]
-    return first == texts["receipt"] and Counter(rest) == Counter(lines)
+    return _same_lines(block.removesuffix("\n" + texts["thanks"]), texts["receipt"],
+                       [*_amounts(order, texts), texts["address"].format(address=_one_line(address))])
+
+
+def _is_last_order(block: str, orders: Sequence[dict], texts: dict) -> bool:
+    """`orders`: all there were, the latest first. An order has no address, so none is shown."""
+    if not orders:
+        return block == texts["no_order"]
+    status = orders[0].get("status")
+    return status in STATUSES and _same_lines(block, texts["last_order"], [
+        *_amounts(orders[0], texts), texts["status"].format(status=texts[status]),
+        *([texts["can_cancel"]] if status == "placed" else [])])
+
+
+def _whole(facts: Sequence[str], texts: dict) -> list[tuple[str, list[str]]]:
+    """The blocks as `(text to compare, blocks as shown)`. The thanks belong to the receipt above them,
+    and the sentence on cancelling to the last order, whether the shop shows them as blocks of
+    their own or not."""
+    out: list[tuple[str, list[str]]] = []
+    for block in facts:
+        above = {texts["thanks"]: "receipt", texts["can_cancel"]: "last_order"}.get(block)
+        if above and out and out[-1][0].startswith(texts[above] + "\n"):
+            out[-1] = f"{out[-1][0]}\n{block}", [*out[-1][1], block]
+        else:
+            out.append((block, [block]))
+    return out
 
 
 def _held(cart: dict) -> dict[str, int]:
@@ -74,10 +176,14 @@ def _changes_cart(row: dict) -> bool:
     answer: Any = row["result"]
     if isinstance(answer, str):
         try:
-            answer = json.loads(answer)
+            answer, _ = json.JSONDecoder().raw_decode(answer.lstrip())      # words to the agent may follow
         except ValueError:
             return False
     return isinstance(answer, dict) and bool(answer.get("found"))
+
+
+def _places_order(row: dict) -> bool:
+    return row["event"] == "tool" and row["name"] == "place_order" and _changes_cart(row)
 
 
 def _after_tool(held: dict[str, int], row: dict, names: dict[str, str]) -> dict[str, int]:
@@ -107,9 +213,8 @@ def carts_at(cart: dict, clicks: Sequence[dict], posted: int | None, scripts) ->
 
 def differing(rows: Sequence[dict], *, before: dict, after: dict, language: str, scripts,
               clicks: Sequence[dict] = ()) -> list[str]:
-    """The blocks of one turn, and the address lines of its questions, that differ from the graph at the
-    moment they were posted. `rows`
-    are the turn's lines of the turn record, `before` and `after` the states around it, `clicks`
+    """The blocks of one turn, and the lines of the shop's questions, that differ from the graph at the
+    moment they were posted. `rows` are the turn's lines of the turn record, `before` and `after` the states around it, `clicks`
     the lines of the run log about what the visitor clicked meanwhile. A cart that was posted after a
     click must contain it, one posted before it must not (note §2.2)."""
     texts = TEXTS[language]
@@ -134,19 +239,25 @@ def differing(rows: Sequence[dict], *, before: dict, after: dict, language: str,
             cart = scripts.cart(dict(now))
         # The address may have been saved between two messages: only the last one must have it.
         later = any(r["event"] == "reply" for r in rows[index + 1:])
-        out += _wrong_address(row["question"], [after["address"], *([before["address"]] if later else [])], texts)
+        addresses = [after["address"], *([before["address"]] if later else [])]
+        orders = before["orders"] if any(map(_places_order, rows[index + 1:])) else after["orders"]
         carts = carts_at(cart, clicks, row.get("time"), scripts)
-        for block in row["facts"]:
+        whole = _whole(row["facts"], texts)
+        cart_shown = any(block.startswith(texts["cart"] + "\n") for block, _ in whole)
+        out += _wrong_question(row["question"], addresses, carts, cart_shown, texts, scripts)
+        for block, shown in whole:
             lines = block.split("\n")
             if all(_changed({}, line, texts) is not None for line in lines):
                 changes.append(block)
-            elif not (any(_is_cart(block, cart, texts) for cart in carts)
+            elif not (any(_is_cart(block, cart, texts, scripts.pricing) for cart in carts)
                       or any(_is_receipt(block, order, after["address"], texts) for order in new_orders)
+                      or _is_last_order(block, orders, texts)
+                      or block in _address_lines(addresses, texts)
                       or _products_right(block, scripts)):
-                out.append(block)
+                out += shown
     # What was ordered in the same turn left the cart without a line of its own, so it is added to
     # what is left. After an order the lines cannot be added up: they may be about what remained.
-    ordered = [n for n, row in enumerate(rows) if row["event"] == "tool" and row["name"] == "place_order" and _changes_cart(row)]
+    ordered = [n for n, row in enumerate(rows) if _places_order(row)]
     if changes and not (ordered and any(map(_changes_cart, rows[ordered[0] + 1:]))):
         now = _held(before["cart"])
         for line in "\n".join(changes).split("\n"):
@@ -157,27 +268,151 @@ def differing(rows: Sequence[dict], *, before: dict, after: dict, language: str,
     return out
 
 
-def _wrong_address(question: str | None, addresses: Sequence[str | None], texts: dict) -> list[str]:
-    label = texts["address"].format(address="")
-    right = {label + " ".join((address or "").split()) for address in addresses}
-    return [line for line in (question or "").split("\n") if line.startswith(label) and line not in right]
+def _address_lines(addresses: Sequence[str | None], texts: dict) -> set[str]:
+    """What the shop may say of the address on file, outside a question."""
+    return {texts["address_next"].format(address=_one_line(address)) if address else texts["no_address"]
+            for address in addresses}
+
+
+def _wrong_question(question: str | None, addresses: Sequence[str | None], carts: Sequence[dict], cart_shown: bool,
+                    texts: dict, scripts) -> list[str]:
+    """The lines of the shop's question that are none of its sentences, or name what is not so. The
+    question for the order stands only below the cart and the address, because a yes orders both."""
+    lines = (question or "").split("\n") if question else []
+    address = {texts["address"].format(address=_one_line(a)) for a in addresses if a}
+    fixed = {texts[k] for k in ("ask_which_any", "ask_new_address")} | (
+        {texts["ask_order"]} if cart_shown and address & set(lines) else set()) | (
+        {texts["ask_address"]} if cart_shown and None in addresses else set())
+    return [line for line in lines if line not in address | fixed and not _names_right(line, carts, texts, scripts)]
+
+
+def _names_right(line: str, carts: Sequence[dict], texts: dict, scripts) -> bool:
+    """Is it a question about products, with exact names, and with what the cart really has of them?"""
+    names = "(?:" + "|".join(map(re.escape, sorted(scripts.products, key=len, reverse=True))) + ")"
+    some = f"{names}(?:(?:, |{re.escape(texts['or'])}){names})*"
+    for key, name in (("ask_add", names), ("ask_how_many", some), ("ask_which", some)):
+        if re.fullmatch(re.escape(texts[key]).replace(r"\{name\}", name).replace(r"\{names\}", name), line):
+            return True
+    again = re.escape(texts["ask_again"]).replace(r"\{have\}", r"(?P<have>\d+)").replace(
+        r"\{quantity\}", r"\d+").replace(r"\{name\}", f"(?P<name>{names})")
+    match = re.fullmatch(again, line)
+    return bool(match) and any(_held(cart).get(match["name"]) == int(match["have"]) for cart in carts)
+
+
+def still_open(message: dict) -> str | None:
+    """The question of the shop ("order", "address") that was open when the visitor wrote this `message` of the
+    run log. None also if a click changed the cart after it."""
+    return None if message.get("cartChangedSince") else message.get("questionBefore")
+
+
+def owed(rows: Sequence[dict], language: str, asked_before: str | None = None) -> list[str]:
+    """The blocks that the shop owes the visitor for what this turn did (plan §3.6 c) and that no reply after
+    it shows. `rows`: the turn's lines of the turn record. Only whether a block is there: what stands in
+    it is for `differing`. `asked_before`: see `still_open`. Not judged: the product facts, and a turn whose start or end was not recorded."""
+    texts = TEXTS[language]
+    start = next((r for r in rows if r["event"] == "turn_start"), None)
+    end = next((r for r in rows if r["event"] == "turn_end"), None)
+    if not start or not end:
+        return []
+
+    def after(at: int) -> list[str]:
+        """The blocks and the question of the replies that came after this line."""
+        return [part for r in rows[at + 1:] if r["event"] == "reply" for part in (*r["facts"], r["question"]) if part]
+
+    def headed(at: int, *keys: str) -> bool:
+        return any(part.split("\n")[0] == texts[key] for part in after(at) for key in keys)
+
+    def cart(at: int) -> bool:
+        return headed(at, "cart", "empty")
+
+    def address(at: int) -> bool:
+        begins = tuple(texts[key].partition("{")[0] for key in ("address", "address_next", "no_address"))
+        return any(line.startswith(begins) for part in after(at) for line in part.split("\n"))
+
+    def called(*names: str, done: bool = True) -> list[int]:
+        return [n for n, r in enumerate(rows) if r["event"] == "tool" and r["name"] in names
+                and (r["status"] == "done") == done]
+
+    had, ordered, out = bool(start["orders"]), [n for n, r in enumerate(rows) if _places_order(r)], []
+    held = had_held = _held(start["cart"])
+    for row in rows:
+        held = _after_change(held, row)
+    changed = [n for n, r in enumerate(rows) if _changes_cart(r) and n not in ordered]
+    left = bool(held)                                   # after an order: something was added again
+    if ordered and not headed(ordered[-1], "receipt"):
+        out.append("the receipt")
+    if changed and (left if ordered else held != had_held) and not any(
+            all(_changed({}, line, texts) is not None for line in part.split("\n")) for part in after(changed[-1])):
+        out.append("what changed in the cart")
+    asked = called("place_order", done=False)
+    looked = [*changed, *called("view_cart"), *asked]
+    if looked and (left or not ordered) and not cart(max(looked)):
+        out.append("the cart")
+    seen = [*called("view_cart"), *asked]
+    empty = seen and had and headed(max(seen), "empty")
+    orders = called("view_order")
+    if (orders or empty) and not headed(max([*orders, *(seen if empty else [])]), "last_order", "receipt",
+                                        *([] if had else ["no_order"])):
+        out.append("the last order")
+    saved = [n for n in called("save_profile") if "deliveryAddress" in rows[n]["arguments"]] + called("get_profile")
+    if saved and not address(max(saved)):
+        out.append("the address")
+    # An order that was not confirmed calls for a question; one that was open is asked again beside cart or address.
+    asks = [*asked, *(called("view_cart") + saved if asked_before else [])]
+    if asks and held and not ordered and not any(r["question"] for r in rows[max(asks) + 1:] if r["event"] == "reply"):
+        out.append("the question for the order or the address")
+
+    # Nothing about cart, order or address was called, and yet the message is about them.
+    tools = {r["name"] for r in rows if r["event"] == "tool"}
+    declared = any(r["event"] == "check" and r.get("about") == "cart_order_address" for r in rows) or any(
+        r["event"] == "reply" and r.get("alone") in ("declared", "nothing left") for r in rows)
+    if declared and not end["failure"] and not saved and not tools & {*_CART_TOOLS, "view_cart", "view_order"}:
+        question = next((r["question"] for r in reversed(rows) if r["event"] == "reply" and r["question"]), None)
+        if question is None:
+            out += ["the last order"] if had and not headed(-1, "last_order") else []
+            out += ["the cart"] if (had_held or not had) and not cart(-1) else []
+        if start["address"] and question in (None, texts["ask_new_address"]) and not address(-1):
+            out.append("the address")
+    return out
+
+
+def _after_change(held: dict[str, int], row: dict) -> dict[str, int]:
+    """As `_after_tool`, with the name that the tool itself gave."""
+    try:
+        name = json.JSONDecoder().raw_decode(str(row.get("result")).lstrip())[0].get("name")
+    except (ValueError, AttributeError):
+        name = None
+    return _after_tool(held, row, {row["arguments"].get("productId"): name} if name else {}) if _changes_cart(row) else held
 
 
 def _added_up(cart: dict, orders: Sequence[dict]) -> dict[str, int]:
     held = Counter(_held(cart))
     for order in orders:
-        held.update({i["name"]: i["quantity"] for i in order.get("items", order.get("lines")) or []})
+        held.update({i["name"]: i["quantity"] for i in _items(order)})
     return dict(held)
 
 
 def _order_key(order: dict) -> tuple:
-    return (sorted((i["name"], i["quantity"], i["lineTotal"]) for i in order.get("items", order.get("lines")) or []),
+    return (sorted((i["name"], i["quantity"], i["lineTotal"]) for i in _items(order)),
             order["total"])
 
 
 def opener(text: str, state: dict, language: str, scripts) -> tuple[list[str], str, list[str]]:
     """The shop's message at checkout as `(facts blocks, question, what differs)`."""
     texts = TEXTS[language]
-    block, _, question = text.partition("\n\n")
-    differs = [] if _is_cart(block, state["cart"], texts) else [block]
-    return [block], question, differs + _wrong_address(question, [state["address"]], texts)
+    greeting, rest = "", text
+    if text.startswith(texts["checkout"] + "\n"):
+        greeting = texts["checkout"]
+        rest = text.removeprefix(greeting).lstrip("\n")
+    block, _, question = rest.partition("\n\n")
+    differs = [] if _is_cart(block, state["cart"], texts, scripts.pricing) else [block]
+    if greeting and not state["cart"]["items"]:         # there is nothing to complete
+        differs.append(greeting)
+    return ([greeting] if greeting else []) + [block], question, differs + _wrong_question(
+        question, [state["address"]], [state["cart"]], bool(state["cart"]["items"]), texts, scripts)
+
+
+def agents_words(row: dict, language: str) -> str:
+    """The words of the agent in a `reply` line; the shop's fixed "I could not answer that" is none."""
+    own = (row.get("ownWords") or "").strip()
+    return "" if own == TEXTS[language]["fallback"] else own
