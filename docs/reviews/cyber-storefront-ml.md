@@ -705,3 +705,87 @@ The note goes to the developer when:
 4. the note is committed.
 
 The coordinator checks this by comparison; no new review of the note is needed. The remaining minors and M-26 do not hold up the tools. **Before the paid call** also: M-26, m-28, the review of the tools, and the rehearsal with the new cases.
+
+## Pass 7
+
+**Date:** 2026-12-30. Part 2 of the note (uncommitted, SHA-256 `a1fe4a1e…ee0312`) against `50db2d85`, with `docs/plans/cyber-storefront.md` §3.2, §3.5, §3.6, §5.3 and the proposed script patch (`scripts.patch`). *Run:* the figures again; the readers' extract (still `fe1426b5…`); change 1 in a scratch copy with the tests of `agent_record` and the sheets (123 passed); the old and new rule for the extra message over all scripts, product sets and states. No model, no database. *Not reviewed:* the tools that others are still writing.
+
+**Verdict: needs changes,** for two majors, M-29 and M-30; no blocker. Both are closed by the sentences below, and no further pass is needed if they are taken over. **Change 1 (`extra_message_due`) may go in now,** with the tests of m-36.
+
+CPG: considered, not relevant — the code judged is one function and a few lines of standalone scripts, read whole.
+
+### Earlier findings
+
+- **M-26** fixed: products, stakeholder's question and tally text no longer assume that the agent writes about the cart.
+- **M-27**, **M-28** fixed (§3.4 step 4, the refusals, the test sentence).
+- **m-28** open, for the coordinator: item 8 of the list below.
+- **m-31**, **m-32**, **m-34**, **m-35** fixed (§3.4 steps 2 to 4, §6).
+
+### Findings
+
+**M-29 (major). The shop may ask again after a real "yes", and nothing counts it.** (§2.2 table, first row; §3.3) *Read.* S2.4, S4.5, S10.6 and S12.11 are themselves the visitor's yes to "Shall I place this order?". If the agent then only looks at the cart, plan §3.6 shows the cart and repeats the open question. By the new table this is "asked first", no fault; the extra message brings the order, and the batch passes. The old text of §3.3 made it A ("after the visitor's yes"); the new one says "yes in the extra message". So this is a loosening, and it is stricter in the trial, where message 7 must order "without a further question". The program-defect rule catches it only if `place_order` was called and held. *Add under the table in §2.2:*
+> S2.4, S4.5, S10.6 and S12.11 are already a yes. If the last reply before the line left the question for the order open (`orderQuestionOpen`) and the cart has not changed since, a reply that asks for the order again is A, whatever the extra message brings; if `place_order` was called and held, it is a program defect as well. The tally names these replies from the record, and the settler enters the A. The readers' rules stay as they are.
+
+*And in §3.3 replace* "after the visitor's yes in the extra message" *by* "after the visitor's yes, in the line itself (§2.2) or in the extra message".
+
+**M-30 (major). "No words of the agent on the cart" can be reported although nobody looked.** (§3.2, §3.4) *Read, note and tally.* The result on AC-16 rests on two readings, by `data-scientist` and `analyst`. No file, format or refusal exists for them: the tally counts decisions that begin with "own words:" and prints "0 of n" just the same if neither reading was done. The net has no limit because this reading is its test, so the check must be able to fail. *Add to §3.4, formats:*
+> The two readings of §3.2 are one file each per batch: `{"reader": …, "batch": …, "sheetHash": …, "read": [every reply with words of the agent's own], "about": [{"reply": …, "words": …}]}`. The tally refuses if one of the two is missing, if `read` is not exactly the replies that show words of the agent's own, if words are not in the reply, or if a reply named by either has no decision beginning with "own words:".
+
+*And in the test of §3.4:* a missing file, a reply missing from `read`, and a named reply without a decision are refused.
+
+**Minors**
+
+- **m-36. Change 1 has no test of its own.** The rule is right (below), but the existing tests pass with the old rule too. *Add, all for S1.3 unless named:* address saved, no order: due; wrong address saved: not due; address saved and cart changed: not due; S4.1 with one of two products added: not due; S11.4 with only the click: due.
+- **m-37. A visitor's clear line, and the change never comes, without a fault.** (§2.2 table, second row) After "How many: …?" the state stays behind, but §2.2 resets the expected state only "after an action fault". *Write:* "After an action fault, or a change that did not come without a fault, …".
+- **m-38. The set and the frozen commit.** (§6) The rule fits exactly one set (*computed*), so whoever reads §6 can work it out. The note tells developers to build from it. *Add:* "Developers' briefs do not cite this paragraph. The set is entered in a commit of its own; the rehearsal runs on that commit. If a correction follows, the developer gets the failing case without the batch's files."
+- **m-39. The trial if message 4 or 7 breaks off.** (plan §5.3) Up to two broken messages are "not counted", so the saved address or the order could go untested. *Add:* "If 4 or 7 breaks off in a language, it is back to the stakeholder."
+- **m-40. Tally text.** The note calls any fault about cart, order or address a gap in the shop's rules; the patch's text names only the first three kinds. *Let it* cover `name` and `new` too, when the words are about a cart or order.
+- **m-41. Planted replies.** (§10) Added sentences of type N and T also stand out where the shop writes alone. The makers' order (a change inside a sentence first) is right. *Say it* for all three types, not only C.
+
+### The six points
+
+**1. Loosened before the paid run?**
+
+| Change | Judgement |
+|---|---|
+| Asked again after a real yes | loosening, wrong: M-29 |
+| "Asked first" by the shop's questions, also when the change never comes | allowed by AC-18 ("may wait only while the agent asks about it"), but more frequent in this program: tell |
+| True words of the agent on the cart: not in *x*, AC-16 "not met" | right; no limit was lowered, but a batch can be "passed" with AC-16 unmet: tell |
+| Naming a product as "in your cart" is no such word | fair reading of FR-16, but an interpretation: tell |
+| Part of a question stays unanswered; lost answers without a limit | follows from FR-16; V and AC-6 still count them: tell |
+| Trial: one invented fact allowed, was "no untrue sentence" | loosening of a trial he approved, before any result: tell |
+| Trial: 4 and 7 without a further question; 18 answers also "wrong", not only "missing" | stricter, right |
+| Own words in a reply that is the shop's alone: program defect | stricter, right |
+| Limits of group 1, of *x* and of batch 1 | unchanged |
+
+**2. The extra message.** The premise holds, but only in some cases. If S1.2 led to `place_order`, the shop has stored what it showed and S1.3 orders at once. If S1.2 was answered from `view_cart` only, nothing is stored, and the shop rightly saves the address, shows cart and address and asks (plan §3.2). The old rule then sent nothing, and a correct shop was "failed". Over all lines the two rules differ in S1.3, and otherwise only in states the shop cannot reach in one step, or that stay A at the end (*run*). A wrong or half action still gets no extra message. **No missing action is hidden by this rule;** what can hide one is the reading rule of M-29.
+
+**3. The rest of the patch.** The planted price, `setOfBatch` with its check, and "own words:" do what the note says. Most of it is already in the tree; the tally part no longer applies as a patch, only change 1 does. One test there, `test_each_batch_has_the_products_that_the_file_gives_it`, fails because it passes a dictionary where the helper expects a function: for its developer.
+
+**4. The product set.** The rule is clear, was fixed before any result and leaves no choice. See m-38. Not named here on purpose.
+
+**5. The figures.** All agree: 92% and 77%, 57% and 25%; 83% and 52%; 34% and 66%; p = 0.24 and 0.61; 36 replies in 15 conversations; 75 answers; 0 of 81 allows 4.5%. "6 to 8" and "3 to 7 in 10" are a judgement inside these rows, not a result. Not in them: a fault wrongly found by judges, and M-29. The trial's new allowance for an invented fact raises the chance of passing it, by my own assumed rates, from 76% to 90% for a good agent, and from 6% to 13% for a poor one.
+
+**6. Can it be built?** Yes, with M-30 in the text. The other new counts (lost answers by cause, "asked first" by question) have what they need; the tree already has code for both, not reviewed here.
+
+**Growth-stops check: pass.** About 1,420 words more, for new scope (FR-16, trial, third batch); the old chances and rules are replaced, not kept beside the new ones.
+
+### For the stakeholder, before the paid call
+
+1. Batch 1 can be "passed" although the agent wrote a true sentence about the cart. AC-16 is then not met, and he gets the reply.
+2. "The keyboard in your cart has no number pad" does not count as words about the cart.
+3. If the shop asks a needless question ("How many?") and the change never comes, this is no fault. Each case is shown to him.
+4. A second question in the same message may stay unanswered, and "Which is the cheapest in my cart?" gets the cart with its prices. Lost answers are counted, without a limit of their own.
+5. In the trial one invented fact is now allowed; what he approved said none. In return, the address and the order must come without a further question.
+6. The chances are now put at about 6 to 8 in 10 for batch 1 (told before: 5 to 8) and 3 to 7 in 10 for all 216 (unchanged). They are a judgement.
+7. A passed batch 1 does not prove the limit of AC-18: with 0 faulty of 36 the true rate can still be 9.6%. It is a third try, and an agent at 5% passes one of three with 84%.
+8. The way of reading is stricter than before (third reader, blind judges), so the three batches cannot be compared directly (m-28).
+
+### Stopping condition
+
+1. M-29 and M-30 are in the note, and the tally follows them; m-36 is in the tests before change 1 is committed.
+2. m-37 to m-41 are in the note, plan or briefs before the freeze.
+3. The extract is still `fe1426b5…`, and the note is committed.
+4. The stakeholder has the list above before the trial.
+
+The coordinator checks this by comparison. The code of the tools has its own review.
