@@ -212,7 +212,7 @@ Entered at the freeze, before the next paid call, and not changed afterwards but
 |---|---|---|
 | Commit of server, runner, tools and data files | E2; the one TP-001 to TP-004 passed on | `994ea2651698a4e719a67ce6f16376d372834b4f` |
 | Later commits, each only for the fix of a program defect | §5; review and TP-001 to TP-004 named | none |
-| Rehearsal | E3; folder of its result, hash of the expected results | running on the commit above |
+| Rehearsal | E3; folder of its result, hash of the expected results | 2026-12-31: 94 of 95 cases as expected; TP-001, TP-002 and TP-004 passed. The one that differed was a wrong expectation: after "asked for 2, got 1" the runner writes no note, by its rule the reading finds and counts it. `~/.local/state/graphmind-ai-lab/cyber-storefront-build/scratch/opt-c/rehearsal/run-994ea265r12311642/result.md`; expected results SHA-256 `e947bdee64fde2481270ff510607832fa4778873c22cd284f6a897bc63883103` |
 | *S*, recorded total before batch 1 | note §8; read from the spending record | US$2.44 (4,317 calls); it holds both trials, the batch 1 that failed and both batches of the stopped run |
 | *c*, mean cost per turn | note §8; the last paid batches | US$0.001764 (443 turns of the two batches of the stopped run, extra messages among them) |
 | Product set of batch 1, its products and the section of S9 | note §2.1, §6; `setOfBatch` in the data file | set 4: Wireless Charging Pad, Action Camera 4K, Bluetooth Speaker Mini; S9 in Wearables. Order of the sets: 4, 2, 3, 1, 5, 6 |
