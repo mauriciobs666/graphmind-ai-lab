@@ -1017,3 +1017,67 @@ CPG: considered, not relevant — a method note; no code graph answers anything 
 **RN-4 (minor). The last `check` row does not always show that the program asked after a wrong number.** (*Run,* §2.2 table, second row, last sentence.) "Add 2 Webcam HD 1080p", offered 1, sent back, and the agent then sends words without an offer: the program asks "how many would you like?", but the fault `quantity` stands in the first `check` row of the turn and the last one has none. By the note this counts as chosen by the agent. The number shown to the stakeholder would be split wrongly; the total and *y* stay right. *Fix:* "A fault `quantity` in any `check` row of that turn says that an offer with a wrong number came before; without one the agent chose the question." This held in all five sequences I ran (wrong twice, silence, words alone, the agent asks how many itself after the fault, or from the start).
 
 **Growth-stops check: pass.** Both places are replaced in place.
+
+## Pass 13
+
+**Date:** 2026-12-31. The uncommitted test report `docs/test-reports/cyber-storefront-report.md` (SHA-256 `db4bfb2cb341…`) against the records, the readers' marks, the decision log, the note (§1, §2.2, §3, §6, §8 to §10), the ledger, the older version of the report and the code at `9439584c` and `4f127185`.
+
+**Verdict: approve with suggestions.** No blocker: no figure that I recomputed is wrong, and failures, restarts and the readers' background are told openly. Put in the five majors before he reads it. Each leaves out something that he would weigh, or puts it too kindly.
+
+CPG: considered, not relevant — a report on paid runs; records, marks and a few functions were read directly.
+
+### Majors
+
+**TR-1. "Cause" tells half of it: the agent had a share in both wrong cart changes.** (*Traced,* turn records of `b2a1-S11-en` S11.2 and `b2a1-S1-es` S1.1; `shop_turn.py:90` at `4f127185`.) True: both times the agent's sentence said 2, the program cut it (`cutEnd`) and asked for 1. Left out:
+- The agent had been told that this choice (`ask: add`) means "add one of each product", and chose it. It could have added 2 at once, as in the other 10 cases.
+- After the yes it knew that 2 were wanted ("You asked for 2 …, not 1"; "pediste 2 unidades, no 1"), and still chose "how many?" instead of adding them.
+
+"No program defect" is right in the note's sense (§3.1: the code did what the plan says). The fault lies in the plan, which gave the agent no way to pass a number. *Replace the paragraph "Cause" by:*
+> **Cause.** Both had a share. *The shop:* its fixed question could only offer 1 of a product. The agent had written the right number ("Would you like me to add 2 of them to your cart?", "¿Quieres que agregue 2 unidades al carrito?"); the shop took that sentence out and asked for 1. *The agent:* it had been told that this question always means one of each, and chose it instead of adding 2 at once. After the "yes" it knew that 2 were wanted, and asked "how many?" instead of adding them. The settlement says "no program defect", because the program did what its plan says. The plan itself was at fault, and that is what was corrected.
+
+**TR-2. "Shop's own part wrong: 0" beside a shop's question with a wrong number.** (*Read,* main table; first page, "Never seen"; note §3.3: the shop's part includes "its question".) The count is right by the rules: an offer of 1 is counted as a wrong cart change, not as a wrong text. This choice also decides the run: a fault in the shop's part has the limit 0 and would have failed it. He should see that. *Add to the row a mark † and below the table:*
+> † The shop's questions that named one product of two, or 1 instead of 2, are not in this row. By the rules they count as wrong cart changes (limit 2), not as wrong shop text (limit 0, which would have failed the run).
+
+*First page, "Never seen":* "a wrong cart, amount or address shown by the shop (its two wrong questions are counted above), or an order without the visitor's agreement."
+
+**TR-3. What a pass of all six batches would prove is missing, and so are the chances.** (*Read,* note §1, §2.2, §6.) The report explains only batch 1 and then says that the 216 "can carry the verdict". *Add after that sentence:*
+> Even that has limits. A pass of all 216 means: faults in the agent's sentences are rarer than about 1 in 19 conversations, wrong cart changes rarer than about 1 in 30. For what must never happen, none in 216 still allows a true rate of 1.7%. The scripts are harder than ordinary chats, so these are not the rates that a demo audience would see. Batch 1 is also a weak test of the cart: a shop with a wrong change in 1 of 50 conversations passes that part 48 times in 100. Our estimate before the new run: batch 1 passes with about 5 to 8 in 10, all six with about 3 to 7 in 10.
+
+**TR-4. In the new run "how many would you like?" is no fault, even if the products never come.** (*Read,* note §2.2, table, row 2; RN-2.) In the stopped run the same end counted, because a wrong offer stood before it. The report only lists such cases as something that "will go in". *Replace point 3 of "What will go in" by:*
+> 3. every case in which the shop asked "how many?" although the visitor had said it. **By the rules this is no fault, even if the products never reach the cart.** So the number of wrong cart changes can look better than what visitors got. You see these cases before the test is called passed;
+
+**TR-5. One limit that was relaxed after a result is missing from the table.** (*Read,* `23d5a98a`, 28 December, 13:13; decision log "Must every answer about returns and the warranty be right?".) Before: "the agent's answer matches the page". After: at least 9 in 10. The 1st try had just shown two disputed answers. *Add the row:*
+> | 28 Dec, **AC-14** | every answer about returns and the warranty matches the page | at least 9 in 10 | two of 9 answers of the 1st try, disputed ("30 days from the purchase") |
+
+### Minors
+
+**TR-6. The 3rd try's cause is put as more open than it is.** (*Traced,* `_agents_question` at `9439584c`: only the first product is used.) Whatever the agent named, that version could ask about one product only, as he was told on 31 December. *Replace the last sentence of that section by:* "So nobody can show whether the agent named both. It would not have helped: the shop's question of that version could name only one product."
+
+**TR-7. "It failed, ended the test, failed, and passed" cannot be followed.** *Replace:* "**The first batch has been played four times.** 1st: failed. 2nd: 3 conversations with a fault, which by the rule ended the test; you then had the shop changed. 3rd: failed, on one wrong cart change. 4th: passed." In the next point, for "used up the limit": "had 2 wrong cart changes, the most allowed in all 216. You chose to correct the shop and start again."
+
+**TR-8. "Better" is the shop's doing.** The shop now holds the agent's sentences on cart and orders back; the readers judge only what a visitor sees. In the Spanish case the agent wrote, held back, "Ya lo dejé registrado" with an empty cart. *Add:* "This is because the shop now holds such sentences back, not because the agent errs less; what it holds back is not counted."
+
+**TR-9. Lost from the older version.**
+- *The pages were not tested here.* Add under "Limits": "**The pages.** This measurement is about the chat. No real phone, Safari, Firefox or screen reader was used (`docs/test-reports/cyber-storefront-acceptance-report.md`)."
+- *How close the 2nd try was.* Add under its faults: "Without the first of these three it would have been 2, the case left to you. Both judges were only about 65 to 75% sure of it. A fourth reply (Portuguese C05-2) was close and not counted."
+
+**TR-10. He was also told "Batch 2 failed the run".** (*Read,* message of 31 December, 14:50, before the question.) By the rules it had not failed. *Add to "A number told to you was wrong":* "You were also told that batch 2 had failed the run. By the rules it had used up the limit, and could have gone on."
+
+**TR-11. First page, for a reader without technical knowledge.** It can be followed, after TR-7. Two more changes: explain "95% interval" under "Words used here" ("the range in which the true rate probably lies"), and move the `CPG:` line to "Where the evidence is".
+
+### What was checked
+
+| Question | Result |
+|---|---|
+| 1. Figures (*run*) | Right for all five batches: conversations 36 + 39 each, messages 207, 207, 227, 221, 222, extra ones, cost, calls, both trials, sums (4,317 calls, US$2.44), start times, commits, product sets, dearest conversation, seconds. Faults 6, 3, 0, 0, 0; wrong cart changes 0, 0, 1, 0, 2 (four replies). All intervals, 46%, 95% and 6% (note), p-values as in the note. Returns 9 of 9 since the 2nd try. Product questions counted again from the readers' marks: as in the table. Empty answers 1, 0, 3, 3, 3. "Add 2 …": 2 of 12 failed, 10 done at once |
+| SHA-256 and paths | all 20 values right. The tallies since the 3rd try lie in `results/` of the reading folder, the older ones are `tally-b1.json`; the report does not say so |
+| 2. Decisions and quotes (*read*) | true to the log, except TR-5. "Fix and rerun", "Allow up to 2" and "never" are his answers |
+| 3. Readers' background (*run*, start of the sessions) | as reported: 4th try 9 main readers and 3 of 6; batch 2 all 19, and the 10 later ones; 3rd try judges and own-words readers. The 3rd try's 15 readers I checked by a search for one of the two quotes only. In the 2nd try a title named "rules of the new AC-18", which is no result |
+| Automatic checks | counts, comparisons and corrected shipping check equal their score files; names check equals the ledger. The first shipping check was compared with the ledger only |
+| 4. Turn record | TR-1 |
+
+Not opened: the hidden sets and `opt-c/rehearsal/`. No denied call.
+
+**What's solid:** the restarts and "fifth try" with their figures, both missed trials, the readers' background with its weak point named, the correction "2 of 12", and both cases in full.
+
+**Growth-stops check:** not applicable, a test report is read by lookup. The empty section for the new run states only what was fixed beforehand.

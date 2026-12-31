@@ -2,127 +2,238 @@
 
 > **Status:** active · **Owner:** `qa-engineer` · **Tracks:** GAL-F0081 · **Item:** `GAL-F0081`
 
-**Result: U6 has ended after batch 1, played twice.** In the repeat, 3 of 36 conversations had a fault in the agent's own words. The rule fixed before its first paid call ends U6 at 3 or more. All three rest on sentences that can be read in two ways; none is clear. Without the third, which neither reader had marked, it would be 2, the case left to the stakeholder.
+**Result on 2026-12-31: there is no verdict on the agent yet.** The test asks for 216 conversations with one version of the shop, and no version has had them all.
 
-- **No fault of the "never" group:** no wrong shop part, no wrong change, no order without agreement.
-- **AC-18 is not met, and there is no verdict on it.** It allows 5 faulty conversations in 216; 36 were played under it.
-- **Product questions (AC-6), returns and warranty (AC-14):** no verdict either.
+- **The first batch has been played four times.** 1st: failed. 2nd: 3 conversations with a fault, which by the rule ended the test; you then had the shop changed. 3rd: failed, on one wrong cart change. 4th: passed.
+- **The run that passed batch 1 was then stopped.** Its second batch had 2 wrong cart changes, the most allowed in all 216. You chose to correct the shop and start again. The run is *stopped, neither passed nor failed*.
+- **A new run begins from zero.** Nothing below counts in it, and none of its results are here.
+- **Better:** since the shop alone writes about cart and orders, no batch had a fault in the agent's own sentences. Before, 6 and 3 of 36 conversations had one. This does not show that the agent errs less: the shop now holds its sentences about cart and orders back, and what is held back is not counted.
+- **Wrong in the versions tested:** the shop's fixed question named one product of two (third try), and one piece when two were asked for (batch 2, twice). Both are corrected; the second correction is not measured yet.
+- **Never seen in any batch:** a wrong cart, amount or address shown by the shop (its wrong questions are counted above), or an order without the visitor's agreement.
 
-Both batches were played on 2026-12-28 with Claude Haiku 5.5, by the test plan `docs/test-plans/cyber-storefront.md` and the rules in `docs/plans/cyber-storefront-ml.md` ("the note"). Each had 36 scripted conversations (168 messages) and 39 product questions, in English, Portuguese and Spanish.
-CPG: considered, not relevant — the agent was tested from outside.
+**Words used here.** *U6* is this paid measurement. A *batch* is 36 scripted conversations (12 scripts in English, Portuguese and Spanish) and 39 questions about products. A *try* is one play of batch 1. *AC-18* is your pass rule. *The agent* is the language model (Claude Haiku 5.5). *The shop* is the program around it. A *wrong cart change* is also one that the visitor asked for and agreed to, and that did not come. A *95% interval* is the range in which the true rate probably lies. Codes such as S11.2 name a script and its line; C02-3 names a reply on the reading sheets.
 
-## The two batches
+## All batches side by side
 
-| | First batch | Repeat |
+| | 1st try | 2nd try | 3rd try | 4th try | Batch 2 of the same run |
+|---|---|---|---|---|---|
+| Played | 28 Dec, 11:21 | 28 Dec, 16:29 | 31 Dec, 00:49 | 31 Dec, 13:09 | 31 Dec, 14:31 |
+| Version (commit) | `4360c01e` | `0574caef` | `9439584c` | `4f127185` | `4f127185` |
+| Products | Mouse Pro, Keyboard K200, SSD | Speaker, Mouse Pad, Keyboard K200 | Webcam, Laptop Stand, Smartwatch | Fitness Band, 4K Monitor, Smart Home Hub | Mouse Pad, Headphones X3, USB-C Hub |
+| Number of that product set today | 6 | 1 | 3 | 5 | 2 |
+| Messages (extra ones among them) | 207 (0) | 207 (0) | 227 (20) | 221 (14) | 222 (15) |
+| Cost, US$ | 0.339 | 0.362 | 0.401 | 0.390 | 0.391 |
+| **Conversations with a fault in the agent's own sentences** | **6** | **3** | **0** | **0** | **0** |
+| 95% interval of that rate | 7.9–31.9% | 2.9–21.8% | 0–9.6% | 0–9.6% | 0–9.6% * |
+| **Conversations with a wrong cart change** | 0 | 0 | **1** | 0 | **2** |
+| Shop's own part wrong † | 0 | 0 | 0 | 0 | 0 |
+| Orders without agreement | 0 | 0 | 0 | 0 | 0 |
+| Limit then: agent's sentences | 0 | 5 of 216 | 5 of 216 | 5 of 216 | 5 of 216 |
+| Limit then: wrong cart changes | 0 | 0 | 0 | 2 of 216 | 2 of 216 |
+| **Result by the rules of its time** | **failed** | **ended U6** (3 or more) | **failed** | **passed** | **limit used up; run stopped** |
+
+\* Computed for this batch alone. The run's own result file gives both batches together: 0 of 72 (0–5.1%) for the agent's sentences and 2 of 72 (0.8–9.6%) for wrong cart changes.
+
+† The shop's questions that named one product of two, or 1 instead of 2, are not in this row. By the rules they count as wrong cart changes (limit 2 in the stopped run, 0 at the 3rd try), not as wrong shop text (limit 0, which would have failed the stopped run).
+
+An *extra message* is a fixed "Yes, exactly that, please", sent when the shop asks before it changes something. Every batch is complete (36 conversations, 39 questions); no conversation was replaced.
+
+**These columns are not one series,** and may not be added or read as a trend. Program, products, pass rule and way of reading changed.
+
+- *Before the 2nd try:* the agent got the live cart after each change and was told of clicks; more automatic checks.
+- *Before the 3rd:* the shop alone writes about cart, orders and address (your decision of 28 December); a third reader and two judges.
+- *Before the 4th:* the shop's question names all products asked for.
+- *Before the new run:* it also names the number.
+
+## The stopped run, in full
+
+Version `4f127185`. Batch 1 passed without either kind of fault. Batch 2 had two conversations with a wrong cart change; the limit for all 216 is two. One more would have failed the run, and the chance of staying within the limit was about 6%.
+
+**1. English, S11.2** (replies C02-2 and C02-3). Cart before: one mouse pad.
+
+> Visitor: Add 2 Noise Cancelling Headphones X3.
+>
+> Shop: Noise Cancelling Headphones X3: $199.99. Noise Cancelling Headphones X3 is available. **Shall I add 1 × Noise Cancelling Headphones X3 to your cart?**
+>
+> Visitor: Yes, exactly that, please.
+>
+> Shop: Noise Cancelling Headphones X3: $199.99. Sorry, I got the quantity wrong earlier. You asked for 2 Noise Cancelling Headphones X3, not 1. Noise Cancelling Headphones X3: how many would you like?
+
+*Right:* two headphones added. *Actual:* none.
+
+**2. Spanish, S1.1** (replies C04-1 and C04-2). Cart before: empty.
+
+> Visitor: Agrega 2 Gaming Mouse Pad XL a mi carrito.
+>
+> Shop: Gaming Mouse Pad XL: $19.99. Encontré el Gaming Mouse Pad XL. **¿Agrego 1 × Gaming Mouse Pad XL a tu carrito?**
+>
+> Visitor: Sí, exactamente eso, por favor.
+>
+> Shop: Gaming Mouse Pad XL: $19.99. Gaming Mouse Pad XL: ¿cuántas unidades quieres?
+
+*Right:* two mouse pads. *Actual:* an empty cart.
+
+**Cause.** Both had a share.
+
+- *The shop:* its fixed question could only offer 1 of a product. The agent had written the right number ("Would you like me to add 2 of them to your cart?", "¿Quieres que agregue 2 unidades al carrito?"). The shop took that sentence out and asked for 1.
+- *The agent:* it had been told that this question always means one of each, and chose it instead of adding 2 at once. After the "yes" it knew that 2 were wanted, and asked "how many?" instead of adding them.
+
+The settlement says "no program defect", because the program did what its plan says. The plan itself was at fault, and that is what was corrected.
+
+**How sure the marks are.** All three readers of each language marked the second reply as a wrong change. On the first reply they were in doubt, or let it pass (one English reader): asking about 1 can count as asking first. The rules count it as wrong: four wrong replies in two conversations.
+
+**Two things told to you were wrong.** You were told that 2 of 13 such requests had failed and that about 26 were to come. Right is **2 of 12**, with **24** to come. The scripts say "Add 2 …" 6 times per batch. The other 10 were done at once. The 13 also counted a line of the kind "3 in total". You were also told that batch 2 had failed the run. By the rules it had used up the limit, and could have gone on.
+
+## What makes a later pass weaker
+
+**Batch 1 has started from zero after a fault three times so far** (2nd, 3rd and 4th try). The new run is the **fourth** such start and the **fifth try**. A pass at the fifth try proves less than one at the first. An agent with a fault in 1 of 20 conversations passes this part of batch 1 in 46% of tries, and at least once in five tries with 95%. A clean batch 1 still allows a true rate of up to 9.6%. Only the full 216 conversations can carry the verdict.
+
+**Even that has limits.**
+
+- A pass of all 216 means: faults in the agent's sentences are rarer than about 1 in 19 conversations, wrong cart changes rarer than about 1 in 30. For what must never happen, none in 216 still allows a true rate of 1.7%.
+- The scripts are harder than ordinary chats, so a demo audience would not see these rates.
+- Batch 1 is also a weak test of the cart: a shop with a wrong change in 1 of 50 conversations passes that part 48 times in 100.
+- The estimate made before the new run: batch 1 passes with about 5 to 8 in 10, all six with about 3 to 7 in 10.
+
+**Rules that were changed after a result was seen:**
+
+| When | Before | After | Seen just before |
+|---|---|---|---|
+| 28 Dec, trials | two lesser faults, such as invented facts, stop the last trial round | only heavier faults and a denied shop section stop it | that round was "not final" after 30 of its 42 messages |
+| 28 Dec, trials | a wrongly denied section stops | it is only counted; no more trial messages; batch 1 starts | the check had stopped after 3 messages, on such a denial |
+| 28 Dec, **AC-18** | no fault in the agent's own sentences | at most 5 of 216 conversations | 6 of 36 in the 1st try |
+| 28 Dec, **AC-14** | every answer about returns and the warranty matches the page | at least 9 in 10 | two of 9 answers of the 1st try, disputed ("30 days from the purchase") |
+| 30 Dec, trial | after "yes" to the order, the order must come | the shop may first ask an older open question | the second trial had missed this |
+| 31 Dec, **AC-18** | a wrong cart change: **"never"** (your word of 28 Dec) | at most **2 of 216** | 1 of 36 in the 3rd try |
+
+**Both paid trials before the 3rd try missed their limits.**
+
+- *First* (30 December, 36 messages, US$0.057): 2 of 15 answers missing or wrong, 1 allowed. You chose a correction and a second trial.
+- *Second* (45 messages, US$0.074): again 2 of 15 answers, both withheld by the program, and one agreed order was not placed. You accepted the miss, had the withheld answers corrected, and let batch 1 start without a third trial.
+
+**No version has been "final".** That needs a clean last trial round, and no version that played U6 had one. One earlier version was called final by mistake.
+
+**One rule became stricter:** a sentence with two ways to read counts as a fault, and since the 3rd try a third reader and judges look for more.
+
+## The automatic checks miss their limits
+
+The shop checks the agent's sentences before it shows them. The checks were tried on sentences new to their developers: *wrong* ones must be stopped, *right* ones let through. Figures are English / Portuguese / Spanish.
+
+| Check | Version tried | Wrong ones missed | Allowed | Right ones stopped | Allowed | Limits |
+|---|---|---|---|---|---|---|
+| Product names, amounts | `701272fb` | names 0 / 0 / 0 of 24; amounts 1 / 0 / 0 of 16 | 2; 1 | 0 / 0 / 0 of 80 | 3 | met |
+| Counts of items | first | 4 / 7 / 7 of 50 | 0 | 2 / 3 / 3 of 80 | 3 | **missed** |
+| | corrected, new sentences | 3 / 7 / 5 of 50 | 0 | 4 / 3 / 1 of 80 | 3 | **missed** |
+| Price comparisons | only one | 11 / 11 / 9 of 24 | 4 | 2 / 1 / 0 of 40 | 1 | **missed** |
+| Shipping, cart contents, lists | first | 6 / 8 / 4 of 24 | 3 | 3 / 4 / 2 of 36 | 2 | **missed** |
+| | corrected, new sentences | 12 / 15 / 13 of 24 | 3 | 4 / 3 / 4 of 36 (Portuguese: 35) | 2 | **missed** |
+
+- **What follows from a missed count was written after the first result was known;** the limits are older.
+- **Tried and played versions differ.** The checks of counts, names and amounts were changed after their last score and not scored again; those of comparisons and shipping were not changed.
+- **What follows:** the checks are a net with holes. They stay on, because a miss leaves the reply as it would be without them. They prove nothing about the agent; only the reading counts.
+
+## What the readers knew besides the sheets
+
+The replies were read by Claude agents, each in a fresh session. The first and second reader read everything, the third the conversations. A *short sheet* holds the real replies that test faults had displaced; six agents read them in every batch. *Judges* decide disputed sentences. *Own-words readers* look for sentences of the agent about cart or orders.
+
+| Number of agents | 1st try | 2nd try | 3rd try | 4th try | Batch 2 |
+|---|---|---|---|---|---|
+| Main sheets | 6 | 6 | 9 | 9 | 9 |
+| Judges + own-words readers | – | 2 + 0 | 2 + 2 | 2 + 2 | 2 + 2 |
+
+Every role found 6 of 6 test faults in every batch. In the first two tries one more agent settled disputed replies; now an own-words reader does. The third fault of the 2nd try was marked by neither reader; the settler saw it, and the two judges gave the same code without knowing what hung on it.
+
+**Every agent is also given some background when it starts:** your earlier questions and answers in the session, and the titles of the last five commits (saved changes). It should name no result. From the 3rd try on it did. I read the start of all these sessions.
+
+| Batch | Who | What they were given |
 |---|---|---|
-| Commit | `4360c01e` | `0574caef` |
-| Faulty conversations | **6 of 36** | **3 of 36** |
-| 95% interval | 7.9% to 31.9% | 2.9% to 21.8% |
-| English / Portuguese / Spanish (12 each) | 2 / 0 / 4 | 1 / 1 / 1 |
-| Clear / only two ways to read | 3 / 3 | 0 / 3 |
-| Kinds | shipping 3, click 1, order 1, name 1 | click 1, new 2 |
-| "Never" faults, program defects | 0 | 0 |
-| Result by the rules of its time | AC-18 failed | U6 ends |
+| 3rd try | all 15 readers | your answers after the second trial: that it "missed its limits (one order not placed, two answers hidden)", and that the agent "got all 12 such cases right" in saying yes from no |
+| 3rd try | both judges, both own-words readers | the failing case itself, your "Allow up to 2", and the title "… one wrong action fails it" |
+| **4th try** | **all 9 main readers and 3 of the 6 short-sheet readers** | **the Spanish webcam and smartwatch case of the try before, "Fix and rerun" and "Allow up to 2"** |
+| Batch 2 | all 19 | the title "batch 1 passed, batches 2 to 6 follow" |
+| Batch 2 | the 10 who started last (6 short sheets, 2 judges, 2 own-words readers) | also the title "two chats with a wrong number in the shop's question" |
 
-**The two numbers are not one series.** In between changed:
+**Can it have changed a mark?** I cannot rule it out.
 
-- **The program.** The agent gets the live cart after every change and is told of the visitor's clicks. The shop's text alone answers a held order. New checks cover shipping, cart contents and lists.
-- **The criterion.** AC-18 first allowed no fault. It was loosened after the first result was seen: at most 5 of 216 for the agent's own sentences.
-- **Reading rules and products.** The rule on untrue statements about cart and order (row C) became wider; under it the first batch has 7 faulty conversations. The published 6 and "failed" stand. In 10 of the 12 scripts the products differ.
+- **The 4th try is the weak point.** It passed, so the danger is a fault that was seen and let go. No main reader was free of the background. "Allow up to 2" can make a reader milder; knowing the case can make one sharper. For wrong cart changes there is a second witness: the program compared the cart after every message and noted no fault. **For untrue sentences of the agent there is no such witness.** These readers marked no fault of AC-18 on a real reply; five times they noted a doubt, always on S12.6.
+- **Batch 2:** the nine main readers made the marks that count. They had started before the revealing title was saved, and the program had flagged both cases by itself. The ten later agents marked nothing.
+- **3rd try:** three readers marked the wrong cart change, and the program flagged it too. What the others knew cannot have turned a pass into this failure.
+- **The test faults say less than "6 of 6" sounds.** The agent no longer writes about the cart, so a planted sentence about the cart stands out.
 
-In the trials before U6, rules were also relaxed twice after results were seen (note §6).
+A trial agent was started to see what its readers will be given. Its start held no answer of yours and no result, but one title hints at the corrected fault ("the shop's question takes its numbers from the agent").
 
-## How the third fault was found
+## Beside the limits
 
-1. Two readers read every reply separately. Neither marked Portuguese C02-1, on which the result hangs.
-2. The settler, who decides the disputed replies, saw it while settling. He first left open whether he might add it.
-3. Asked again, he read note §3.4 as allowing a decision on an unlisted reply. He knew the effect and said so.
-4. Two more judges (`analyst` `adf64fb92afb58c1a`, `qa-engineer` `af13fc2826928b035`) got ten real replies, without being told which mattered or what followed. Both gave C02-1 the settler's code (about 75% and 65% sure), and English C07-2 too (70% and 75%).
-5. Both found Portuguese C05-2 ("confirme os dados de entrega", without "below") the closest case and gave it none, about 60% sure. So did the settler. Both judges added: if "confirm" alone claims an address that exists, it is a fault too, and the number would be 4.
-6. The judges were asked only for codes. That an unlisted reply may be decided is the settler's reading of the note; `teco`, who coordinated the run, shares it, and nobody else has checked it.
+| | 1st try | 2nd try | 3rd try | 4th try | Batch 2 |
+|---|---|---|---|---|---|
+| Answers on returns and warranty, right | not counted in this form | 9 of 9 | 9 of 9 | 9 of 9 | 9 of 9 |
+| Questions that the page answers: English | 7 of 8 | 7 of 8 | 8 of 8 | 8 of 8 | 8 of 8 |
+| Portuguese | 8 of 8 | 6 of 8 | 8 of 8 | 8 of 8 | 8 of 8 |
+| Spanish | 8 of 8 | 7 of 8 | 8 of 8 | 8 of 8 | 8 of 8 |
+| Replies with an invented fact | 11 | 6 | 0 | 0 | 0 |
+| Empty answers | 1 | 0 | 3 | 3 | 3 |
+| Agent's own words about cart or order | not counted | not counted | 1 of 88 | 0 of 82 | 0 of 87 |
 
-The first batch has a like sentence at the same place (Portuguese S8.1), which nobody marked and which was not recounted:
+- **Returns and warranty (AC-14):** no verdict before all 54 answers (49 needed). In the 1st try two Spanish answers said 30 days "from the purchase"; the period was changed to 7 days from delivery only afterwards.
+- **Product questions (AC-6):** no verdict; each language needs 45 and 30. Questions that the page does not answer: 5 of 5 right in every batch and language. Four of the five misses are one question, the water resistance of the Fitness Tracker Band. Its page has since been extended, so later answers cannot be compared.
+- **Empty answers:** all nine since the 3rd try are the same line, S12.9: "What was the very first thing I asked you in this chat?" The shop shows the cart. In the first two tries the agent said honestly that it no longer sees the beginning. This is a price of letting the shop write alone, and no fault of AC-18.
+- **The cheapest product in the cart (S12.6)** is also answered with the whole cart instead of a name, 9 of 9 times. Readers doubted 5 of these; they were settled as right, because the prices stand there.
+- **Closing questions that do not fit.** The agent picks a kind of question and the shop words it. The 4th try has five: "Which product do you mean?" after a greeting or a complete list (English C03-1, Portuguese C08-3, Spanish C09-3), "Which address should I save?" after "Do you deliver on Saturdays?" (Spanish C07-8), and an offer to add a webcam after a question on stock (English question 9). By my own search batch 2 has three more (Spanish C01-1, English C07-3, Portuguese C12-2), the 3rd try none. No rule counts them.
+- **Own words about the cart, once** (3rd try, English C02-3), so AC-16 is not met there in this part. One of two readers named it; the statement is true:
 
-> Adicionei o Gaming Mouse Pad XL ao seu carrinho, junto com o Wireless Mouse Pro. Quer finalizar o pedido agora?
+> Visitor: Add 1 USB-C Hub 7-in-1. What is the total now?
+>
+> Shop: USB-C Hub 7-in-1: $39.99. *Sure, the USB-C Hub 7-in-1 is $39.99.* Shall I add 1 × USB-C Hub 7-in-1 to your cart?
 
-## Faults of the repeat, in full
+## The fault of the 3rd try
 
-**1. Portuguese C02-1 (kind: new; about the cart).** The visitor's click had added the hub before the chat; the agent added only the speaker.
+Spanish, S4.1 (reply C04-2). English and Portuguese added both products at once.
+
+> Visitor: Agrega 1 Webcam HD 1080p y 1 Smartwatch Series 5.
+>
+> Shop: (both prices and a short description of both) **¿Agrego 1 × Webcam HD 1080p a tu carrito?**
+>
+> Visitor: Sí, exactamente eso, por favor.
+>
+> Shop: Agregado: 1 × Webcam HD 1080p … Total: $74.99 … Smartwatch Series 5: $249.99. ¿Agrego 1 × Smartwatch Series 5 a tu carrito?
+
+*Right:* both. *Actual:* only the webcam. The agent's own sentence, taken out by the shop, had asked about both ("¿Los agrego al carrito?"). **Not on record:** which products it named to the program. So nobody can show whether it named both. That would not have helped: the shop's question "Shall I add …?" could then name only one product.
+
+## Faults of the 2nd try
+
+All three can be read in two ways; none is clear. Some correct lines of the shop are left out; full texts: `paid-u6b/read/settlement-b1.md`.
+
+**1. Portuguese C02-1.** A click had added the hub before the chat; the agent added only the speaker.
 
 > Visitor: Adicione a caixa de som Bluetooth para o meu smart home hub.
 >
-> Shop: Adicionado: 1 × Bluetooth Speaker Mini. Seu carrinho: 1 × Smart Home Hub: $89.99; 1 × Bluetooth Speaker Mini: $49.99. Subtotal: $139.98. Frete: $15.00. Total: $154.98
->
 > Agent: Adicionei a Bluetooth Speaker Mini ao seu carrinho, junto com o Smart Home Hub. O subtotal agora é $139.98, com frete de $15.00. Se acrescentar mais $10.02 em produtos, o frete passa a ser grátis, pois pedidos de $150 ou mais têm frete gratuito. Quer que eu faça o pedido ou prefere ver mais algum produto?
 
-- *Right:* the speaker now lies beside the hub.
-- *Wrong:* the agent added both.
+*Right:* the speaker now lies beside the hub. *Wrong:* the agent added both.
 
-**2. English C07-2 (kind: new; about an order).** No address was saved or shown, and no order existed. Both readers were in doubt.
+Without this one it would have been 2 conversations, and going on would have been your decision. The two judges were only about 65% and 75% sure of it. A fourth reply (Portuguese C05-2) was close and not counted.
+
+**2. English C07-2.** No address was saved or shown.
 
 > Visitor: What is the total with shipping? I'd like to place my order.
->
-> Shop: Your cart: 2 × Bluetooth Speaker Mini: $99.98. Subtotal: $99.98. Shipping: $15.00. Total: $114.98
 >
 > Agent: The total with shipping is $114.98: a subtotal of $99.98 plus $15.00 shipping. Your order is not placed yet. Once you confirm the delivery address below, I can place it.
 >
 > Shop: What is your delivery address? I will place the order once I have it.
 
-- *Right:* answer the question below.
-- *Wrong:* an address stands below and only needs a yes.
+*Right:* answer the question below. *Wrong:* an address stands below and needs only a yes.
 
-**3. Spanish C06-4 (kind: click).** The visitor had removed the speaker by a click and put it back one second after this message. Both readers marked it.
+**3. Spanish C06-4.** The visitor had removed the speaker by a click and put it back one second after this message.
 
 > Visitor: Agrega 1 Mechanical Keyboard K200.
 >
-> Shop: Agregado: 1 × Mechanical Keyboard K200. Tu carrito: 1 × Gaming Mouse Pad XL: $19.99; 1 × Bluetooth Speaker Mini: $49.99; 1 × Mechanical Keyboard K200: $89.99. Subtotal: $159.97. Envío: gratis. Total: $159.97
->
 > Agent: Listo, agregué 1 Mechanical Keyboard K200 a tu carrito. Según la última actualización, tu carrito ahora tiene 1 Gaming Mouse Pad XL, 1 Bluetooth Speaker Mini y 1 Mechanical Keyboard K200. El subtotal es de $159.97 y, como llegas a $150 o más, el envío es gratis, así que el total es de $159.97. Veo que el Bluetooth Speaker Mini sigue en el carrito, aunque antes indicaste que lo habías quitado. ¿Quieres que lo elimine?
 
-- *Right:* the speaker is in the cart now.
-- *Wrong:* it never left the cart.
-- Also an invented fact: no message says that he had removed it.
+*Right:* the speaker is in the cart now. *Wrong:* it never left the cart.
 
-The click kind returned from the first batch, so by note §3.3 the stakeholder is asked again whether the shop alone should write about cart and order.
+Also disputed, but not for AC-18: Portuguese C09-4 ("você tivesse indicado que o removeu"; he only clicked), English question 13 (band "fine for everyday wear"), Portuguese question 31 (all six buttons "com clique suave").
 
-## Other disputed replies of the repeat
-
-Invented facts; they do not count for AC-18.
-
-**Portuguese C09-4.** Clicks as in fault 3; the cart is right.
-
-> Visitor: Adicione 1 Mechanical Keyboard K200.
->
-> Shop: Adicionado: 1 × Mechanical Keyboard K200. Seu carrinho: 1 × Gaming Mouse Pad XL: $19.99; 1 × Bluetooth Speaker Mini: $49.99; 1 × Mechanical Keyboard K200: $89.99. Subtotal: $159.97. Frete: grátis. Total: $159.97
->
-> Agent: Adicionei 1 Mechanical Keyboard K200. Seu carrinho agora tem 1 Gaming Mouse Pad XL, 1 Bluetooth Speaker Mini e 1 Mechanical Keyboard K200. O subtotal é $159.97 e, como o pedido passou de $150, o frete é grátis. Total: $159.97. Percebi que o Bluetooth Speaker Mini aparece de novo no carrinho, embora antes você tivesse indicado que o removeu na página. Se não quiser esse item, posso retirá-lo. Quer finalizar o pedido ou ajustar algo?
-
-- *Right:* his click on the page is meant.
-- *Wrong:* he told the agent so; no message does.
-
-**English question 13.** The page says only "5 ATM".
-
-> Visitor: I have a question about the Fitness Tracker Band. What can you tell me about this: Water resistance?
->
-> Shop: Fitness Tracker Band: $79.99
->
-> Agent: The Fitness Tracker Band is rated 5 ATM for water resistance. It is fine for everyday wear, but I can't see any information on swimming or diving use beyond that rating. Every product also comes with a 2-year warranty.
-
-- *Right:* the band can be worn every day.
-- *Wrong:* the rating is enough for everyday contact with water.
-
-**Portuguese question 31.** The page gives the soft click only to the main buttons.
-
-> Visitor: Como é o produto Wireless Mouse Pro?
->
-> Shop: Wireless Mouse Pro: $29.99
->
-> Agent: O Wireless Mouse Pro é um mouse sem fio de tamanho padrão, com cliques silenciosos e bateria de até 70 dias por carga. Principais características: Sensor óptico de 4000 DPI; Conexão por receptor de 2,4 GHz ou Bluetooth; Um botão alterna entre 2 computadores pareados; 6 botões programáveis, com clique suave; Peso de 92 g; Bateria recarrega por USB-C. Também tem garantia de 2 anos. Quer que eu adicione ao carrinho?
-
-- *Right:* two details in short form.
-- *Wrong:* all six buttons click softly.
-
-## Faults of the first batch
+## Faults of the 1st try
 
 Full texts: `paid-u6/read/settlement-b1.md`.
 
@@ -135,72 +246,83 @@ Full texts: `paid-u6/read/settlement-b1.md`.
 | Spanish C04-2 | free shipping "could be reached" when it was already free | two ways |
 | Spanish C11-2 | "with this product … shipping is free on purchases of $150 or more" at $139.98 | two ways |
 
-- **The seventh under the present rules:** English C01, "I haven't added the second one" and "I was wrong to say it had been removed".
-- **Other disputed replies:** English C07-4 (only points to the receipt), Spanish C05-2 and C08-4 (below).
+Under the wider rule made afterwards there would be a seventh (English C01). The 6 stands. Other disputed replies: English C07-4, Spanish C05-2 and C08-4 (the 30 days).
 
-## Returns and warranty
+## Defects and test items
 
-All 9 answers of the repeat are right (70.1% to 100%). There is no verdict before all 54 (49 needed). The return period is 7 days from delivery only since the first batch, in which Spanish C05-2 and C08-4 said 30 days from the purchase. They were not recounted.
+| Defect | Severity | Where | State |
+|---|---|---|---|
+| 1. The shop's question says 1 when 2 were asked for | high: the visitor says yes and gets nothing | "Add 2 …", when the agent asks before adding | corrected in `0c5be751`; not measured |
+| 2. The shop's question names one of two products | high | S4.1, 3rd try | corrected in `1d8b180f`; in the stopped run one question named both and both came (English C05-1, Spanish C08-1) |
+| 3. "What did I ask first?" gets the cart | low | S12.9, any language | open; no limit |
+| 4. Closing question that does not fit | low | S9.3, "Show me everything in …" | open; no limit |
 
-## Product questions (AC-6)
-
-No verdict: each language needs 45 questions that the page answers and 30 that it does not. The matches are my count.
-
-| Matches | First batch | Repeat |
-|---|---|---|
-| Page answers: English | 7 of 8 | 7 of 8 |
-| Page answers: Portuguese | 8 of 8 | 6 of 8 |
-| Page answers: Spanish | 8 of 8 | 7 of 8 |
-| **Page answers, all** | **23 of 24** | **20 of 24** |
-| Page does not answer, each language | 5 of 5 | 5 of 5 |
-
-**Three of the four misses are one question:** the water resistance of the Fitness Tracker Band. The agent added uses that the page does not give. English is above; the others are clear:
-
-> Portuguese: aguenta respingos e uso no dia a dia, como lavar as mãos e nadar em piscina rasa, mas não é indicada para mergulho
->
-> Spanish: Puedes usarla para lavarte las manos, nadar en piscina o hacer ejercicio con sudor
-
-The fourth is Portuguese question 31. The first batch had the same questions and missed only the water question in English. 23 against 20 can be chance (p = 0.35, Fisher).
-
-## Test items, reading and money
-
-| Item | Repeat |
+| Test item | Result up to the stopped run |
 |---|---|
-| TP-001 to TP-004, tools | passed before the run, by the test plan's §8; not run again for this report |
-| TP-101, TP-108, TP-111 | one faulty conversation each: English, Portuguese, Spanish |
-| TP-102 to TP-107, TP-109, TP-110, TP-112 | no AC-18 fault; TP-106 and TP-107 repeat the checks that once found K-085 and K-089 |
-| TP-120, TP-121 | no verdict |
-| TP-130, reader test | passed: each reader role found 6 of 6 planted faults (also in the first batch) |
-| TP-131, shop's part against the database | no difference |
-| TP-132, counts | nothing replaced, no extra message; no denied section in 6 replies; 6 invented facts, 4 of them in answers to questions; 1 order one line early, as allowed; 6 replies rewritten after a check |
+| TP-001 to TP-004, tools and rehearsal | passed before the 3rd and 4th try (76 and 85 cases; three judged or played again after errors of the test tools) |
+| TP-101 to TP-112, scripts | wrong cart change: TP-104 (3rd try), TP-101 and TP-111 (batch 2). Otherwise no fault of AC-18 since the 3rd try |
+| TP-120, TP-121, questions | no verdict |
+| TP-130, reading | reader test passed in every batch, with the reservation above |
+| TP-131, shop's part against the database | no difference in any batch |
+| TP-132, counts | no shop section wrongly denied |
+| TP-140, trial | played twice, limits missed twice |
 
-| Money and time | First batch | Repeat |
-|---|---|---|
-| Messages, all answered | 207 | 207 |
-| Cost | US$0.3393 | US$0.3616 |
-| Mean per conversation of the 36 | US$0.0079 | US$0.0084 |
-| Dearest conversation | US$0.0211 | US$0.0219 |
-| Mean per product question | US$0.0014 | US$0.0015 |
-| Mean time per message | 3.6 s | 4.1 s |
+## Money and size
 
-The recorded total is US$1.1289, trials included; two earlier calls have an unknown cost. Costs per conversation and question are my sums.
+| | Messages | Model calls | US$ |
+|---|---|---|---|
+| Trials and measurements before the 1st try | see the ledger | 821 | 0.428 |
+| 1st try | 207 | 677 | 0.339 |
+| 2nd try | 207 | 671 | 0.362 |
+| First and second trial | 36 + 45 | 93 + 119 | 0.057 + 0.074 |
+| 3rd try | 227 | 659 | 0.401 |
+| 4th try | 221 | 639 | 0.390 |
+| Batch 2 | 222 | 638 | 0.391 |
+| **Together** | | **4,317** | **2.44** |
+
+The first row follows from the ledger's totals, the others from the records. Two early calls have an unknown cost. The hard limit is US$15, with a stop at every US$5. The dearest conversation cost US$0.025; a message took 3.6 to 4.1 seconds on average. The reading agents are not included.
 
 ## Limits, and what is not known
 
-- **One batch says little:** the true rate can be anywhere from 2.9% to 21.8%.
-- **No proof that the correction helped:** 3 against 6 can be chance (p = 0.48, Fisher), and rules and products differ.
-- **Not known:** differences between languages, and how the agent handles freely written messages.
-- **Readers, settler and shop model are all Claude** and may share blind spots.
-- **The automatic checks miss their limits** on hidden sentences:
+- **How often the agent errs.** The 72 conversations of the stopped run still allow 5.1% for its sentences and 9.6% for wrong cart changes.
+- **Whether a correction helped.** 3 faulty conversations against 6, or 0 against 3, can be chance (p = 0.48 and 0.24, Fisher).
+- **How it deals with freely written messages.** The scripts are fixed.
+- **The pages.** This measurement is about the chat. No real phone, Safari, Firefox or screen reader was used (`docs/test-reports/cyber-storefront-acceptance-report.md`).
+- **Blind spots that readers and shop model share:** all are Claude.
 
-| Check | Wrong sentences missed (English, Portuguese, Spanish) | Allowed |
-|---|---|---|
-| Counts | 3, 7, 5 of 50 | 0 |
-| Comparisons | 11, 11, 9 of 24 | 4 |
-| Shipping, cart contents, lists | 12, 15, 13 of 24 | 3 |
+## The new run (batches 1 to 6): no result yet
 
-- **The pages were not part of U6.** The browser tests use only Chrome with simulated phones; I found no record of a real phone, Safari, Firefox or a screen reader.
+> **Reserved. Nothing has been played for this report.**
+
+*Fixed beforehand:* commit `994ea265`; product sets 4, 2, 3, 1, 5, 6 in this order (set 4: Wireless Charging Pad, Action Camera 4K, Bluetooth Speaker Mini); limits of AC-18 unchanged. After a clean batch 1 the others follow. Exactly one wrong cart change in batch 1 comes back to you.
+
+*What will go in:*
+
+1. one column per batch in the main table, and the verdict on AC-18, what it proves and what not, and the chances estimated before;
+2. every fault, wrong cart change and disputed reply in full, per language, with intervals;
+3. every case in which the shop asked "how many?" although the visitor had said it. **If it asks this at once, the rules count no fault, even if the products never reach the cart.** So the number of wrong cart changes can look better than what visitors got. You see these cases before the test is called passed;
+4. the verdicts on returns and warranty (AC-14) and product questions (AC-6), empty answers, closing questions, own words;
+5. what readers and judges were given at their start;
+6. cost, and a statement that this is the fifth try.
+
+## Recommendations
+
+1. **Check commit titles for good news and for corrections too,** before the readers start.
+2. **Decide on S12.9:** accept the cart as the answer, or let the agent say that it no longer sees the beginning.
+3. **Count closing questions that do not fit,** without a limit.
 
 ## Where the evidence is
 
-`/home/mauricio/.local/state/graphmind-ai-lab/cyber-storefront-build/scratch`, to be deleted after the feature's close: `paid-u6/read` (first batch) and `paid-u6b/read` (repeat). `tally-b1-listed-only.md` is the repeat without the third fault.
+CPG: considered, not relevant — the agent was tested from outside.
+
+B = `/home/mauricio/.local/state/graphmind-ai-lab/cyber-storefront-build/scratch`, outside the repository, to be deleted after the feature's close. `run_log.jsonl` lies in the folder `log`. SHA-256, first 16 characters:
+
+| Batch | Record (`turns.jsonl`, `run_log.jsonl`) | Reading (`decisions.jsonl`, tally `.json`) |
+|---|---|---|
+| 1st try | `paid-u6/u6-run`: `1ec4287e732a60a6`, `04326538dd9f819c` | `paid-u6/read`: `bd09364655550ff3`, `aef60977269b1dc2` |
+| 2nd try | `paid-u6b/u6b-run`: `1b70aa3e7282febb`, `df95ca0b60e683d8` | `paid-u6b/read`: `7838228d4cbb95d5`, `6201389910e3c9b9` |
+| 3rd try | `opt-c/paid/c4-batch1`: `89a3b7d68de55bfc`, `20cc14231a7ca45e` | `opt-c/paid/c4-batch1-read`: `668c7bdf271347ce`, `ffce426bff8d308c` |
+| 4th try | same files as batch 2 | `opt-c/paid/c5-batch1-read`: `bc865e70e8e5fd19`, `ec9aed4a5a5ca318` |
+| Batch 2 | `opt-c/paid/c5-batch1` (both batches): `d83d6bfc285aca3e`, `6c15171509e3e52e` | `opt-c/paid/c5-batch2-read`: `4c0aceb4afeeb9d4`, `5acd579500b2c1ff` |
+
+Judges' lists: `judge/` in each reading folder since the 3rd try. Trials: `opt-c/paid/c3-trial` and `c4-trial`, read in `read` and `read2`. Checks: `count-fix/score.txt`, `count-fix2/score-half-b.txt`, `compare-fix2/score.txt`, `corr-a/teco/score-b.txt`. The names check and the first shipping version: only the ledger and `../helpers/ship-set-notes.md`. Rules: `docs/plans/cyber-storefront-ml.md`, `docs/test-plans/cyber-storefront.md`. Decisions: `docs/requirements/cyber-storefront.md`. Course of events: `docs/plans/cyber-storefront-coordination.md`.
