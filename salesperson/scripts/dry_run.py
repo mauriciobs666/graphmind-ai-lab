@@ -303,6 +303,15 @@ def _compare_turn(problems: _Problems, where: str, message_id: str, rows: dict, 
     problems.same(where, "texts that were not written again", len(finals), len(spoken))
     for r, c in zip(spoken, finals):
         own = _flat(_without_labels(c))
+        # `cutEnd` has a line for each "so I can't add one to your cart", which stood before the mark that ends its
+        # sentence, and then the end of the text.
+        ends = [line for line in (c["cutEnd"] or "").splitlines() if line.strip()]
+        while ends and not own.endswith(_flat("\n".join(ends))):
+            before, found, behind = own.partition(_flat(ends[0]))
+            if not found or found[-1] in ".!?":
+                break
+            own, ends = before.rstrip() + behind, ends[1:]
+        c = {**c, "cutEnd": "\n".join(ends) or None}
         for part, whole in (("cutEnd", False), ("leftOut", True)):
             if c[part] is not None:
                 if not (own == _flat(c[part]) if whole else own.endswith(_flat(c[part])) and own != _flat(c[part])):

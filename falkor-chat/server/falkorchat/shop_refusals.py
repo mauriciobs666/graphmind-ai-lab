@@ -7,7 +7,9 @@ finalizar", "¿Por qué no?"). What is not known is no refusal: a yes that is he
 and a no that is missed is left to the agent.
 
 A pause counts: "No, confirme" and "Não, finalize" order what "no confirme" and "não finalize"
-refuse, and people leave the comma out. Such forms are therefore not listed.
+refuse, and people leave the comma out. Such forms are therefore not listed, except those with
+"want" ("não quero finalizar", "no quiero confirmar el pedido"): without the comma they are the
+ordinary way to say no.
 """
 
 from __future__ import annotations

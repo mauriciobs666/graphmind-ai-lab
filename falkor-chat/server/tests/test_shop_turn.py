@@ -1723,6 +1723,61 @@ def test_a_no_is_not_asked_again_whatever_else_is_called(shop, steps):
     assert shop.orders == []
 
 
+PROFILE = [("get_profile", {})]
+#: A no with something else in it is no answer to the question for the order.
+NO_AND_MORE = {"en": "No, what do I have in it?", "pt-BR": "Não, o que tem nele?",
+               "es": "No, ¿qué tiene?"}
+
+
+def _order_question(shop):
+    return shop_replies.order_question(shop.address, shop.language)
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+@pytest.mark.parametrize("address", [ADDRESS, None], ids=["address", "no address"])
+@pytest.mark.parametrize("look", [VIEW, PROFILE], ids=["cart", "address"])
+def test_after_a_no_a_look_alone_does_not_bring_the_question_back(
+        catalogue, checks, look, address, language):
+    shop = Shop(catalogue, checks, language)
+    _open_question(shop, address=address)
+    shown = (shop_replies.cart_block(shop.services.get_cart(shop.ctx), language) if look is VIEW
+             else shop_replies.address_block(address, language))
+    assert shop.say(NOES[language], look, "Done.") == shown
+    [reply] = shop.record.of("reply")
+    assert (reply["question"], reply["alone"]) == (None, "looked")
+    assert not reply["orderQuestionOpen"] and not reply["addressQuestionOpen"]
+    # the question is closed: the next wish to order is asked about
+    assert shop.say("OK, order it", ORDER).endswith(_order_question(shop))
+    assert shop.orders == []
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+@pytest.mark.parametrize("address", [ADDRESS, None], ids=["address", "no address"])
+@pytest.mark.parametrize("look", [VIEW, PROFILE], ids=["cart", "address"])
+def test_a_look_brings_back_the_question_that_the_message_does_not_refuse(
+        catalogue, checks, look, address, language):
+    shop = Shop(catalogue, checks, language)
+    _open_question(shop, address=address)
+    assert shop.say(NO_AND_MORE[language], look, "Done.").endswith(_order_question(shop))
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+@pytest.mark.parametrize("steps", [[save("1 New Road")], [VIEW, save("1 New Road")]],
+                         ids=["saved", "looked and saved"])
+def test_an_address_saved_beside_a_no_is_followed_by_the_question(
+        catalogue, checks, steps, language):
+    shop = Shop(catalogue, checks, language)
+    _open_question(shop)
+    assert shop.say(NOES[language], *steps, "Done.").endswith(_order_question(shop))
+    assert shop.address == "1 New Road"
+
+
+def test_an_address_saved_beside_a_no_that_held_the_order_brings_no_question(shop):
+    _open_question(shop)
+    assert "Shall I place" not in shop.say("No.", save("1 New Road"), ORDER)
+    assert shop.orders == []
+
+
 def test_a_no_after_the_agent_said_something(shop):
     _open_question(shop)
     assert shop.turn("No.", "All right.", ORDER) == ["All right.", CART_MOUSE]

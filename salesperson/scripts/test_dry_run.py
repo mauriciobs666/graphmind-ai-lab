@@ -200,6 +200,28 @@ class CompareTests(unittest.TestCase):
                 row[field] = value
                 self.assertNotEqual(compare(data), [])
 
+    #: a product that the shop lacks: the agent's text, what was cut (one line for each end), the words shown, and
+    #: whether record and text agree
+    LACK, LACK_END, LACK_SHOWN = ("The shop does not sell toasters, so I can't add one to your cart.",
+                                  ", so I can't add one to your cart", "The shop does not sell toasters.")
+    LACKS = [
+        (LACK, LACK_END, LACK_SHOWN, True),
+        (f"{LACK} We have hubs.", LACK_END, f"{LACK_SHOWN} We have hubs.", True),
+        (f"{LACK} We have hubs. Your cart has 9 items.", f"{LACK_END}\nYour cart has 9 items.",
+         f"{LACK_SHOWN} We have hubs.", True),
+        (f"{LACK} We have hubs. Your cart has 9 items.\nIt is full.", f"{LACK_END}\nYour cart has 9 items.\nIt is full.",
+         f"{LACK_SHOWN} We have hubs.", True),
+        (LACK.replace(", so", " – so"), LACK_END.replace(",", " –"), LACK_SHOWN, True),
+        (LACK, ", so I", LACK_SHOWN, False), (LACK, None, LACK_SHOWN, False), (LACK, "so nobody", LACK_SHOWN, False),
+        # a whole sentence is never taken out of the middle
+        (f"{LACK} We have hubs. It is new.", f"{LACK_END}\nWe have hubs.", f"{LACK_SHOWN} It is new.", False)]
+
+    def test_an_end_that_was_cut_from_the_middle_of_the_text(self):
+        for text, cut, shown, right in self.LACKS:
+            with self.subTest(text=text, cut=cut):
+                data = short("cut", (None, {"text": text, "about": "product"}, {"cutEnd": cut}, ([], shown, None)))
+                self.assertEqual(compare(data) == [], right, compare(data))
+
     def test_own_words_that_were_shown_in_the_chat_too_are_noticed(self):
         for kind in SHORT_TURNS:
             data = short(kind)

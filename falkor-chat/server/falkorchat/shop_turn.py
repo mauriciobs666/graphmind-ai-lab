@@ -1035,8 +1035,9 @@ class ShopTurnPolicy:
         """What the shop has to ask, and its kind. The first that applies: what the last
         `place_order` calls for; a held addition, if nothing else happened to the cart; the
         agent's question; and the question for the order that was open when the turn began, if
-        the agent looked at the cart or the address, or saved one: often the one asked for. Not
-        after an order held for a no: that has answered it."""
+        the agent saved an address, often the one asked for, or looked at the cart or the
+        address. A clear no has answered it: then no look brings it back, and an address does
+        only if no order was held for the no."""
         if state.order_unknown:
             return None, None
         order = "address" if address is None else "order", order_question(address, state.language)
@@ -1051,7 +1052,8 @@ class ShopTurnPolicy:
         if asked:
             return "ask", asked
         if (state.summary is not None and not state.refused and cart["items"] and not state.orders
-                and (state.address_saved or state.called & {"view_cart", "get_profile"})):
+                and (state.address_saved or state.called & {"view_cart", "get_profile"}
+                     and not is_clear_refusal(state.message))):
             return order
         return None, None
 
