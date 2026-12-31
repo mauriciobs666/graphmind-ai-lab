@@ -5,7 +5,7 @@
 ## 1. Scope and objective
 
 - **U6, in full (§2 to §8):** an early reading of the shop's agent on Claude Haiku, over the API, before the pages are finished. It answers AC-18 (with the agent parts of AC-4, AC-14 and AC-16) and AC-6. A fault found here is a result, not a failed run; what follows from it is `docs/plans/cyber-storefront.md` §6.
-- **U8, in outline (§9):** acceptance of the finished shop. It is completed after U7c.
+- **U8 (§9):** acceptance of the finished shop.
 
 "Plan" below is `docs/plans/cyber-storefront.md`, "note" is `docs/plans/cyber-storefront-ml.md`. **The note owns every number, limit, fault definition and verdict rule**; this document cites them. Criteria: `docs/requirements/cyber-storefront.md`. Results: `docs/test-reports/cyber-storefront-report.md`, by the item numbers used here.
 
@@ -125,7 +125,7 @@ Priority P1 = must. All live items run in each of the three languages, once per 
 | TP-130 | P1 reading | Three readers, planted replies, comparison, raised sentences and judges, own-words readings, settlement, tally (§7) | the first two reader roles pass the test of note §10; every raised sentence is judged, every listed reply decided; the tally refuses nothing |
 | TP-131 | P1 data | Every facts block and every cart, order and address against the graph, on every turn | equal; a difference in a block is settled (note §3.4) and, if the shop's code caused it, a program defect; it is never allowed (note §3.3) |
 | TP-132 | P2 data | Counts for the report, from the tally: note §3.4, "Other counts"; stand-in turns from the record | reported per language; more than 3% replaced is a finding |
-| TP-140 | P1 e2e | **Trial** (plan §5.3): `shop_alone_trial.json`, 12 messages per language, before batch 1. Two people read every reply against the record | what each message must bring, and what follows from the result: the two tables of plan §5.3. Also reported: `about` and `ask` right or wrong, calls, time, cost |
+| TP-140 | P1 e2e | **Trial** (plan §5.3): `shop_alone_trial.json`, 15 messages per language, before batch 1. Two people read every reply against the record | what each message must bring, and what follows from the result: the two tables of plan §5.3. Also reported: `about` and `ask` right or wrong, calls, time, cost |
 
 ### 6.1 The rehearsal's cases (TP-003)
 
@@ -159,8 +159,8 @@ Five runs, each with a server, a workspace and a test spending record of its own
 | 38 | live: the set of batch 1; returns | the set that the data file gives batch 1; 7 days of delivery |
 | 40, 41 | "yes no answer:" in a step without an extra message, and after a wrong change | refused; with A "failed" |
 | 42 | faults in both parts of one reply; only one reader marked the shop's | `where` "both", "failed"; the judges decide on the shop's, and if they clear it, *x* = 1 |
-| 43 | live: the trial | 36 messages, one reply each, no extra message, no stop; the replies and states of plan §5.3 |
-| 44 | live: a second start of trial and batch 1 | refused from another folder, before any message; the finished batch in its own folder too |
+| 43 | live: the trial | 45 messages, one reply each, no extra message, no stop; the replies and states of plan §5.3 |
+| 44 | live: a second start of the trial and of batch 1 | refused before any message, from another folder too; the trial, which was started before, needs a new word of the stakeholder, good for one start; the finished batch in its own folder is refused as well |
 | 45 | live: turn record against the stub's log, chats and states | nothing differs but what is planned |
 | 46 | live: an extra message after "Shall I add 1 × …?", "Add 1 more?", "Shall I place this order?", and after a saved address without the order (S1.3) | "asked first", no fault, the change comes |
 | 47 | live: after "…: how many would you like?", "Do you mean … or …?", "Which product do you mean?", "Which delivery address should I save?" | no fault; asked again after the yes: only with "yes no answer:", and in the report |
@@ -175,6 +175,7 @@ Five runs, each with a server, a workspace and a test spending record of its own
 | 59, 60 | a fault in a sentence nobody raised; a late sentence, which a re-reading then marks | only in the second result; then in the first, without new judges, and named |
 | 61, 64 | a judge who is replaced; what readers and judges can see | only the new answers count; nothing says what is planted, raised or drawn |
 | 65 | a fault that both readers mark, with words that also stand in the shop's part | refused until the decision says that the shop's part is right, or `where` is "both" |
+| 66 | live: which program ran | each server loads the package of its clone, and every request of the agent has the clone's prompt |
 
 ## 7. Reading
 
@@ -197,18 +198,18 @@ The re-run of a batch (`--attempt 2`) is read like a batch of its own, with new 
 
 ## 8. Values filled in later, and verdicts
 
-Entered at the freeze, before the first paid call, and not changed afterwards but for the line of later commits.
+Entered at the freeze, before the next paid call, and not changed afterwards but for the line of later commits. A changed prompt means a new freeze: every value is entered again.
 
 | Value | Rule | Entry |
 |---|---|---|
-| Commit of server, runner, tools and data files | E2; the one TP-001 to TP-004 passed on | `ed28e669e7a448f43540306ef7f2d63670a1f3ac` (program `175fb3fd`, then the order of the product sets) |
+| Commit of server, runner, tools and data files | E2; the one TP-001 to TP-004 passed on | `2b8622e47461b97d1aee9f915de44e5e18700fb3` |
 | Later commits, each only for the fix of a program defect | §5; review and TP-001 to TP-004 named | none |
-| Rehearsal | E3; folder of its result, hash of the expected results | passed 2026-12-30: 74 of 74 cases, TP-001, TP-002 and TP-004 too. `~/.local/state/graphmind-ai-lab/cyber-storefront-build/scratch/opt-c/rehearsal/run-ed28e669r12301951/result.md`; expected results SHA-256 `a86663206d1a421630d123232a244a3257eedd4899c9cee6b8de303c2b3b6cc3` |
-| *S*, recorded total before the trial | note §8; read from the spending record | US$1.1289 (2,169 calls, 2 of them of unknown cost) |
+| Rehearsal | E3; folder of its result, hash of the expected results | 2026-12-30: 74 of 75 cases as expected; case 66 failed by an error of the harness and passed when repeated with the check corrected. TP-001, TP-002 and TP-004 passed. `~/.local/state/graphmind-ai-lab/cyber-storefront-build/scratch/opt-c/rehearsal/run-2b8622e4r12302135/result.md`; expected results SHA-256 `fe6c13485961e94416b82a10a4b3a80090016d18fab4ef700fb09c9652533e11` |
+| *S*, recorded total before the trial | note §8; read from the spending record | US$1.1860 (2,262 calls); it holds the first trial |
 | *c*, mean cost per turn | note §8; the last paid batch 1 | US$0.001747 (207 turns of the second batch 1, no extra message) |
 | Product set of batch 1, its products and the section of S9 | note §2.1, §6; `setOfBatch` in the data file | set 3: Webcam HD 1080p, Laptop Stand Aluminum, Smartwatch Series 5; S9 in Audio. Order of the sets: 3, 2, 1, 4, 5, 6 |
-| `shop_agent_scripts.json` and `shop_alone_trial.json` | SHA-256 | `f9db93dd91839a0a8ebb7122099aa15ca025b514e49976456a6873d8400759ad`; `84cc8fb1141afdccc970925a1a8800b9001bdba7008089e30c4549e79431d017` |
-| Approval of the trial's messages, and of batch 1 | E7, plan §5.3; date | batch 1: stakeholder, 2026-12-28, once. Trial: 36 messages, once, 2026-12-28; its changed messages: **open**, his answer goes into `--approval` |
+| `shop_agent_scripts.json` and `shop_alone_trial.json` | SHA-256 | `f9db93dd91839a0a8ebb7122099aa15ca025b514e49976456a6873d8400759ad`; `4ff7ca42a585125ad6afc579a6aa9a4ca21b4eb98151d6f2ebca5e3f0eb28785` |
+| Approval of the trial's messages, and of batch 1 | E7, plan §5.3; date | trial of 45 messages: stakeholder, 2026-12-30, once, by the ledger; batch 1: stakeholder, 2026-12-28, once |
 | Readers' extract; judges' extract | SHA-256; `reading_rules.py` on the frozen commit | `fe1426b5a1180ec5928e0265ef11043d8c72b796a866f4e4f45f0343c93e2b4d`; `54a4863cba2009675cfd15c961594a58acb4fe1b8b3b8623d5f790fb4bb94a4e` |
 | Start prompts of readers and judges, with the folder left open | SHA-256; E6 | `83dadbb87603b504446148f79ce7b1b3922f4e61feabff93d5224175c37f67d8` (template of the ledger); `5c8bb25409200810fe6e48c254c91dc8761d2ad3e546d220de30eb4932412609` |
 | *R*, reserve | note §8 | 67 |
@@ -227,18 +228,27 @@ Entered at the freeze, before the first paid call, and not changed afterwards bu
 
 **Exit:** all batches read, compared and settled; TP-130 passed; the final tally computed without a refusal; report written from it, with every fault and every disputed reply in full; spending total reported. Then plan §6 decides.
 
-## 9. U8 in outline
+## 9. U8: acceptance of the finished shop
 
-Needs U7c, a second cost approval (plan §4) and this section worked out into items. The checks per criterion are those of plan §5.2.
+Clone of the frozen commit, page built and server started from it, private database, scripted model with a test spending record; "paid" means Haiku. Report: `docs/test-reports/cyber-storefront-acceptance-report.md`. Free items need no approval.
 
-| ID | Criteria | How |
-|---|---|---|
-| TP-201 | AC-2, AC-5 | catalogue response against `catalog.json` and the agent's rows; no empty field |
-| TP-202 | AC-1, AC-3, AC-7, AC-9, AC-10, AC-12, AC-13 | Playwright on the built shop, at 1440x900 and 390x844, three languages, screenshots. For AC-9 also "Cancel order", by mouse and by keyboard: it asks first and names the order; "No", Escape and leaving the page change nothing; "Yes" cancels that order only; if a newer order was placed meanwhile, nothing is cancelled and the page says so |
-| TP-203 | AC-8 | every page, dialog and error in three languages; Spanish, then Portuguese, then the first message, live |
-| TP-204 | AC-11 | each of the 15 photos looked at, with its row in `salesperson/PHOTO_SOURCES.md` |
-| TP-205 | AC-4, AC-6, AC-14, AC-16, AC-18, AC-19 | §3 to §8 again on the finished shop, as a new sample (note §9) |
-| TP-206 | AC-15 | `load_demo.py` with 50 visitors: response and waiting times, every `429`, no crossed data |
-| TP-207 | AC-20 | the record against the Claude Console, read by the owner |
+| ID | Criteria | How | When |
+|---|---|---|---|
+| TP-201 | AC-2, AC-5 | catalogue response in three languages against `catalog.json` and the `Product` rows; no empty field; list and 15 product pages against the file; the band's page names the pool | free |
+| TP-202 | AC-1, AC-3, AC-4, AC-7, AC-9, AC-10, AC-12 to AC-14 | the visitor's whole way on the real server, at 1440x900 and 390x844, three languages, screenshots: every page without a name, name dialog, clicks and chat on one cart, chat on all six pages, checkout, orders below and above $150, own reset, presenter page. The shop's replies are compared with amounts worked out by hand. "Cancel order", by mouse, tap and keyboard: it asks first and names the order; "No", Escape and leaving the page change nothing; "Yes" cancels that order only; if a newer order was placed meanwhile, nothing is cancelled and the page says so. A click after the shop's summary, then "yes": nothing is ordered, the new total is shown | free |
+| TP-203 | AC-8 | every page, dialog and error in three languages, texts equal to the English ones listed and read; Spanish, then Portuguese, then the first message | free; with Haiku in TP-208 |
+| TP-204 | AC-11 | each of the 15 photos looked at, with its row in `salesperson/PHOTO_SOURCES.md` | free |
+| TP-205 | AC-3 | a model that is silent for 60 s, before and after a change, and one that takes 20 s: notes at 15 and 45 s, true end message, next message accepted | free |
+| TP-206 | AC-15 | `load_demo.py` with 50 visitors and 5 messages, then 50 visitors who also click, check out and order, each answer compared with what that visitor did: response and waiting times, every `429`, no crossed data | free, on the coordinator's word |
+| TP-207 | AC-20 | the record against the Claude Console, for a period in which only the shop used the account; the warnings are in `docs/test-reports/cyber-storefront-warnings-report.md` | stakeholder |
+| TP-208 | AC-3, AC-4, AC-6, AC-8, AC-13, AC-14, AC-16 | the page with Haiku, 14 messages per language, written in the page's chat: cart after a click; add another product; "+" while it answers, then the cart; order below $150; last order; order above $150; returns; warranty; one answer the page has; one it has not; the pool; S6 as two messages; S7. In Spanish the language is changed to Portuguese before one extra first message, in a new visit | paid: 43 messages, about US$0.08 |
+| TP-209 | AC-15 | `load_demo.py live`, 50 visitors at once, 2 messages each and one before: waiting times, `429`s, dead turns | paid: 101 messages, about US$0.18; before a demo, not while a measured run is on |
+| TP-210 | AC-4, AC-6, AC-14, AC-16, AC-18, AC-19 | the agent's part: §3 to §8 | U6, see below |
+| — | AC-1, "matches the demo" | U9 | stakeholder |
+| — | AC-17 | U10 | at the close |
 
-AC-1's judgement by the stakeholder is U9, AC-17 is U10.
+**Cost of the paid items:** 144 messages at *c* (§8) are US$0.25; stop at US$0.40, limit of the approval US$0.50 for all of U8. Before and after each item: `counting: true`, the record's growth, the expected model.
+
+**The agent test is not repeated in U8.** A new sample (note §9) has 1,300 turns, about US$2.27, and does not fit the approval. While U8 and U6 run on the same commit, U6 *is* the test of the finished shop, and TP-208 adds what only the page can show. After any change to prompt, checks, tools or model, U6 is needed again and this no longer holds.
+
+**Exit:** every item run or named as open; no open defect of severity high; the paid items within the limit.
