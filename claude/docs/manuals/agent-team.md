@@ -1,6 +1,6 @@
 # The Claude Agent Team — User Manual
 
-> **Status:** active · **Owner:** `tico` · **Tracks:** —
+> **Status:** active · **Owner:** `tico` · **Tracks:** GAL-F0063
 
 ## Who this is for
 
@@ -9,6 +9,9 @@ developer who wants a plan reviewed, or someone trying to work out **which agent
 also explains what you will see while the team works — the documents that appear, the approval
 prompts you get, and where to look to know where a piece of work stands. You don't need to know
 how any agent is built to use it.
+
+The team also works in projects outside this repo: see
+[Starting a new project](#starting-a-new-project).
 
 ## Overview
 
@@ -499,6 +502,70 @@ A few rules apply to all of them:
    design** only once you confirm and the review's latest verdict is not "needs changes".
 5. tico gives you the path and offers to hand it to `architect`. That offer *does* wait for your yes.
 
+### Starting a new project
+
+This is for a brand-new project in its own, empty folder. A folder that already has code is not
+covered yet. A README, a licence or a `.gitignore` may already be there.
+
+1. Make the folder, open a terminal **in it**, and run `claude --agent tico`.
+2. Say you want to start a new project. In one turn tico asks you to settle:
+   - a short **key** for the project (2 to 6 capitals), used in its work-item IDs;
+   - whether an earlier session already claimed a key for it;
+   - the **name to record** for it: the folder's name, or an alias if the project is
+     confidential. It is committed to the team's repository (this one) right away;
+   - whether **lessons** from this project may go into the team's shared learnings store.
+3. tico sets the folder up (including `git init` if needed) and interviews you. Your answers go
+   into `docs/requirements/<slug>.md`.
+4. `analyst` reviews the requirements, and tico reads them back to you. They become **Ready for
+   design** only if you confirm and the review does not say "needs changes".
+5. tico then writes `AGENTS.md`, the project's short instruction file, and commits.
+6. Continue with `claude --agent teco` in the same folder, naming the requirements document.
+
+```mermaid
+flowchart TD
+    A["Empty folder:<br/>claude --agent tico"] --> B["You settle the key, the name<br/>and the lessons question"]
+    B --> C["Interview →<br/>requirements document"]
+    C --> D{"Review passes<br/>and you confirm?"}
+    D -->|yes| E["AGENTS.md written,<br/>committed"]
+    D -->|no| F["Requirements committed;<br/>no AGENTS.md yet"]
+    E --> G["claude --agent teco"]
+    F -->|"come back to tico"| C
+```
+
+**What the team records about your project.** The key and the name are listed in the team's own
+repository, whatever you answer about lessons. For a confidential project, give the alias at
+step 2: changing it later leaves the real name in that repository's history.
+
+**The lessons question.** Agents are instructed to record only what they observed about the tools
+or the team, never your project's content, and to tag it with the project's key. Nothing checks the
+content; if that is not enough, say no. Saying no blocks the usual way `tico`, `teco` and the agents
+they send out would save lessons or write to the team's graphs from that project. To change your
+answer later, ask tico; switching to no does not remove lessons already saved.
+
+The "no" is a safeguard, not a guarantee:
+
+- Start your sessions **in the project folder itself**, with `claude --agent tico` or
+  `claude --agent teco`. A session opened in a folder above it, or in this repo and working on the
+  project, does not see your answer.
+- It covers the agents' normal tools for the learnings store and graphs. It does not stop a shell
+  command, whether you or an agent runs it, or a learnings or graph server that the project connects
+  itself.
+- A project's own `teco` or `tico` (under `.claude/agents/`) replaces the team's and has none of the
+  safeguard, and a project's settings may switch it off. Check this in a folder someone else
+  prepared.
+- Keeping your project's content out of the team's files rests on the agents' instructions.
+
+**What you do not get at the start:** a review checklist, tests, a backlog, a history file or a
+code graph. Ask tico or teco for a checklist, a graph or another convention when you want it; the
+rest appear when the work first needs them. The connected code graph (`ccg`) is not offered to new
+projects yet. `AGENTS.md` carries a copy of this repo's working conventions, so later changes here
+do not reach projects already started. A `CLAUDE.md` in the project folder or above it stops
+`AGENTS.md`, the project's instructions, from being read; tico warns you at the start if there is
+one, so you can move or rename it.
+
+**`coordgraph` does not cover other projects.** There, the documents and the ledger are the only
+record of where things stand.
+
 ### Getting something built end-to-end
 
 1. Run `claude --agent teco` and ask for the outcome ("deliver the feature in
@@ -571,7 +638,7 @@ its files.
 flowchart TD
     Q{"Who commits?"} --> I["Any agent you run directly<br/>(claude --agent name)<br/>its own verified work"]
     Q --> S["A specialist delegated by teco<br/>never commits itself —<br/><b>teco commits it</b> after checking"]
-    Q --> T["tico — its requirements docs, manuals and ledgers,<br/>reports from experts it consulted,<br/>deliverables of a docs-only chain it runs,<br/>and a one-off file you approved it writing"]
+    Q --> T["tico — its requirements docs, manuals and ledgers,<br/>reports from experts it consulted,<br/>deliverables of a docs-only chain it runs,<br/>a new project's first files,<br/>and a one-off file you approved it writing"]
     S --> K{"What kind of chain?"}
     T --> K
     K -->|"touches code"| K1["one commit per verified unit"]
@@ -605,6 +672,19 @@ keeps a review gate from being skipped without anyone noticing.
 An interview needs your answers turn by turn, and a delegated agent can't talk to you. teco will
 tell you to run `claude --agent tico` instead. The exception is a manual update where the facts
 are already known — that doesn't need a conversation, so teco can hand it to tico directly.
+
+**In another project, teco or tico says it cannot delegate or run a skill. Why?**
+It was started by another agent, not by you. In a project with its own work-item key, a `teco` or
+`tico` started that way may not call other agents, and may run only the team's skills. It reports what is left. Start it yourself
+with `claude --agent teco` (or `tico`). One case is expected: when `teco` hands `tico` a manual,
+tico writes it but cannot consult anyone, so teco does that check.
+
+**teco or tico is suddenly refused every delegation and skill, even here.**
+Their safety check could not run, so it blocks by design. It needs `/usr/bin/python3`. Ask `cobb`
+to look (`claude --agent cobb`).
+
+**In another project I get a permission prompt when a team skill loads.**
+This can happen in the accept-edits permission mode (`acceptEdits`). Approve it to continue.
 
 **Who checks tico's manuals?**
 For a new or heavily rewritten manual, tico calls the check itself and tells you it's doing so:
