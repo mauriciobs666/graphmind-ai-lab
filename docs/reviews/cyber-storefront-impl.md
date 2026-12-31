@@ -3399,3 +3399,14 @@ By comparison, no new pass: (a) one test each for PF-1 and PF-2, red on `9cf58d3
 ### Runs
 
 On the commit: `src/chat` and `CartPage.test.tsx`, 290 passed; type check clean. My two tests: both red on the commit; with both fixes 292 of 292 pass. Work files: `scratch/opt-c/review-d1-d4/` (`fix.diff`, `salesperson/src/chat/probe.test.tsx`). **Not run:** browser tests (so the changed ones are only read), a build.
+
+### Pass 2 — the fixes, 2026-12-30
+
+**Reviewed:** `3636b50c`. **Verdict: approve with suggestions.** The closing condition is met; PF-4 can wait.
+
+- **PF-1, PF-2, PF-3 fixed.** The new tests for PF-1 and PF-2 (6) are red on `9cf58d38`; with the two lines of PF-3 removed, its two tests are red. `src/chat` and `CartPage.test.tsx`: 298 passed, type check clean.
+- **Can the chat stay locked?** Not found. 120 random runs mixed sends, lost answers, `409`, failing readings of the messages or the state, failed turns and checkouts, half of them also a second tab and resets. Once the shop could be read again, "Send" opened and a message went out every time. While the messages cannot be read it stays shut, on purpose, with "No connection". By reading: a turn that is over before the page saw it begin counts as begun because of the post itself, and its end starts a new reading; a reset and a checkout leave the pause as it is.
+- **Can a "yes" still go out before the question is shown?** Not with one tab: 0 of 60 runs, against 20 of 58 on `9cf58d38`. With two tabs, 4 of 60: another tab's turn begins and ends between two readings of the state, so this tab has not heard of it. That is the known limit of U7c part 1 (answer 1); only the server could close it. The runs compare only the first line of a checkout message, so for a changed checkout they prove nothing.
+- **PF-4 (nit, new; run).** Two tabs, and the messages cannot be read: this tab shows an older failed turn, another tab's turn fails too, and Enter is held without a word of its own; only "No connection" and the older "No answer came" stand there. *Fix, run in a copy:* give `ChatStatus` its `failedAt` only while `isUpToDate`; the note appears, and all 264 tests of `src/chat` pass.
+
+*Not run:* browser tests, a build. Work files: `scratch/opt-c/review-d1-d4/p2/` (`fuzz.test.tsx`, `fuzz.log`, `go.log`).
