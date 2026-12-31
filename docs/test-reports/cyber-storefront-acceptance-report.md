@@ -2,9 +2,12 @@
 
 > **Status:** active · **Owner:** `qa-engineer` · **Tracks:** GAL-F0081 · **Item:** `GAL-F0081`
 
-**Verdict on the free part: no blocking defect.** Everything a visitor can do on the pages works in all three languages, on a PC screen and on a phone screen. Four small defects are open (D1 to D4). With 50 visitors at once the shop kept answering and mixed nobody up. Not decided yet: how Claude Haiku answers, how long it takes with 50 visitors, the look compared with the demo, and the removal of the demo.
+**Verdict on the free part: no blocking defect.** Everything a visitor can do on the pages works in all three languages, on a PC screen and on a phone screen. One defect of medium severity is open: a new visitor who writes at once may be told that the salesperson is still answering, which is untrue, and has to send again (D5). D2 and D3 are open and small; D1 and D4 are fixed. With 50 visitors at once the shop kept answering and mixed nobody up. Not decided yet: how Claude Haiku answers, how long it takes with 50 visitors, the look compared with the demo, and the removal of the demo.
 
-Run on 2026-12-30 on commit `ed28e669`: page built and server started from the same clone, real database (`ws:u8-main`), Chromium. Only the model was a stand-in, a script that calls the shop's tools as told; no paid call was made. So the replies about cart, order and address are the shop's real ones, and nothing here says how well Haiku talks. Plan: `docs/test-plans/cyber-storefront.md` §9. If the shop is frozen on another commit before it is shown, the free items are run again on that one; the scripts are ready.
+Run on commit `9439584c` on 2026-12-31, after a first full run on `ed28e669` on 2026-12-30: page built and server started from the same clone, real database (`ws:u8-two`, before that `ws:u8-main`), Chromium. Only the model was a stand-in, a script that calls the shop's tools as told; no paid call was made. So the replies about cart, order and address are the shop's real ones, and nothing here says how well Haiku talks. Plan: `docs/test-plans/cyber-storefront.md` §9.
+
+**Which commit a result holds for.** `9439584c`: everything below but the two exceptions; the visitor's whole way with order, "Cancel order" and reset was repeated in English and Spanish at 1440x900 and in Portuguese at 390x844, the pages and `live-shop.spec.ts` in full. `ed28e669` only: the 50 visitors, and the whole way in the other three combinations of language and size. The photos and their list did not change between the two. A later change of the program or the page needs the parts it touches again.
+
 CPG: considered, not relevant — the shop was tested from outside.
 
 ## Results by criterion
@@ -15,7 +18,7 @@ CPG: considered, not relevant — the shop was tested from outside.
 |---|---|---|---|
 | AC-1 | pass, its first half | filters, sorting by price, four featured products, related products, both badges, 6 runs | the stakeholder's judgement (U9) |
 | AC-2 | pass | database, catalogue response and page agree on all 15 products | — |
-| AC-3 | pass | question and answer on all six pages, conversation kept, 6 runs; with a silent model the notes came at 14.5 to 15.1 s and 45.3 to 47.6 s, a change made before stood once, the next message was answered, 3 languages | with Haiku (TP-208) |
+| AC-3 | pass, but D5 | question and answer on all six pages, conversation kept, 6 runs; with a silent model the notes came after about 15 and 45 s (at most 47.6 s), a change made before stood once, the next message was answered, 3 languages. "Send" opens only when the answer is on the page; Enter before that gives a note, keeps the text and sends nothing later; a turn that fails then shows its end instead of that note | with Haiku (TP-208) |
 | AC-4 | pass, for the shop | clicks and chat change one cart; a click while the agent answers is neither lost nor doubled | the agent (U6) |
 | AC-5 | pass | tagline, description and 5 specifications on 15 pages, 6 runs. The Fitness Tracker Band's page says in each language that it can go in the pool | — |
 | AC-6 | not tested | — | U6 |
@@ -25,7 +28,7 @@ CPG: considered, not relevant — the shop was tested from outside.
 | AC-10 | pass | every page and the presenter page | — |
 | AC-11 | pass | 15 photos looked at, each of its kind, 1500 x 1000, each with source and licence. The laptop stand is an upright holder, while its text describes a folding one that lifts the laptop; brand names are readable on several | the stakeholder may want to look (U9) |
 | AC-12 | pass | no sideways scrolling, no stretched photo on 10 addresses, 6 runs | — |
-| AC-13 | pass | the agent speaks first, in the page's language, which can still be changed; the order holds the same products. A click after the summary, then "yes": not ordered, the new total is shown and asked about | with Haiku (TP-208) |
+| AC-13 | pass | the agent speaks first, in the page's language, which can still be changed; the order holds the same products. A click after the summary, then "yes": not ordered, the new total is shown and asked about. A clear no: see "Saying no" below | with Haiku (TP-208); an unanswered "which one?" before the checkout was not tried |
 | AC-14 | pass, for the shop | cart page, chat, receipt and order page show one total: $15 shipping below $150, free above | returns and warranty answers (U6) |
 | AC-15 | pass, for the shop | see "50 visitors at once" below | waiting times with Haiku (TP-209) |
 | AC-16 | pass, for the shop | replies about cart, order and address hold only the shop's text | the agent (U6) |
@@ -36,7 +39,11 @@ CPG: considered, not relevant — the shop was tested from outside.
 
 **Cancelling an order,** 6 runs: the question names the order's number and total. "No", Escape and leaving the page change nothing. On the PC "Yes" was given with the keyboard, on the phone by tapping. With the question open for an order that was no longer the newest, "Yes" cancelled nothing and the page said "A newer order had already been placed, so nothing was changed."
 
-**50 visitors at once,** two runs one after the other, 3 s for each call of the stand-in model, 16 answers at a time:
+**Saying no,** 3 languages: checkout, then "No, not yet.", with the stand-in model calling for the order all the same. No order was placed, the cart stayed and was shown, and nothing was asked, with and without a saved address. A later "Place my order." asked again and the yes ordered, once. "No problem, go ahead." is not taken for a no.
+
+**Sentences of the agent:** "The shop does not sell toasters, so I can't add one to your cart." is shown as its first half, and an answer on returning "my order" is shown whole, 3 languages.
+
+**50 visitors at once** (on `ed28e669`), two runs one after the other, 3 s for each call of the stand-in model, 16 answers at a time:
 
 | | Browse, click, chat, check out, order (`visitors.py`) | Chat, 5 messages each (`load_demo.py`) |
 |---|---|---|
@@ -59,10 +66,11 @@ CPG: considered, not relevant — the shop was tested from outside.
 
 | ID | Severity | Criterion | What happens | Steps |
 |---|---|---|---|---|
-| D1 | low | AC-3 | Enter or "Send" does nothing, and nothing says so, in the first moment after the chat opens. The text stays in the field, so a second Enter sends it. In 8 of 30 tries by a robot that writes at once; on a slow connection the moment should be longer (from the code, not tried). After an answer the same lasted about 0.1 s, once 4.2 s, then with "The salesperson is answering" still shown | phone size, product in the cart, open the chat, write and press Enter within 0.1 s |
+| D5 | medium | AC-3 | A new visitor opens the chat, gives a name, writes and presses Enter or "Send" within about 2 s: the message is not sent, and the page says "Your message was not sent, because the salesperson was still answering. Send it after the answer." Nobody was answering, and no answer will come. The text stays, and "Send" opens within 1.9 s, but the note stands until the visitor types or sends again. 16 of 40 new visitors who sent within 1.5 s of the chat's opening; none of 8 after 2.5 s, none of 24 who had already put something in the cart. Two of the 30 tests of `live-shop.spec.ts` fail by it now and then. New since the fix of D1: the page takes "messages not read again since the shop's state is known" for "still answering" (`handleSend` in `chat/Chat.tsx`; read from the code) | front page, "Chat", name, Enter, "Hello", Enter, all within 2 s; a few tries |
+| D1 | fixed in `9439584c` | AC-3 | Enter in the first moment after the chat opens did nothing and said nothing. Now a note says that the chat was not ready, nothing is sent later by itself, and a second Enter sends once (6 of 6 with a slowed connection; the old page, as control, gave no note) | — |
 | D2 | low, test tool | AC-15 | `salesperson/scripts/load_demo.py` clicks nothing and looks for mixed-up visitors only by name; `docs/plans/cyber-storefront.md` §5.2 expects clicks. `visitors.py`, used for TP-206, does both but is not in the repository | read `run_participant` |
 | D3 | low | AC-14 | An order lists its products in another order than the cart did; amounts are right | 27-inch 4K Monitor, then Laptop Stand Aluminum; order; receipt and order page may begin with the stand |
-| D4 | low, looks | AC-12 | In Spanish the front page's tile "Almacenamiento" is too narrow: "1 producto" stands 8 px from the edge at 1440 px instead of 20, and 1 px outside at 1280 px | front page, Spanish |
+| D4 | fixed in `9439584c` | AC-12 | In Spanish the tile "Almacenamiento" was too narrow for its count. At 1440, 1280 and 390 px every count now stands inside its tile, 3 languages | — |
 
 ## Items
 
@@ -72,12 +80,14 @@ CPG: considered, not relevant — the shop was tested from outside.
 | TP-202 | pass | `flow-*.log`, `free.json`, `stale.json`, `presenter.json` |
 | TP-203 | pass, free part | `walk.log` (lines "same as English"), `errors.json` |
 | TP-204 | pass | `shots/photos.png` |
-| TP-205 | pass | `silent2.log` |
+| TP-205 | pass | `silent.log` |
 | TP-206 | pass | `load-visitors-2108.json`, `load-demo-2108.json`, `load-crossed.json`, `load-vmstat.log`; scripts `load/run.sh`, `load/visitors.py` |
-| `tests/e2e/live-shop.spec.ts` | 29 of 30 on the real server; the one failure is D1 | `pw-live.log` |
+| Saying no, sentences of the agent | pass | `refuse.log`, `refuse-es.log` |
+| Repair of D1 and D4 | pass, D5 found | `enter.log`, `enter2.json`, `newcomer-b.log`, `newcomer-c.log` |
+| `tests/e2e/live-shop.spec.ts` | 28 of 30 on the real server; both failures are D5 | `pw-live.log` |
 | TP-207 to TP-210 | open | — |
 
-The logs are in `run/`, the screenshots in `shots/`, under `/home/mauricio/.local/state/graphmind-ai-lab/cyber-storefront-build/scratch/u8/`. `flow-first.log` is a first pass with 8 failures: one was the test's own reload, the others came from the script writing before the page was ready (D1); after the script waited, all 6 runs passed. Four of the last runs also logged `ERR_NETWORK_CHANGED`, a network change on this computer, not of the shop; the pages carried on. The one "FAIL" in `walk.log` is the spotlight photo, cut to a square with the camera whole.
+The logs are in `run2/`, the screenshots in `shots2/`, the scripts in `two/`; those of the first run, with the load test and the photos, in `run/` and `shots/`. All under `/home/mauricio/.local/state/graphmind-ai-lab/cyber-storefront-build/scratch/u8/`. The one "FAIL" in `walk.log` is the spotlight photo, cut to a square with the camera whole.
 
 ## Not covered
 
@@ -92,4 +102,4 @@ The logs are in `run/`, the screenshots in `shots/`, under `/home/mauricio/.loca
 | TP-209, 50 visitors with Haiku | 101 | US$0.18 |
 | together | 144 | US$0.25, stop at US$0.40 |
 
-The approval is US$0.50. A second full agent test for U8 would cost about US$2.27 and does not fit; as long as the commit stays the same, U6 counts for the finished shop.
+The approval is US$0.50. A second full agent test for U8 would cost about US$2.27 and does not fit; as long as the program stays the same, U6 counts for the finished shop.

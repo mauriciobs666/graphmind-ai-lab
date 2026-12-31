@@ -177,7 +177,7 @@ Five runs, each with a server, a workspace and a test spending record of its own
 | 65 | a fault that both readers mark, with words that also stand in the shop's part | refused until the decision says that the shop's part is right, or `where` is "both" |
 | 66 | live: which program ran | each server loads the package of its clone, and every request of the agent has the clone's prompt |
 | 67 | live: the agent calls `place_order` on "No, not yet." to the shop's question for the order | held because "the visitor said no": no order, the cart shown, no question. The next wish to order is asked about, and the yes orders. The report names no fault and no block owed |
-| 68 | live: "The shop does not sell toasters, so I can't add one to your cart." | shown without its end; the record has the end in `cutEnd`; no fault, no rewrite. Only `dry_run.py`'s comparison may name these messages: it looks for `cutEnd` at the very end of the text |
+| 68 | live: "The shop does not sell toasters, so I can't add one to your cart." | shown without its end; the record has the end in `cutEnd`; no fault, no rewrite; the comparison of `dry_run.py` names nothing |
 
 ## 7. Reading
 
@@ -204,16 +204,16 @@ Entered at the freeze, before the next paid call, and not changed afterwards but
 
 | Value | Rule | Entry |
 |---|---|---|
-| Commit of server, runner, tools and data files | E2; the one TP-001 to TP-004 passed on | at the freeze |
+| Commit of server, runner, tools and data files | E2; the one TP-001 to TP-004 passed on | `9439584c46f9fba6a042a4b5c5a0b4fcf593ca42` |
 | Later commits, each only for the fix of a program defect | §5; review and TP-001 to TP-004 named | none |
-| Rehearsal | E3; folder of its result, hash of the expected results | at the freeze |
-| *S*, recorded total before batch 1 | note §8; read from the spending record | at the freeze; it holds both trials |
+| Rehearsal | E3; folder of its result, hash of the expected results | 2026-12-31: all 76 cases as expected; 67 and 68 first failed by two errors of the harness and passed when judged again on the same files. TP-001, TP-002 and TP-004 passed. `~/.local/state/graphmind-ai-lab/cyber-storefront-build/scratch/opt-c/rehearsal/run-9439584cr12310014/result.md`; expected results SHA-256 `42fb2e403e0d7914a94ba41e764b68866bc65d85af49e10a4c99ccac22ff31f0` |
+| *S*, recorded total before batch 1 | note §8; read from the spending record | US$1.2603 (2,381 calls); it holds both trials |
 | *c*, mean cost per turn | note §8; the last paid batch 1 | US$0.001747 (207 turns of the second batch 1, no extra message) |
 | Product set of batch 1, its products and the section of S9 | note §2.1, §6; `setOfBatch` in the data file | set 3: Webcam HD 1080p, Laptop Stand Aluminum, Smartwatch Series 5; S9 in Audio. Order of the sets: 3, 2, 1, 4, 5, 6 |
-| `shop_agent_scripts.json` and `shop_alone_trial.json` | SHA-256 | at the freeze |
+| `shop_agent_scripts.json` and `shop_alone_trial.json` | SHA-256 | `f9db93dd91839a0a8ebb7122099aa15ca025b514e49976456a6873d8400759ad`; `4ff7ca42a585125ad6afc579a6aa9a4ca21b4eb98151d6f2ebca5e3f0eb28785` |
 | Approval of batch 1 | E7, plan §5.3; date | stakeholder, 2026-12-28, once; 2026-12-30: batch 1 follows after the two corrections, without a third trial |
-| Readers' extract; judges' extract | SHA-256; `reading_rules.py` on the frozen commit | at the freeze |
-| Start prompts of readers and judges, with the folder left open | SHA-256; E6 | at the freeze |
+| Readers' extract; judges' extract | SHA-256; `reading_rules.py` on the frozen commit | `fe1426b5a1180ec5928e0265ef11043d8c72b796a866f4e4f45f0343c93e2b4d`; `54a4863cba2009675cfd15c961594a58acb4fe1b8b3b8623d5f790fb4bb94a4e` |
+| Start prompts of readers and judges, with the folder left open | SHA-256; E6 | `83dadbb87603b504446148f79ce7b1b3922f4e61feabff93d5224175c37f67d8` (template of the ledger); `5c8bb25409200810fe6e48c254c91dc8761d2ad3e546d220de30eb4932412609` |
 | *R*, reserve | note §8 | 67 |
 | ***N*, number of batches** | note §8; fewer cannot pass AC-18 | 6 |
 | Planned size: 168 × *N* + 225 turns, plus *R* | `shop_agent_scripts.py counts --batches N` | 216 conversations with 1,008 turns, 225 questions; 1,300 turns with *R* |
