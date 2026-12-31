@@ -133,3 +133,4 @@ None.
 2026-12-31 — After a clean batch 1 of that run, do batches 2 to 6 follow without asking? → Yes; exactly one wrong cart change in batch 1 still stops and asks (AC-18).
 2026-12-31 — Batch 1 of the new run had one wrong cart change (a yes answered with the same question): how to go on? → Correct it and the offer to add more of what was just added, then all six batches again from zero (AC-18).
 2026-12-31 — May the paid total cross the US$5 stop, and up to what? → Yes, up to US$6.
+2026-12-31 — Should the program itself hold an order while "which item should I remove?" is unanswered? → Yes (FR-13, AC-18).
