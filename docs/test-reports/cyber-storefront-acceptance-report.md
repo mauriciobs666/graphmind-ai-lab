@@ -1,0 +1,76 @@
+# Cyber storefront: acceptance of the finished shop
+
+> **Status:** active · **Owner:** `qa-engineer` · **Tracks:** GAL-F0081 · **Item:** `GAL-F0081`
+
+**Verdict on the free part: no blocking defect.** Everything a visitor can do on the pages works in all three languages, on a PC screen and on a phone screen. Four small defects are open (D1 to D4). Not decided yet: how Claude Haiku answers, 50 visitors at once, the look compared with the demo, and the removal of the demo.
+
+Run on 2026-12-30 on commit `ed28e669`: page built and server started from the same clone, real database (`ws:u8-main`), Chromium. Only the model was a stand-in, a script that calls the shop's tools as told; no paid call was made. So the replies about cart, order and address are the shop's real ones, and nothing here says how well Haiku talks. Plan: `docs/test-plans/cyber-storefront.md` §9. If the shop is frozen on another commit before it is shown, the free items are run again on that one; the scripts are ready.
+CPG: considered, not relevant — the shop was tested from outside.
+
+## Results by criterion
+
+"6 runs" means three languages at 1440x900 and 390x844 each.
+
+| AC | Result | What was seen | Open |
+|---|---|---|---|
+| AC-1 | pass, its first half | filters, sorting by price, four featured products, related products, both badges, 6 runs | the stakeholder's judgement (U9) |
+| AC-2 | pass | database, catalogue response and page agree on all 15 products | — |
+| AC-3 | pass | question and answer on all six pages, conversation kept, 6 runs; with a silent model the notes came at 14.5 to 15.1 s and 45.3 to 47.6 s, a change made before stood once, the next message was answered, 3 languages | with Haiku (TP-208) |
+| AC-4 | pass, for the shop | clicks and chat change one cart; a click while the agent answers is neither lost nor doubled | the agent (U6) |
+| AC-5 | pass | tagline, description and 5 specifications on 15 pages, 6 runs. The Fitness Tracker Band's page says in each language that it can go in the pool | — |
+| AC-6 | not tested | — | U6 |
+| AC-7 | pass | all pages without a name and without a request for visitor data; the waiting click is completed after the name, also after a lost connection | — |
+| AC-8 | pass | no English left on any page, in the name dialog or in the errors tried; Spanish, Portuguese, first message: fixed until the reset | Portuguese answer by Haiku (TP-208) |
+| AC-9 | pass | see "Cancelling an order" below; shipped, delivered, own reset without a reload, roster, wrong key, "Reset everyone" with three visitors back on the front page | — |
+| AC-10 | pass | every page and the presenter page | — |
+| AC-11 | pass | 15 photos looked at, each of its kind, 1500 x 1000, each with source and licence. The laptop stand is an upright holder, while its text describes a folding one that lifts the laptop; brand names are readable on several | the stakeholder may want to look (U9) |
+| AC-12 | pass | no sideways scrolling, no stretched photo on 10 addresses, 6 runs | — |
+| AC-13 | pass | the agent speaks first, in the page's language, which can still be changed; the order holds the same products. A click after the summary, then "yes": not ordered, the new total is shown and asked about | with Haiku (TP-208) |
+| AC-14 | pass, for the shop | cart page, chat, receipt and order page show one total: $15 shipping below $150, free above | returns and warranty answers (U6) |
+| AC-15 | not run | tried with 2 visitors only | TP-206, TP-209 |
+| AC-16 | pass, for the shop | replies about cart, order and address hold only the shop's text | the agent (U6) |
+| AC-17 | at the close | — | U10 |
+| AC-18 | not tested | — | U6 |
+| AC-19 | not tested | — | U6 |
+| AC-20 | warnings shown earlier | `docs/test-reports/cyber-storefront-warnings-report.md` | comparison with the Console, by the owner (TP-207) |
+
+**Cancelling an order,** 6 runs: the question names the order's number and total. "No", Escape and leaving the page change nothing. On the PC "Yes" was given with the keyboard, on the phone by tapping. With the question open for an order that was no longer the newest, "Yes" cancelled nothing and the page said "A newer order had already been placed, so nothing was changed."
+
+## Defects
+
+| ID | Severity | Criterion | What happens | Steps |
+|---|---|---|---|---|
+| D1 | low | AC-3 | Enter or "Send" does nothing, and nothing says so, in the first moment after the chat opens. The text stays in the field, so a second Enter sends it. In 8 of 30 tries by a robot that writes at once; on a slow connection the moment should be longer (from the code, not tried). After an answer the same lasted about 0.1 s, once 4.2 s, then with "The salesperson is answering" still shown | phone size, product in the cart, open the chat, write and press Enter within 0.1 s |
+| D2 | low, test tool | AC-15 | `salesperson/scripts/load_demo.py` clicks nothing and looks for mixed-up visitors only by name; `docs/plans/cyber-storefront.md` §5.2 expects clicks. For TP-206 a script beside it does both | read `run_participant` |
+| D3 | low | AC-14 | An order lists its products in another order than the cart did; amounts are right | 27-inch 4K Monitor, then Laptop Stand Aluminum; order; receipt and order page may begin with the stand |
+| D4 | low, looks | AC-12 | In Spanish the front page's tile "Almacenamiento" is too narrow: "1 producto" stands 8 px from the edge at 1440 px instead of 20, and 1 px outside at 1280 px | front page, Spanish |
+
+## Items
+
+| Item | Result | Evidence |
+|---|---|---|
+| TP-201 | pass | `walk.log`, `graph.json` |
+| TP-202 | pass | `flow-*.log`, `free.json`, `stale.json`, `presenter.json` |
+| TP-203 | pass, free part | `walk.log` (lines "same as English"), `errors.json` |
+| TP-204 | pass | `shots/photos.png` |
+| TP-205 | pass | `silent2.log` |
+| TP-206 | ready, waits for the coordinator | `load/run.sh`, `load/visitors.py` |
+| `tests/e2e/live-shop.spec.ts` | 29 of 30 on the real server; the one failure is D1 | `pw-live.log` |
+| TP-207 to TP-210 | open | — |
+
+The logs are in `run/`, the screenshots in `shots/`, under `/home/mauricio/.local/state/graphmind-ai-lab/cyber-storefront-build/scratch/u8/`. `flow-first.log` is a first pass with 8 failures: one was the test's own reload, the others came from the script writing before the page was ready (D1); after the script waited, all 6 runs passed. Four of the last runs also logged `ERR_NETWORK_CHANGED`, a network change on this computer, not of the shop; the pages carried on. The one "FAIL" in `walk.log` is the spotlight photo, cut to a square with the camera whole.
+
+## Not covered
+
+- Real phones, Safari, Firefox and screen readers: only Chromium, with a simulated phone.
+- Errors of the server itself on the pages, beyond a busy agent, a lost connection and a newer order: the units' own tests have them.
+
+## Still to do, and its cost
+
+| Item | Messages | Estimated cost |
+|---|---|---|
+| TP-208, the page with Haiku | 43 | US$0.08 |
+| TP-209, 50 visitors with Haiku | 101 | US$0.18 |
+| together | 144 | US$0.25, stop at US$0.40 |
+
+The approval is US$0.50. A second full agent test for U8 would cost about US$2.27 and does not fit; as long as the commit stays the same, U6 counts for the finished shop.

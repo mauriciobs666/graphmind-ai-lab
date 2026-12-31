@@ -3248,6 +3248,21 @@ Eight test files of the unit, 354 passed. Dry run against the working tree with 
 
 Seven test files, 348 passed, one of them (`test_reading_chain`) only as a user of these files. The rehearsal on the committed clone is still to come.
 
+### Returns and warranty asked with "my order" (`returns.patch` against `ed28e669`, 2026-12-30)
+
+**Verdict: needs changes, one point (RT-1);** its fix is being built and gets its own look. Prompt, trial and runner are right. Database 6397, graphs `rv-ret`; no paid call; work files `review-u6c/p3/`.
+
+- **RT-1 (major). The word net throws away right answers in the words of the new questions, and the visitor sees the same fault as in the trial** (run through the shop, `about: shop`, no tool). "You have 7 days from delivery to send your order back." and "Yes, we take your purchase back within 7 days of delivery." give "Your cart is empty.", or the last order if there is one. Also cut: "Sim, aceitamos a sua compra de volta em até 7 dias …" and "Sí, puedes regresar tu compra dentro de los 7 días …": 8 of my 27 right answers. Messages 13 and 14 ask in just these words, and the plan allows no missing answer in 12, so the paid trial could fail on this alone.
+  *Fix, tried:* in `shop_topic._RETURN_OR_WARRANTY` also `send|take|give|bring … back`, `de volta`, `regres(ar|a|as …)`; the period and `_NO_RULE` still decide. All 27 stay, my 12 false ones are still cut ("We sent your order back 7 days ago.", "O seu pedido chega em 7 dias."), none of 2,376 recorded texts is judged differently, 1,670 tests of five files pass.
+- **RT-2 (minor). "Call no tool for the cart, an order or the profile" is wider than meant** (read). "Add the mouse. How long is the warranty?" or "What did I order, and can I return it?" also asks for something that needs a tool. Say "and call no tool **for that**".
+- **RT-3 (minor).** The prompt's list in plan §3.6 does not have the new rule: add a clause. In `agent_run.py` and in the trial file, "need his word" and "it is needed for this set" are out of date once he has given it; name the date.
+
+**Asked:** *Contradictions:* none left. "Cancel" still goes to `view_order`; "where is my order" and "the same again" too, the exception names only returns and the warranty; `about` `shop` agrees with the description in `post_message`. *Talk about the order:* the rule names no status or content, and the net cuts such sentences. *A mixed question* gets one half only, as before: after a look or a change the shop answers alone (plan §3.6 c). *Sentences:* natural in all three languages ("regresarla" is Mexican, like the addresses); 7 days, yes within 7 days, 2 years are right; 0 problems by the check, none is a script's. *Length:* 6,570 to 6,794 characters, 1,169 to 1,209 words, about 60 tokens more; the 93 calls of the trial had 4,776 to 6,013 input tokens, all over the 4,000 that §5.3 has reported.
+
+*Runner* (22 commands, fresh record and one with the real note of the 36): on a fresh record exactly these 45 messages, or a copy of the file, start once without a word, and `batch --batches 6 --batch 1` in full, as before; not the old 36, not the new 9 alone, not a changed text. **On the real record the trial does not start without `--approval`,** because its name was used by the 36; a new word is good for one start, the old one is refused. A whole run sends 45, none twice. Batch 1 does not wait for the trial's result; the coordinator must.
+
+Only read: his logs (2,377 server tests, 764 of the scripts, dry run with 153 turns).
+
 ### Proposed REVIEW.md lines
 
 None. MR-2 is the general form of "a check that cannot fail", which root `REVIEW.md` has.
