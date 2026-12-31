@@ -128,3 +128,4 @@ None.
 2026-12-30 — Should the program itself also block an order when the visitor clearly says no? → Yes, before batch 1 (FR-13, AC-18).
 2026-12-31 — Batch 1 failed on one wrong cart change (two products agreed, only one added at first): how to go on? → The shop's question names all the products, free checks, then batch 1 again; if it passes, the other five (AC-18).
 2026-12-31 — Before the rerun, after a result was seen: does one wrong cart change still fail the test? → No, at most 2 of 216 conversations may have one; still no order without agreement and no wrong order, address or shop text (AC-18; overturns "May the agent change the cart wrongly → Never" of 2026-12-28, which the report must say).
+2026-12-31 — If batch 1 has exactly one wrong cart change, run batches 2 to 6 without asking? → No, stop and ask with the case shown (AC-18).
