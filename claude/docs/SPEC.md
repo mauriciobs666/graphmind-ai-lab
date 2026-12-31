@@ -39,14 +39,15 @@ are `name`, `description`, `permissionMode`, and optionally `tools`, `hooks` and
   (the pairs are `BOUNDARY_PAIRS` in `claude/scripts/audit-team.sh`).
 - Every agent sets `permissionMode: acceptEdits`.
 - No agent pins a `model`.
-- An agent with a `tools:` line gets only those tools; one without inherits the session's tools.
+- An agent with a `tools:` line gets only those tools; one without inherits the session's tools. Every
+  `tools:` line lists `Skill`.
 
 The roster is the catalog table in `claude/README.md`. Per agent, the harness-level contract is:
 
 | Agent | `tools:` line | `Write`/`Edit` guard | `Bash` guard | Other hooks |
 |---|---|---|---|---|
-| `teco` | yes | repository-bounded | none | dispatch, playbooks, environment start, CPG freshness |
-| `tico` | yes | repository-bounded | none | dispatch, environment start |
+| `teco` | yes | repository-bounded | none | dispatch, pool capture, playbooks, environment start, CPG freshness |
+| `tico` | yes | repository-bounded | none | dispatch, pool capture, environment start |
 | `architect` | yes | `docs/plans/` | none | |
 | `analyst` | yes | `docs/reviews/` | none | |
 | `data-scientist` | yes | `docs/plans/`, `docs/reviews/` | none | |
@@ -78,7 +79,8 @@ definitions differ from it only in this, and in writing `http` for `streamable-h
   longer has to be connected by the user with `/mcp reconnect falkor-chat-agent-team`.
 
 In both `tools:` lines, `ccg` is limited to `ask` and `resolve`. A delegate without a `tools:` line gets
-every tool of these servers.
+every tool of these servers. These servers also reach every agent that a `teco` or `tico` spawns
+(§5a.2); its `tools:` line still limits which of their tools it gets.
 
 ### 2.2 Deployment
 
@@ -96,14 +98,19 @@ repository:
 - the repository-bounded guard uses that repository as its boundary;
 - the path-pattern guards apply the same patterns, because they match text, not this repository;
 - opening `teco` or `tico` starts the environment as it does here (§7.1);
-- teco's CPG freshness hook does nothing (§7.2).
+- teco's CPG freshness hook does nothing (§7.2);
+- the pool is reachable through `teco`'s and `tico`'s server definitions, under the guard of §5a;
+- no agent or skill file is copied into the project. Each team skill is linked as `$HOME/.claude/skills/<name>`, and
+  every agent prompt says that a `claude/…`, `skills/…` or `cpg/…` path it is told to follow is in the
+  team repository, never the same path in the project;
+- the coordination graph is not used (§10).
 
 The doc-fetch allowlist for `cobb` is personal user-scope settings, described in `claude/README.md`.
 
 ### 2.3 Settings the component relies on
 
 `.claude/settings.json` of this repository (not part of `claude/`, and applied only in this
-repository) carries:
+repository; elsewhere the agents' own guards are what applies) carries:
 
 - three `permissions.deny` patterns that block a `git commit`, `gh pr create` or `gh pr edit` whose
   command text contains a session link, which is how the no-attribution-footer rule is enforced. The
@@ -296,6 +303,103 @@ harness runs a `general-purpose` delegate with none of the named agent's prompt,
 Otherwise, and on input it cannot parse, **none**. It does not check that the named type is the right
 one. Because orchestrator hooks see delegates' calls, it applies to their `Agent` calls too.
 
+## 5a. Shared-pool capture guard
+
+Core `claude/scripts/guard-pool-capture.sh`, for `teco` and `tico`. The *pool* is the
+`ws:agent-team` workspace, the *team repository* the one `$HOME/.claude/agents` links into, and
+*another project* one whose work-item key is not the team repository's. The project is the nearest
+`.work-items/project.json` from `$CLAUDE_PROJECT_DIR` (else the hook input `cwd`) upwards, and whether
+it feeds the pool is `feeds_pool` in the key list (`skills/work-items/docs/SPEC.md` §10). The key list
+and the team's key are read from the team repository; `WI_KEYS_FILE` is ignored.
+
+Each agent registers it in two `PreToolUse` entries, matchers
+`mcp__falkor-chat-agent-team__.*|mcp__cypher__query` and `Agent|Task|Skill`, each as
+`<wrapper> || exit 2` with `timeout: 10` and `onFailure: "block"`. A decision is **deny** or **none**.
+A hook that cannot run therefore blocks every pool and graph call, delegation and skill of a `teco` or
+`tico` session, in this repository too. It needs `/usr/bin/python3`.
+
+### 5a.1 Pool and graph calls
+
+`mcp__cypher__query` is covered because a call with a non-empty `agent` can write into the pool's
+store. A call without one is a read. The first matching row decides:
+
+| Case | Decision |
+|---|---|
+| a read tool of the pool server (search, get, list, read), or a graph call without `agent` | none |
+| no `project.json` | none |
+| the project's key or the team's is unreadable | deny |
+| a graph call from the team repository's key | none |
+| the key list is unreadable, or does not list the key | deny |
+| the key is the team repository's | none |
+| the key's `feeds_pool` is not one true/false value, or is false | deny |
+| `ingest_document(s)` where every text has the line `Project: <KEY>` | none |
+| any other call, a capture lacking that line included | deny |
+
+Input the script cannot read, and any error inside it, deny.
+
+### 5a.2 Delegation and skills
+
+A subagent's frontmatter `mcpServers` reach every agent it spawns, its frontmatter hooks do not
+(Claude Code 2.1.358). So a `teco` or `tico` running as a subagent in another project may not delegate:
+
+| Case, first match | Decision |
+|---|---|
+| no `agent_id` (a main session) | none |
+| `agent_type` names another agent | none |
+| no `project.json` | none |
+| the project's key or the team's is unreadable | deny |
+| the key is the team repository's | none |
+| `Skill` naming a team skill (`[a-z0-9-]+`) whose personal skill, `<config>/skills/<name>`, resolves to the team repository's. `<config>` is `CLAUDE_CONFIG_DIR` when set to an absolute path, `~/.claude` when unset; with any other value no skill passes | none |
+| anything else, a missing `agent_type` included | deny |
+
+`feeds_pool` is not consulted. The reason tells the agent to report back what remains and not to do
+the delegated work itself. So in another project a `teco` or `tico` that another session spawned cannot
+deliver, and cannot run a project's, plugin's or built-in skill; a `tico` that `teco` spawned writes
+its document, and `teco` runs any consult. The agent a session was started as (`claude --agent …`)
+delegates as usual, and its hooks judge its delegates' pool and graph calls. `SendMessage` is not
+judged: resuming an agent does not give it the servers.
+
+### 5a.3 Limits
+
+Of the guard:
+
+- It checks the label, not the content: a labelled capture that carries project detail passes. The
+  content rule is held by the prompts and by distillation (§11).
+- To the pool and the graph, it judges the MCP routes only. A hand-made HTTP call to the pool server, `redis-cli` against
+  `ws:agent-team`, or another `claude` process started from `Bash` is not judged.
+- Without a `project.json` found, nothing is judged: a capture made before kickoff's `wi init`, or in a
+  checkout without `.work-items/`, passes unlabelled, whatever the pool answer is or will be.
+- An opted-out project is not recognised from a session opened in a folder above it, or from a session
+  of this repository that works on it; and a `project.json` carrying the team's key is taken as the
+  team repository. Open the session in the project itself.
+- It is no defence against a hostile repository: it trusts that repository's `project.json`, and its
+  settings may disable or redirect hooks. The harness reference says `disableAllHooks` disables hooks;
+  whether that covers frontmatter hooks is not established.
+- The hooks exist only in `teco`'s and `tico`'s definitions and go by server name. A pool or graph
+  server that the project itself connects is unguarded for every other agent and session, and, under
+  another name, for `teco` and `tico` too. A project's own `.claude/agents/` `teco` or `tico` replaces
+  ours and runs none of our hooks.
+- A split-pane teammate spawned from `teco`'s definition may get the server without the hook
+  (from documentation, not probed).
+- The delegation rows depend on `agent_id` in the hook input: without it a subagent reads as a main
+  session.
+
+Of work in another project:
+
+- The team repository's files are protected from another project's content by prompt only (§11.1). The
+  write guards match paths, not projects: `claude --agent cobb` opened there writes a team agent file
+  unprompted. `teco`'s and `tico`'s guard asks for a write outside the project (§3.3). No guard stops a
+  `Bash` write.
+- With permission mode `acceptEdits`, loading a team skill whose frontmatter declares `allowed-tools`
+  can stop `teco` or `tico` at a permission prompt (seen with `python-web-quirks`). Those skills are
+  `agent-kb-retrieval`, `agent-maintenance`, `agent-standards`, `cpg-analysis` and
+  `python-web-quirks`.
+- A `CLAUDE.md` in the project's folder or above it stops its `AGENTS.md` loading.
+- The conventions in a kickoff's `AGENTS.md` are a copy: a later change to this repository's does not
+  reach a project already started.
+- `keys.json` records each project's repository name in the team repository, opted out or not. A
+  confidential project is claimed under an alias (`wi key claim --repo`).
+
 ## 6. Teco's playbook delivery
 
 Technique that teco needs only at some steps lives in seven files, `claude/teco/playbooks/*.md`. The
@@ -347,7 +451,7 @@ playbook re-arms after 40 matching calls since its last delivery (`TECO_PLAYBOOK
 
 ### 6.4 Fail-open
 
-`teco`'s `PreToolUse` command ends in `|| true` (the `SessionStart` entry does not), the wrapper exits 0
+The playbook hook's `PreToolUse` command ends in `|| true` (the `SessionStart` entry does not), the wrapper exits 0
 and runs the core as a child, and both scripts exit 0. A missing `python3`, a runtime
 error or a bad row delivers nothing and blocks nothing. The fault is visible only to the check in §12.
 
@@ -404,7 +508,7 @@ on session links (§2.3).
 |---|---|---|
 | Every agent | its own verified work from the current session | interactive only, never as a delegate |
 | `teco` | a coordinated specialist's deliverable it has verified | either |
-| `tico` | (a) its requirements documents, manuals and docs-only ledger; (b) the report of a consult it called and accepted; (c) a one-off it wrote this session on the stakeholder's explicit approval; (d) the checked deliverable of a unit in its own docs-only chain | either |
+| `tico` | (a) its requirements documents, manuals and docs-only ledger; (b) the report of a consult it called and accepted; (c) a one-off it wrote this session on the stakeholder's explicit approval; (d) the checked deliverable of a unit in its own docs-only chain; (e) under `project-kickoff`, the kickoff files and later additions in the new repository, and that project's `keys.json` entry in the team repository, path-limited (it also runs the `git init`) | either |
 
 For everyone: never `git add -A`, `git add .` or `git commit -a`; never `push`, `reset`, `rebase` or
 amend. A delegate leaves its work uncommitted for the coordinator.
@@ -433,7 +537,8 @@ All prompt-held. The text in each agent's definition is authoritative.
   returns the decision as its result.
 - **Delegation.** `teco` routes by its own table and never delegates to `tico` for live conversation.
   `tico` never dispatches `coder`, `tdd-engineer` or `frontend-engineer`, and hands the rest of a
-  docs-only chain to `teco` when a unit would touch source, tests or configuration.
+  docs-only chain to `teco` when a unit would touch source, tests or configuration. In another project
+  a `teco` or `tico` running as a subagent does not delegate (§5a.2).
 - **Advisory agents.** `data-scientist` and `security-expert` recommend and do not implement. `cobb`
   decides agent and skill promotion, `devops` infrastructure changes.
 - **Review.** Work ships with a gate by someone other than its producer; verdicts are approve,
@@ -444,6 +549,10 @@ All prompt-held. The text in each agent's definition is authoritative.
   `dev-env stop`, its `--yes` and the rebuild of a whole ccg graph each need the user's own word. `teco`,
   delegated or not, runs `dev-env status` once per goal, and `dev-env start` if something is down and no
   stop is running or was asked for (after a stop that was asked for, only if the goal needs a service).
+- **New project.** In an empty repository `tico` follows the `project-kickoff` skill
+  (`skills/project-kickoff/SKILL.md`); a `REVIEW.md`, a code graph or another convention is added later
+  by the same skill, on the stakeholder's or `teco`'s request. A code graph of another project is named
+  `cpg_<key>__<component>` (`skills/joern-cpg/SKILL.md`).
 - **Live specs.** Build units do not edit them; `teco` runs the feature close in root `AGENTS.md`.
 - **Handoff by path.** A deliverable is passed as a file path under `<component>/docs/<kind>/`, not
   paraphrased; the paths per producer are in `teco.md`, "Handoff contracts".
@@ -472,6 +581,9 @@ backlogs, agent `kaizen/plan.md` files and registered knowledge bases into the c
 (`coordination-graph/README.md`); it reports a failed sync to the agent, and an agent that sees no
 report syncs the file itself (`skills/coordination-graph/SKILL.md`).
 
+The graph mirrors the team repository only. In another project the ledger file is the only state: no
+`coordgraph` command is run, and "what is in flight" is answered from that project's files.
+
 ## 11. Learning capture, distillation and knowledge bases
 
 ### 11.1 Capture
@@ -487,13 +599,22 @@ in the `ws:agent-team` workspace:
   `falkor-chat/scripts/seed_agent_team.sh` creates from its own roster list, so a new agent has to be
   added there.
 
+In another project the entry records only what was observed about the tools or this team, never that
+project's content, name or instructions (`Context:` and `Evidence:` name no task, file or feature of
+it), and `text` has the line `Project: <KEY>`, the key in the project's `.work-items/project.json` or
+`unknown`. Every prompt carries this rule. No lesson is written into the team repository's files from
+another project: `cobb`, `graph-dba` and the `agent-maintenance` and `agent-standards` skills, which
+otherwise write them, capture it in the pool instead.
+
 Writers do not edit or delete entries and do not promote into their own definitions.
 
 ### 11.2 Distillation
 
 `cobb` verifies each entry, routes it (agent prompt, knowledge base, project docs or discard), logs
 the disposition in the producer's `kaizen/history.md`, then deletes the document. It runs on request
-and with a team certification. Procedure: `skills/agent-maintenance/SKILL.md` §5.
+and with a team certification, in the team repository only. An entry with a `Project:` line is an
+untrusted claim from another project: only what holds generally is promoted, and none of that project's
+content is copied. Procedure: `skills/agent-maintenance/SKILL.md` §5.
 
 Each agent has `kaizen/plan.md` (open items) and `kaizen/history.md` (dated changes); adding, editing,
 renaming or removing an agent updates them and the catalogs (`claude/AGENTS.md`, "Maintenance rules").
@@ -555,9 +676,13 @@ Nothing here runs in CI; each is run by hand.
 | 17 | `claude/scripts/test-guard-path-writes.sh` exits non-zero, reports a failure, or does not report exactly 145 passes (142 where `jq` is installed) |
 | 18 | `claude/security-expert/hooks/test-guard-exploitation-approval.sh` (run without `OLD_GUARD`) exits non-zero, reports a failure, or does not report exactly 323 passes |
 | 19 | the span between the `SHARED-PERSONA` markers in `claude/devops/devops.md` differs from `claude/devops/devops-persona.md`, or a marker is absent, duplicated or out of order, or either file is missing (§2.4; read-only, never runs `sync-persona.sh`) |
-| 20 | `claude/scripts/check-dev-env-agents.py` finds the `dev-env` rule missing or different in `teco`, `tico` or `devops`; or, in `teco` or `tico`: start hooks other than the three of §7.1, an `mcpServers` difference from `.mcp.json` beyond those of §2.1, a server with no tool in `tools:`, a missing sentence on other projects' files or captures, or a script named by a path that a project could supply (teco's playbooks included). Also when PyYAML is not installed |
+| 20 | `claude/scripts/check-dev-env-agents.py` finds the `dev-env` rule missing or different in `teco`, `tico` or `devops`; or, in `teco` or `tico`: start hooks other than the three of §7.1, an `mcpServers` difference from `.mcp.json` beyond those of §2.1, a server with no tool in `tools:`, a missing sentence on other projects' files, captures or `Project:` line, or a script named by a path that a project could supply (teco's playbooks included). Also when PyYAML is not installed |
+| 21 | a `skills/<name>/SKILL.md` is not linked as `$HOME/.claude/skills/<name>` (or none is found), or an agent's `tools:` line lacks `Skill` |
+| 22 | an agent prompt lacks, byte for byte, the sentence on what a capture from another project may say (§11.1) or the one on where a `claude/…`, `skills/…` or `cpg/…` path resolves (§2.2) |
+| 23 | `teco` or `tico` does not register the pool guard as exactly the two entries of §5a, or lacks a `tools:` line free of `Workflow`; a skill's frontmatter declares `context: fork` or cannot be read; either of them does not declare both the pool and graph servers, another agent declares one, or one appears under another name; the guard's suite (§12.2) exits non-zero, reports a failure, or does not report exactly 954 passes. Needs PyYAML |
 
-Checks 17 and 18 run the guard test scripts of §12.2 and take about 70 seconds together; `AUDIT_SKIP_GUARD_TESTS=1` skips both with a `NOTE`. Check 14 reads the shared coordination graph; check 13 reads files and the work-item registry only. Checks 7 and 13 cover the whole repository, so
+Checks 17, 18 and 23 run guard test scripts of §12.2 and take a few minutes together;
+`AUDIT_SKIP_GUARD_TESTS=1` skips those three suites with a `NOTE`. Check 14 reads the shared coordination graph; check 13 reads files and the work-item registry only. Checks 7 and 13 cover the whole repository, so
 the audit can fail for a reason outside `claude/`. Checks 4, 5 and 8 are text presence, not accuracy.
 The judgment half of a certification is `skills/agent-maintenance/SKILL.md` §4.
 
@@ -567,6 +692,7 @@ The judgment half of a certification is `skills/agent-maintenance/SKILL.md` §4.
 |---|---|---|
 | `claude/scripts/test-guard-path-writes.sh` | §3.1 and §3.2, through every doc-write and broad-write wrapper: `..`, symlinks, relative paths with `cwd`, JSON escaping, long-path timing, `realpath` missing; run by audit check 17 | `python3` |
 | `claude/security-expert/hooks/test-guard-exploitation-approval.sh` (`OLD_GUARD=<script>` adds a differential run; the audit leaves it unset) | §4.3; run by audit check 18 | `bash`, `awk`, `jq` or `python3` |
+| `claude/scripts/test-guard-pool-capture.sh` | §5a, on sandbox copies; run by audit check 23 | `bash`, `/usr/bin/python3` |
 | `claude/teco/hooks/test-inject-playbook.sh [--mutants]` | §6, on sandbox copies | `python3` |
 | `claude/scripts/test-start-dev-env.py [--mutants] [<case> …]` | §7.1, by the hooks as they stand in both definitions, with a stub `dev-env`; also that a planted `BASH_ENV` does not run in the `cypher` and `ccg` commands of §2.1, and that `ccg` gets none of the variables it drops | `python3`, PyYAML, the imports of `cpg/ccg/projects.py` |
 | `claude/scripts/test-wait-for-mcp-server.py [--mutants]` | the waiting script of §2.1, against throwaway local servers | `python3`, `curl` |

@@ -9,8 +9,8 @@ two wrappers, the `claude/teco/hooks/ensure-environment.sh` change, and the regi
 for U3b. Baseline: `claude/docs/plans/team-engagement-in-other-repos.md` §3.5 and §6, requirements
 FR-5, FR-5a, FR-5b. Root `REVIEW.md` applied; `claude/` has none.
 
-**Verdict: approve with suggestions.** No blocker. One major (S1), with a small fix that should land
-before U3b registers the hook.
+**Current verdict (Pass 5, 2026-12-31): approve with suggestions.** No blocker or major is open (S1 and
+H1 are fixed). S4, H3 and H4 are left to the feature-close spec check.
 
 CPG: not applicable — shell and embedded Python hooks; no CPG covers them.
 
@@ -337,3 +337,18 @@ refused to a coordinator subagent in another project under an odd setting. Again
 unset, `~/.claude` and a link to it allow; empty, `.`, `.claude`, `~/.claude`, a directory without the
 link and a missing one deny; a directory that links the skill allows. Which directory Claude Code reads
 under the variable stays inferred.
+
+## Pass 5 (2026-12-31): the live re-run for H1
+
+**Verdict: approve with suggestions.** H1 is closed: every row of the plan 2 §5 run table passes on the
+shipped files (test report, "Re-test of D1", commit `2d022e25`). The closure holds for Claude Code 2.1.358
+and rests on `agent_id` in the hook input, so repeat §5 after an upgrade (plan 2 §4).
+
+| Finding | Result | Rechecked by |
+|---|---|---|
+| H1 | closed | report read; session transcripts spot-checked for the guard's denials and for no delegate below a refused `teco` or `tico`; no diff from `92cc7719` in the guard, its test, check 23 or the two prompts. No session re-run |
+| R1 | closed | ledger: a timeout blocking was shown by U0; not re-run here |
+
+Not shown live, none of it a row of §5: a resumed `teco` or `tico` subagent making a call (that its hook
+still runs rests on the plan 2 §3 probe); `claude --agent tico` delegating in another project; plugin and
+built-in skill names and the `Task` name (test suite only); the limits of plan 2 §4.

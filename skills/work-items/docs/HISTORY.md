@@ -27,3 +27,7 @@ marker), `check`, shared keys, `SKILL.md`/glossary with drift test, agent-prompt
 
 - **P9-4 decided (option A), closed:** no behavior change; bare `K-` names are always ambiguous (exit 3), cite `<home>:K-NNN`; only `C-` resolves bare; documented in `skills/work-items/docs/SPEC.md` section 6 and `skills/work-items/SKILL.md`.
 - **Open minors from the gate:** `rebuild.py` still imports the private `store._git` (and calls `alloc._implicit_parent`); the success line "wrote N events" counts history events skipped as already reseeded; no test covers a stale tip combined with `--from-headers` or `--floor`.
+
+## 2026-12-31 — `wi key pool` (GAL-F0063)
+
+`wi key pool KEY [on|off]` shows and sets a project's `feeds_pool` flag, and `keys.json` is written by atomic replace (commit `a3200782`). Spec: `skills/work-items/docs/SPEC.md` sections 3, 10 and 11. Check: `claude/docs/reviews/team-engagement-in-other-repos-impl.md`, "Spec check at the close".

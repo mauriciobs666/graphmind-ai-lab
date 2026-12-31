@@ -62,6 +62,7 @@ minted (same commands as 3/4). Commands that look up an item by ID only (`retire
 | `rebuild [--from-headers ROOT...] [--floor SPEC]... [--accept-reissue] [--write]` | See 8. Dry run by default. |
 | `key suggest NAME` | Prints the first free acceptable key derived from the name; writes nothing. |
 | `key claim KEY --repo R [--no-pool]` | Appends the key to `keys.json` and prints `claimed KEY; commit <path> in the team repo`; refuses reserved, malformed or already claimed keys. Run only after the stakeholder agrees. |
+| `key pool KEY [on\|off]` | Without a value prints `on` or `off`, whether the project feeds the shared pool, and writes nothing. With one, sets `feeds_pool` and prints `KEY: pool <value>; commit <path> in the team repo`. A key not listed is refused (exit 1), as is reading a key with no single true/false `feeds_pool` (set it to repair). Set only on the stakeholder's word. |
 
 ## 4. `resolve` contract
 
@@ -160,18 +161,24 @@ events not in the tracked registry), `duplicate-lines` (duplicate registry lines
 ## 10. Shared keys
 
 `skills/work-items/keys.json` is a JSON list of `{key, repo, claimed, feeds_pool}`; the path is
-resolved from the installed script's real path, overridable by `WI_KEYS_FILE`. `claim` takes an
-exclusive `flock` on the file, refuses a duplicate, and requires the file to exist. `suggest` and `claim` alike
-exit 1 with a `wi: ...` message naming the key list when it is missing, invalid JSON or not a list. Candidates
-derive from the name's initials, then letter prefixes; a reserved, malformed or listed
-candidate is skipped. Plan 3.9.
+resolved from the installed script's real path, overridable by `WI_KEYS_FILE`. `feeds_pool: false`
+marks a project that does not feed the shared learnings pool; the pool-capture guard reads it
+(`claude/docs/SPEC.md` §5a).
+
+The writers, `claim` and `key pool KEY on|off`, take an exclusive `flock` on the file and require it to
+exist. Each writes a new file with the old one's mode and renames it over the list (over a symlink's
+target), so a reader that takes no lock sees a whole list. `claim` refuses a duplicate; setting the
+pool flag sets it on every entry of the key. Every `key` command exits 1 with a `wi: ...` message
+naming the key list when it is missing, invalid JSON, not a list, or holds an entry that is not an
+object. Candidates derive from the name's initials, then letter prefixes; a reserved, malformed or
+listed candidate is skipped. Plan 3.9.
 
 ## 11. Residual risks
 
 - Separate clones of one repo allocate independently and collide until `check` sees both events; use worktrees.
 - A forgotten `wi flush` leaves IDs journal-only; `check` reports `unflushed` only when run.
 - A header-only `rebuild` after losing every copy can reissue IDs that reached no commit, header or floor (marked by `rebuilt`).
-- A key claimed from another project's session edits the team repo's working tree and is lost unless committed there.
+- A key claimed, or a pool flag set, from another project's session edits the team repo's working tree and is lost unless committed there.
 - A web-UI merge ignores `merge=union`; `check` and `flush` repair duplicates.
 - Two moves of one item on different branches resolve by `(ts, evid)`.
 - A bare `K-` name resolves only through its declared homes; a name matching no declared prefix and home is unknown.

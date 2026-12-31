@@ -20,7 +20,10 @@ Design (P, P2) was a docs-only chain run by `tico`. The build below follows `cla
 | D1 script | `tdd-engineer` | a14140cf7710de949 | accepted | `claude/scripts/guard-pool-capture.sh`, test (954 cases, M1 fixed) | `analyst` approve w/ suggestions (`reviews/…2.md`, Implementation pass 1); `security-expert` approve w/ suggestions, M1 fixed and re-checked (`-security.md` Pass 4) | 151.7k / 19 (last run) |
 | D1 registration and D3 | `cobb` | a4fab65039b4a3d30 | accepted | second hook entry, audit check 23, kickoff template | same two reviews; M2, m7 fixed and re-checked. H1 closed by the re-test; `-security.md` still reads open | 157.2k / 4 (last run) |
 | D1 re-test | `qa-engineer` | a54c688256e8c74cc | accepted | plan 2 §5; re-test section in the test report | every §5 row passes, D1 closed, no new defect; `teco` checked denials and delegates against the session transcripts | 150.2k / 32 (sessions under test apart: 0.84M new, 4.7M cached, 29k out) |
-| Feature close | per root `AGENTS.md` | — | queued | live specs, `HISTORY.md`; record D2 as a limit and that no run has exercised the D3 fix | `analyst` → — | — |
+| Close: live specs | `coder` | a40d432029f857928 | accepted | `claude/docs/SPEC.md`, `skills/work-items/docs/SPEC.md`; D2 stays a limit | `analyst` → approve with suggestions (pass 2; C1-C4 fixed by `teco`) | 202.9k / 22 |
+| Close: H1 line | `security-expert` | a7b92d033bf2a8b47 | accepted | `claude/docs/reviews/team-engagement-in-other-repos-security.md` (H1 closed, pass 5) | `analyst` spec check: S4, H3, H4 stated correctly | 84.7k / 9 |
+| Close: spec check | `analyst` | a635d1b294b2c754b | accepted | `reviews/team-engagement-in-other-repos-impl.md`; also checks the D3 fix (command run in a scratch repository; no live `teco`); open: D3 wording gap, C5, a pass 2 nit | approve with suggestions | 223.2k / 26 (first pass) |
+| Close: review lines, history | `teco` | — | accepted | two lines in `REVIEW.md` (additions, no narrowing), `claude/docs/HISTORY.md`, `skills/work-items/docs/HISTORY.md` | integration check: `REVIEW.md` diff matches the two proposals, no prune proposed | — |
 
 Order: P, then P2, then the re-review.
 
@@ -40,3 +43,4 @@ Rulings:
 - 2026-12-27, stakeholder: the build is handed to `teco`, with `cobb` on the units the plan gives it. `teco` runs this ledger from here.
 - 2026-12-28, stakeholder (to `tico`, on running the D1 re-test now or later): later, after the weekly usage limit resets. Nothing is scheduled; the stakeholder starts it.
 - 2026-12-31, stakeholder (to `tico`): asked whether the tester may claim `TSTA` and `TSTB` again, uncommitted, and remove them afterwards, at about 1.0–1.4M new input, 5–7M cached and 100k output tokens: "Yes, run it". The D1 re-test starts now. The approval covers this run only; `TSTA`/`TSTB` are never committed and `keys.json` ends with what it had before. No pool write is covered.
+- 2026-12-31, stakeholder (to `tico`): asked "Do you want me to have `teco` close the feature (GAL-F0063) now?": "Yes".

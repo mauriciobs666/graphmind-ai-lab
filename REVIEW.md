@@ -115,6 +115,8 @@
 - A check that a running program equals its committed source is tested with a compiled file that is out of date (same size, same second) and with an edit undone between loading and checking.
 - A summary that tells the owner what a change does is tested with an entry removed and an entry renamed, not only changed, and with every other key by which the consuming program can reach the same effect (an override, a fallback).
 - A guard over a data file is tried with the library that writes that file's format (`sqlite3.connect` for a database), not only with shell verbs and `open()`.
+- A `PreToolUse` hook that enforces a prohibition also blocks when it fails to run (`onFailure: "block"` or `|| exit 2`, whichever a probe shows blocks), and is tested with its script missing and crashing.
+- A shell hook that decides by printing JSON is run with a planted `BASH_ENV` that prints one line; the decision must still be the only thing on stdout.
 
 ## Do not report
 

@@ -462,3 +462,105 @@ would satisfy the line.
 
 On the real tree checks 20 to 23 pass; the audit still fails on the home-path leak and coordgraph
 lint. The guard suite was skipped in these runs: no file it tests changed since Pass 1.
+
+## Spec check at the close (2026-12-31)
+
+The uncommitted `claude/docs/SPEC.md` and `skills/work-items/docs/SPEC.md` against the code of
+`a3200782`, `0ae45cf3`, `91ac4a6a`, `f97ac93a` and `bca296e2` (baseline `8c02f9fa`), changed and
+unchanged lines.
+
+**Verdict: needs changes**, for C1 alone (one sentence). No contract the diff changed is missing.
+
+CPG: considered, not relevant — specs, shell hooks and a small CLI change, read directly.
+
+### Findings
+
+**C1 (major, verified for this repository; inferred for another project) — §2.1 says a spawned agent
+gets every tool.** "So does every agent that a `teco` or `tico` spawns (§5a)" follows "gets every tool
+of these servers". A `tools:` line still limits an inherited server (§2.1, "gets only those tools"):
+this check ran as a spawned `analyst` and had the graph tool and three pool tools, no `ccg` tool and
+no `delete_document`. What a spawned coordinator passes down is the servers, without its hooks.
+Fix: "These servers also reach every agent that a `teco` or `tico` spawns (§5a.2); its `tools:` line
+still limits which of their tools it gets."
+
+**C2 (minor, verified) — §5a.3 "It judges the MCP tools only"** contradicts §5a.2, which judges
+`Agent`, `Task` and `Skill`. Fix: "To the pool and the graph, it judges the MCP routes only."
+
+**C3 (minor, verified) — §2.2 "nothing is copied into the project"** is false for conventions: kickoff
+writes `AGENTS.md` from a template, and §5a.3 says so. Fix: "no agent or skill file is copied".
+
+**C4 (minor, verified, unchanged line) — §6.4 "`teco`'s `PreToolUse` command ends in `|| true`"**:
+`teco` now has two `PreToolUse` commands ending in `|| exit 2` (frontmatter read). Fix: "The playbook
+hook's `PreToolUse` command".
+
+**C5 (nit, verified, code not spec) — a `keys.json` that is not UTF-8** makes `wi key claim` and
+`wi key pool` exit 1 with a `UnicodeDecodeError` traceback, not the `wi:` message §10 promises for
+invalid JSON; the other four damaged lists tried give the message. No change needed for the close.
+
+### The four reported differences
+
+All match the code, so the spec is right to state them: the matcher covers `mcp__cypher__query`; a
+team-key graph write passes with a corrupt `keys.json` (run, another key denied); the skill row reads
+`CLAUDE_CONFIG_DIR` and needs `SKILL.md` (run: linked folder without it denied); a same-named project
+server yields the same tool names, so `teco`'s and `tico`'s matcher judges it (read; not run live).
+Plan 2 §4's first limit is wrong for `.mcp.json` in those sessions.
+
+### Security limits left to this check
+
+| Row | Spec states it | Checked by |
+|---|---|---|
+| S4: session opened above an opted-out project | correct (§5a.3) | guard copy: allow; control inside the project: deny |
+| S4: `project.json` with the team's key | correct | same: allow |
+| S4: `disableAllHooks`; hostile repository | correct, including "not established" for frontmatter hooks | `skills/agent-standards/claude-code.md`; not probed |
+| H3: capture before `wi init`, or no `.work-items/` | correct | guard copy: allow |
+| H3: server name | correct: another name unguarded, the same name judged | matcher and frontmatter read |
+| H3: `redis-cli`, hand-made HTTP | correct | only `teco`/`tico` tool matchers read: `Bash` is not among the guard's |
+| H4: team files protected by prompt only | correct (`teco`/`tico` ask, `cobb` writes, `Bash` unguarded) | write guards run on a team file from another root: `ask`, `ask`, `allow` |
+
+D2 is stated as the accepted limit; the five skills listed are the five with `allowed-tools`.
+
+### D3: the template sentence
+
+Run in a scratch repository with a sandbox key list, project-kickoff's order.
+
+| Case | `wi check` |
+|---|---|
+| After kickoff | 0 |
+| Control: five family documents committed, no sync | 1, the five `family-no-item` findings |
+| `wi headers sync` before committing them | 0, also on a clone |
+| One commit per document, sync before each | 0, also on a clone |
+| First document committed without sync, sentence followed for the next | 0 in the working tree, **1 on a clone** |
+| Document without a header block | 1; sync exits 0 and says nothing |
+
+The sentence names the right command at the right moment (before each document commit), in the file
+every session of the project loads, and `work-items` gives the way to run `wi`. **Minor, not blocking
+the close:** one missed sync does not heal. The later sync rewrites the committed document, and "leave
+the other files it changed to their owner" keeps it out of every later commit. Fix (run: clone check
+0): "include its change to the documents you are committing and to committed documents whose only
+change is that header; leave the rest to their owner." Projects already started keep the text they
+were given. Whether a live `teco` follows the sentence is not shown: no session was run.
+
+### Checks run
+
+Guard suite 954 of 954; `test_keys.py` 89 passed; `audit-team.sh` (guard suites skipped) checks 20
+to 23 pass, and it still fails on the home-path leak and coordgraph lint. `keys.json` unchanged.
+
+Proposed `REVIEW.md` lines: none.
+
+### Pass 2 (2026-12-31): C1 to C4 applied
+
+**Verdict: approve with suggestions.** No blocker or major is open; the close may proceed. Checked by
+reading the four places in `claude/docs/SPEC.md` with the text around them.
+
+| Finding | Result | Rechecked by |
+|---|---|---|
+| C1 | fixed | §2.1 agrees with §1's `tools:` rule and §5a.2's inheritance; no other "every tool" sentence says otherwise |
+| C2 | fixed | §5a.3 no longer contradicts §5a.2 |
+| C3 | fixed | §2.2 agrees with the `AGENTS.md` copy in §5a.3 |
+| C4 | fixed | §6.4 matches `teco`'s frontmatter: only the playbook's `PreToolUse` command ends in `\|\| true` |
+| C5; D3 template gap | open, not fixed in this close (requester's decision) | — |
+
+**Nit N1 (read, unchanged line), §5a.3:** "unguarded for every other agent and session" is too wide
+for one case: under `claude --agent teco` or `tico`, the hooks also judge delegates' calls to a
+same-named project server (§5a.2). "every other session and agent outside theirs" would be exact. It
+errs on the safe side and needs no change for the close.

@@ -3,6 +3,13 @@
 > Dated log of delivered changes to the `claude/` component, most recent first. The live spec is
 > `claude/docs/SPEC.md`; per-agent change logs stay in each `claude/<agent>/kaizen/history.md`.
 
+## 2026-12-31 — GAL-F0063 delivered: the team can be engaged on a new project in another repository
+
+- **What.** The `project-kickoff` skill starts a new project; every prompt labels a lesson from another project and keeps its content out; `teco` and `tico` guard the pool, so a project opted out writes nothing to it, and as subagents in another project they neither delegate nor run a skill outside the team's; `wi key pool` shows and sets the opt-out.
+- **Spec sections updated.** `claude/docs/SPEC.md` §2.1, §2.2, §2.3, §5a (new), §6.4, §8, §9, §10, §11.1, §11.2, §12.1, §12.2; `skills/work-items/docs/SPEC.md` §3, §10, §11. Check: `claude/docs/reviews/team-engagement-in-other-repos-impl.md`, "Spec check at the close" (pass 2, approve with suggestions). Acceptance: `claude/docs/test-reports/team-engagement-in-other-repos-report.md`.
+- **Accepted limit.** A skill with `allowed-tools` prompts in `teco`/`tico` under `acceptEdits` (D2).
+- **Left open.** The fix for `wi check` failing after a first delivery (D3, a sentence in the kickoff `AGENTS.md` template) was checked by running its command in a scratch repository, not by a live `teco`; a missed `wi headers sync` does not heal under its wording. Also open: a `keys.json` that is not UTF-8 gives a traceback (C5), and one over-wide phrase in §5a.3 about same-named servers (pass 2 nit).
+
 ## 2026-12-28 — GAL-F0080 delivered: opening `teco` or `tico` starts the environment, in every project
 
 - **What.** Three `SessionStart` hooks (`claude/scripts/start-dev-env.sh`) bring the services up and tell the result; both agents carry their three MCP servers into every project, and a waiting script gives a starting server time. `ensure-environment.sh` only reports CPG freshness now. K-055 is narrowed to its last point.
