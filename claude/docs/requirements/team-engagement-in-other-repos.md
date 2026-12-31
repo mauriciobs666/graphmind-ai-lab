@@ -1,6 +1,6 @@
 # Team engagement in other repos — Feature Requirements
 
-> **Status:** Ready for design · **Owner:** `tico` · **Tracks:** GAL-F0063 · **Last updated:** 2026-12-27
+> **Status:** archived · **Owner:** `tico` · **Tracks:** GAL-F0063 · **Last updated:** 2026-12-31
 
 ## Intent
 Let the agent team (and the tooling built in this repo) engage a **green-field** (new) project that lives in a different repo. Legacy (existing-code) projects need a different engagement strategy and are deferred (see Out of scope).
@@ -68,3 +68,4 @@ None.
 2026-12-27 — Should ccg be available in new projects as part of this work? → No: it waits for ccg P2; tracked as GAL-F0082 (Out of scope).
 2026-12-27 — Does a new project get this repo's full feature close, or only a history entry? → Full (FR-4).
 2026-12-27 — May the requirements document be written during the kickoff interview? → Yes, it is excepted from "no `docs/` content before the interview concludes" (AC-1).
+2026-12-31 — Close the feature now that the re-test passed? → Yes; this document is archived with it (no FR/AC changed).
