@@ -115,6 +115,7 @@
       "notSent": {
         "lost": "A sua mensagem não foi enviada. Envie de novo.",
         "busy": "A sua mensagem não foi enviada, porque o vendedor ainda estava respondendo. Envie depois da resposta.",
+        "early": "A sua mensagem não foi enviada, porque o chat ainda não estava pronto. Envie de novo daqui a pouco.",
         "visit-reset": "A sua mensagem não foi enviada, porque a sua sessão foi redefinida. Você já pode enviá-la.",
         "refused": "A loja não aceitou esta mensagem. Mude o texto e envie de novo."
       },

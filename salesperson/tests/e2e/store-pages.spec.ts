@@ -262,6 +262,52 @@ for (const language of ['en', 'pt-BR', 'es'] as Language[]) {
   })
 }
 
+for (const language of ['en', 'pt-BR', 'es'] as Language[]) {
+  test(`name and count of a category stay inside its tile, also longer ones, in ${language}`, async ({ page }) => {
+    await fakeShop(page, { language })
+    await page.goto('')
+    await expect(main(page).locator('a.tile')).toHaveCount(8)
+    await page.evaluate(() => document.fonts.ready)
+    /** The least room between a text and the edge of its tile, beyond the padding. */
+    const room = () =>
+      main(page).locator('a.tile').evaluateAll((tiles) =>
+        Math.min(
+          ...tiles.flatMap((tile) => {
+            const body = tile.querySelector('.tile__body')!
+            const { right } = body.getBoundingClientRect()
+            const padding = parseFloat(getComputedStyle(body).paddingRight)
+            return [...body.querySelectorAll('span')].map((text) => {
+              const range = document.createRange()
+              range.selectNodeContents(text)
+              return right - padding - range.getBoundingClientRect().right
+            })
+          }),
+        ),
+      )
+    const own = page.viewportSize()!.width
+    const widths = own > 720 ? [1440, 1280] : [own]
+    for (const width of widths) {
+      await page.setViewportSize({ width, height: 900 })
+      expect(await room(), `at ${width}`).toBeGreaterThan(-0.5)
+    }
+    const names = main(page).locator('.tile__name')
+    if (own > 720) {
+      // The count gives way before the name is broken.
+      const lines = await names.evaluateAll((all) =>
+        all.map((name) => name.getBoundingClientRect().height / parseFloat(getComputedStyle(name).lineHeight)),
+      )
+      expect(Math.max(...lines)).toBeLessThan(1.5)
+    }
+    for (const name of ['Almacenamientos', 'Almacenamiento externo', 'Elektrizitätsversorgungsgeräte']) {
+      await names.evaluateAll((all, text) => all.forEach((one) => (one.textContent = text)), name)
+      for (const width of widths) {
+        await page.setViewportSize({ width, height: 900 })
+        expect(await room(), `${name} at ${width}`).toBeGreaterThan(-0.5)
+      }
+    }
+  })
+}
+
 test('a filter changes the list without moving the page or the focus', async ({ page }) => {
   await fakeShop(page)
   await page.setViewportSize({ width: page.viewportSize()!.width, height: 700 }) // four products are higher

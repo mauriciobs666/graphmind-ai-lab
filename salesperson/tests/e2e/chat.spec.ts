@@ -460,7 +460,7 @@ test('every text of the chat has the contrast of WCAG AA', async ({ page }) => {
 const FACTS = {
   en: 'Added 1 × Wireless Mouse Pro\n\nYour cart:\n- 1 × Wireless Mouse Pro: $29.99\nSubtotal: $29.99\nShipping: $15.00\nTotal: $44.99',
   'pt-BR':
-    'Pedido feito:\n- 1 × Wireless Mouse Pro: $29.99\nSubtotal: $29.99\nFrete: $15.00\nTotal: $44.99\nEndereço de entrega: Rua das Flores, 12',
+    'Pedido feito:\n- 1 × Wireless Mouse Pro: $29.99\nSubtotal: $29.99\nFrete: $15.00\nTotal: $44.99\nEndereço de entrega: Rua das Flores, 12\nAgradecemos o seu pedido! Se precisar de mais alguma coisa, é só escrever.',
   es: 'Agregado: 1 × Wireless Mouse Pro\n\nTu carrito:\n- 1 × Wireless Mouse Pro: $29.99\nSubtotal: $29.99\nEnvío: $15.00\nTotal: $44.99',
 }
 const NOTES = {

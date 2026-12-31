@@ -115,6 +115,7 @@
       "notSent": {
         "lost": "Your message was not sent. Please send it again.",
         "busy": "Your message was not sent, because the salesperson was still answering. Send it after the answer.",
+        "early": "Your message was not sent, because the chat was not ready yet. Please send it again in a moment.",
         "visit-reset": "Your message was not sent, because your session was reset. You can send it now.",
         "refused": "The shop did not take this message. Please change it and send it again."
       },

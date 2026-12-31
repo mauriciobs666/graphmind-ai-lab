@@ -9,6 +9,7 @@ export const MAX_MESSAGE_LENGTH = 2000;
 export interface ComposerProps {
   text: string;
   onChange: (text: string) => void;
+  /** Also while `canSend` is false: whoever gets it says why nothing is sent. */
   onSend: () => void;
   /** A message is on its way: its text stays as it is. */
   isSending: boolean;
@@ -21,7 +22,7 @@ export function Composer({ text, onChange, onSend, isSending, canSend }: Compose
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (canSend) onSend();
+    onSend();
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -29,7 +30,7 @@ export function Composer({ text, onChange, onSend, isSending, canSend }: Compose
     // This Enter ends the choice of a character. Safari says so only by the code 229.
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     event.preventDefault();
-    if (canSend) onSend();
+    onSend();
   }
 
   return (

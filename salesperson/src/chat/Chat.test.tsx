@@ -76,6 +76,7 @@ const field = () => screen.getByRole<HTMLTextAreaElement>('textbox');
 const sendButton = () => screen.getByRole('button', { name: 'Send' });
 const status = () => within(screen.getByRole('complementary', { name: /^Chat/ })).getByRole('status');
 const GREETING = 'Salesperson: Welcome to Synthwire, Ada. Ask me about any product.';
+const NOT_READY = 'Your message was not sent, because the chat was not ready yet.';
 const lostConnection = () => Promise.reject(new TypeError('Failed to fetch'));
 
 describe('the conversation', () => {
@@ -252,7 +253,9 @@ describe('the conversation', () => {
     expect(requests.filter(isPost)).toHaveLength(0);
     isDown = false;
     await screen.findByRole('log');
-    await waitFor(() => expect(status()).toBeEmptyDOMElement());
+    await waitFor(() => expect(status()).not.toHaveTextContent('No connection'));
+    expect(status()).toHaveTextContent(NOT_READY);
+    expect(requests.filter(isPost)).toHaveLength(0);
     isDown = true;
     await waitFor(() => expect(status()).toHaveTextContent('No connection to the shop. Trying again…'));
     expect(shown()).toEqual([GREETING]);
@@ -302,6 +305,50 @@ describe('sending', () => {
     expect(requests.filter(isPost)).toHaveLength(0);
     expect(press({})).toBe(false);
     await screen.findByText('ねこ', { selector: 'p' });
+    expect(requests.filter(isPost)).toHaveLength(1);
+  });
+
+  // Not sent later by itself: the shop may speak first, and a "yes" to words that the
+  // visitor has not seen would order.
+  it.each(['Enter', 'Send'])('with %s before the conversation is there says that nothing was sent', async (how) => {
+    let release = () => {};
+    const shop = new FakeShop(catalogueIn);
+    shop.hasAgent = true;
+    const visitor = shop.join('Ada', 'en');
+    shop.say(visitor, 'assistant', 'Shall I place this order?');
+    const { participantId, token, displayName, language } = visitor;
+    saveParticipantSession({ participantId, token, displayName, language });
+    let isSlow = true;
+    const requests = serveShop(shop, (request) =>
+      isSlow && isRead(request)
+        ? new Promise((resolve) => (release = () => resolve(undefined)))
+        : undefined,
+    );
+    const { user } = renderShop('/');
+    await user.click(screen.getByRole('button', { name: 'Chat' }));
+    const send = () => (how === 'Enter' ? user.type(field(), '{Enter}') : user.click(sendButton()));
+    await send(); // nothing written, nothing to say
+    expect(status()).toBeEmptyDOMElement();
+    await user.type(field(), 'yes');
+    expect(status()).toBeEmptyDOMElement();
+    await send();
+    expect(status()).toHaveTextContent(NOT_READY);
+    expect(field()).toHaveValue('yes');
+
+    isSlow = false;
+    await act(async () => release());
+    await screen.findByText('Shall I place this order?');
+    // It stays until the visitor does something about it.
+    await waitFor(() => expect(requests.filter(isRead).length).toBeGreaterThan(3));
+    expect(status()).toHaveTextContent(NOT_READY);
+    expect(requests.filter(isPost)).toHaveLength(0);
+    await user.type(field(), '!');
+    expect(status()).toBeEmptyDOMElement();
+    await user.type(field(), '{Backspace}');
+    expect(status()).toBeEmptyDOMElement();
+    await send();
+    await screen.findByText('yes', { selector: 'p' });
+    expect(status()).not.toHaveTextContent('was not sent');
     expect(requests.filter(isPost)).toHaveLength(1);
   });
 
@@ -435,10 +482,13 @@ describe('sending', () => {
     expect(field()).toHaveValue('two');
     expect(field()).toHaveFocus();
     expect(requests.filter(isPost)).toHaveLength(1);
+    expect(status()).toHaveTextContent(/still answering\. Send it after the answer\.$/);
     shop.reply(visitor, 'yes?');
     await waitFor(() => expect(sendButton()).toHaveAttribute('aria-disabled', 'false'));
+    expect(status()).toHaveTextContent(/still answering\. Send it after the answer\.$/);
     await user.keyboard('{Enter}');
     await waitFor(() => expect(requests.filter(isPost)).toHaveLength(2));
+    await waitFor(() => expect(status()).not.toHaveTextContent('was not sent'));
   });
 
   it('says the place in the line, 0 too', async () => {

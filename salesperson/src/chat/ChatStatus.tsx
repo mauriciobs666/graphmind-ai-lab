@@ -10,7 +10,8 @@ import type { SendOutcome, SendProgress } from './useSendMessage';
 export interface ChatStatusProps {
   turn: TurnBlock | undefined;
   progress: SendProgress | undefined;
-  outcome: SendOutcome | undefined;
+  /** `early`: not sent, because the chat was not ready. */
+  outcome: SendOutcome | 'early' | undefined;
   /** The conversation cannot be read at the moment. */
   isCutOff: boolean;
   /** The agent has been at it for longer than usual. */
@@ -22,7 +23,7 @@ export interface ChatStatusProps {
 }
 
 /** Outcomes after which the text is still in the field. */
-const NOT_SENT: readonly (SendOutcome | undefined)[] = ['lost', 'busy', 'visit-reset', 'refused'];
+const NOT_SENT: readonly ChatStatusProps['outcome'][] = ['lost', 'busy', 'early', 'visit-reset', 'refused'];
 
 /** What there is to say about a turn that failed after `newest`. `undefined` when an answer
  * of the agent stands there. */

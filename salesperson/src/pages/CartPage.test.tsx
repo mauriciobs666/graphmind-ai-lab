@@ -418,7 +418,8 @@ describe('"Checkout"', () => {
     expect(button('Send')).toHaveAttribute('aria-disabled', 'true');
     answerIt();
     await waitFor(() => expect(screen.getByRole('log')).toHaveTextContent('3 × The mouse'));
-    expect(status()).toBeEmptyDOMElement();
+    // The "yes" was written before the question: it is not sent, and the chat says so.
+    expect(status()).toHaveTextContent(/^Your message was not sent, because the chat was not ready yet/);
     expect(visitor.messages).toHaveLength(1);
     expect(requests.filter(({ path, method }) => method === 'POST' && path.endsWith('/messages'))).toEqual([]);
     expect(screen.getByRole('textbox')).toHaveValue('yes');

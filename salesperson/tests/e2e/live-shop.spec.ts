@@ -658,6 +658,7 @@ test.describe('the chat', () => {
   test('a checkout asked while the agent answers comes after the answer', async ({ page }) => {
     await fillCart(page)
     await chatButton(page).click()
+    await expect(log(page)).toBeVisible() // nothing is sent before
     await field(page).fill('Hello')
     await page.keyboard.press('Enter')
     await expect(note(page)).toContainText('The salesperson is answering')

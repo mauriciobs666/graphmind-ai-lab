@@ -28,10 +28,17 @@ export function Chat({ session, isOpen }: ChatProps) {
   const { turn, visit } = useShownState() ?? {};
   // A reload may have come before it was known what became of the last message.
   const [text, setText] = useState(() => loadUnsent(session.participantId)?.text ?? '');
+  /** Why the text in the field was not sent when the visitor wanted to send it. It is not
+   * sent later by itself: the shop may say something first, and a "yes" to words that the
+   * visitor has not seen would order. */
+  const [held, setHeld] = useState<'busy' | 'early'>();
   const { progress, outcome, send, forget } = useSendMessage(
     session,
     conversation,
-    useCallback(() => setText(''), []),
+    useCallback(() => {
+      setHeld(undefined);
+      setText('');
+    }, []),
   );
   const checkout = useCheckout();
 
@@ -53,6 +60,7 @@ export function Chat({ session, isOpen }: ChatProps) {
     lastVisit.current = visit;
     if (ended === undefined || isSending || !wasResetHere(queryClient, ended)) return;
     forget();
+    setHeld(undefined);
     setText('');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visit]);
@@ -63,6 +71,15 @@ export function Chat({ session, isOpen }: ChatProps) {
     !isAgentBusy &&
     !checkout.isRunning &&
     message !== '';
+
+  function handleSend() {
+    if (canSend) {
+      setHeld(undefined);
+      send(message, conversation);
+    } else if (message !== '' && !isSending) {
+      setHeld(conversation && isAgentBusy ? 'busy' : 'early');
+    }
+  }
 
   return (
     <div className="chat">
@@ -83,7 +100,7 @@ export function Chat({ session, isOpen }: ChatProps) {
       <ChatStatus
         turn={turn}
         progress={progress}
-        outcome={outcome}
+        outcome={held ?? outcome}
         isCutOff={isCutOff}
         isSlow={isSlow}
         failedAt={newest && newest.msgId === conversation?.failedAt ? newest : undefined}
@@ -94,9 +111,10 @@ export function Chat({ session, isOpen }: ChatProps) {
         onChange={(next) => {
           forget();
           checkout.forget();
+          setHeld(undefined);
           setText(next);
         }}
-        onSend={() => conversation && send(message, conversation)}
+        onSend={handleSend}
         isSending={isSending}
         canSend={canSend}
       />
