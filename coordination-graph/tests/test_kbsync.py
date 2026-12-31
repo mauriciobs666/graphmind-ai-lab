@@ -1856,3 +1856,454 @@ def test_kb_status_with_a_limit_of_zero_says_what_kb_sync_does(start):
     assert "retry limit reached (0)" in sync(engine, mirror, text)[0]["Alpha"].detail and chat.posts() == []
     [line] = status([kb(text)], list(mirror.sections.values()), 1, obs=chat.observe([old]), retry_max=0).lines
     assert "`kb-sync` no longer retries it (retry 0 of 0); " in line.detail and "RETRY_MAX=1 " in line.detail
+
+
+# --- GAL-F0078: a claim never loses its last searchable document -----------------------------------------
+# Every embed of a document posted after the starting state fails. The number of searchable documents holding
+# the claim is watched after every mirror statement and falkor-chat call, then through later runs.
+
+Q = "claude/b/kb.md"
+X, Y = "- claim x", "- claim y"
+
+
+def facts(**headings):
+    """A file of bullets sections: `facts(A=[X], B=[Y])`."""
+    return "# T\n" + "".join(f"\n## {h}\n<!-- kb-split: bullets -->\n\n" + "".join(f"{b}\n" for b in bs)
+                              for h, bs in headings.items())
+
+
+def run(engine, texts, only=None):
+    """One `kb-sync` over `texts` (`{path: text}`, the whole registry), of the files in `only` (default: all)."""
+    docs = {p: kb(t, p) for p, t in texts.items()}
+    rows, _ = engine.read_all()
+    ctx = Context.build(docs.values(), rows)
+    return [o for p in (only or texts) for o in engine.sync_file(docs[p], ctx, rows)], list(docs.values())
+
+
+def later_runs(engine, clock, texts):
+    """`kb-finish` past its cap, then `kb-sync` and `kb-reconcile` until the retry budget is long spent."""
+    for _ in range(5):
+        clock.sleep(engine.cap_ms / 1000 + 1)
+        engine.finish(once=True, docs=lambda: [kb(t, p) for p, t in texts.items()])
+        clock.sleep(24 * 3600)
+        _, docs = run(engine, texts)
+        engine.reconcile(docs)
+
+
+def settled(mirror, chat, *claims):
+    """One searchable document per claim, mapped exactly once, and no `kb-mirror` document unmapped."""
+    mapped = [i for s in mirror.sections.values() for i in [*s.get("documentIds", []),
+                                                            *s.get("pendingDocumentIds", [])]]
+    assert len(mapped) == len(set(mapped))
+    assert {d["id"] for d in chat.current()} == set(mapped)
+    assert sorted(d["text"] for d in chat.current()) == sorted(claims)
+
+
+@pytest.mark.parametrize("how", ["sync", "over_budget"])
+def test_an_edit_during_a_first_submission_keeps_the_embedded_pending_document(how):
+    engine, mirror, chat, clock = make_engine()
+    chat.hold_new = True
+    sync(engine, mirror, ONE)
+    chat.release_embeds()  # searchable, not yet mapped
+    chat.hold_new = how == "over_budget"
+    chat.outcome = None if how == "over_budget" else "embed_failed"
+    low = watch_searchable(mirror, chat, OLD_HASH)
+    sync(engine, mirror, EDITED)
+    later_runs(engine, clock, {P: EDITED})
+    assert low[0] == 1
+    settled(mirror, chat, "Alpha body.")
+
+
+def test_an_edit_during_a_first_submission_keeps_every_embedded_bullet():
+    engine, mirror, chat, clock = make_engine()
+    chat.hold_new = True
+    sync(engine, mirror, facts(A=[X, Y, "- claim z"]))
+    chat.held.discard(chat.current()[0]["id"])
+    chat.held.discard(chat.current()[1]["id"])  # x and y embedded, z not
+    chat.hold_new, chat.outcome = False, "embed_failed"
+    low = watch_searchable(mirror, chat, claim_hash(X), claim_hash(Y))
+    edited = facts(A=[X + " v2", Y, "- claim z"])
+    sync(engine, mirror, edited)
+    later_runs(engine, clock, {P: edited})
+    assert low[0] == 2
+
+
+def test_a_successful_edit_after_an_embedded_first_submission_leaves_one_document():
+    engine, mirror, chat, _ = make_engine()
+    chat.hold_new = True
+    sync(engine, mirror, ONE)
+    chat.release_embeds()
+    chat.hold_new = False
+    out, doc = sync(engine, mirror, EDITED)
+    assert out["Alpha"].status == "synced"
+    settled(mirror, chat, "Alpha body, edited.")
+    assert "needsResplit" not in row(mirror, doc, "Alpha")
+
+
+MOVES = {
+    "renamed_heading": (facts(A=[X]), facts(B=[X])),
+    "renamed_whole_heading": ("# T\n\n## A\n\n- claim x\n", "# T\n\n## B\n\n- claim x\n"),
+    "bullet_to_a_later_section": (facts(A=[X, Y], B=["- b"]), facts(A=[Y], B=["- b", X])),
+    "bullet_to_an_earlier_section": (facts(A=["- b"], B=[X, Y]), facts(A=["- b", X], B=[Y])),
+    "bullet_to_a_new_section": (facts(A=[X, Y]), facts(A=[Y], B=[X])),
+    "section_emptied": (facts(A=[X], B=["- b"]), facts(A=[], B=["- b", X])),
+    "headings_exchange": (facts(A=[X], B=[Y]), facts(A=[Y], B=[X])),
+    "whole_headings_exchange": ("# T\n\n## A\n\n- claim x\n\n## B\n\n- claim y\n",
+                                "# T\n\n## A\n\n- claim y\n\n## B\n\n- claim x\n"),
+}
+
+
+def claims_of(text):
+    return [c.text for s in kb(text).sections for c in s.claims]
+
+
+@pytest.mark.parametrize("case", MOVES)
+def test_a_moved_claim_keeps_its_document_and_is_never_reposted(case):
+    before, after = MOVES[case]
+    engine, mirror, chat, clock = make_engine()
+    run(engine, {P: before})
+    chat.outcome = "embed_failed"
+    chat.calls.clear()
+    low = watch_searchable(mirror, chat, claim_hash(X))
+    outcomes, _ = run(engine, {P: after})
+    assert not [o for o in outcomes if o.incomplete]
+    assert chat.posts() == []
+    later_runs(engine, clock, {P: after})
+    assert low[0] == 1
+    settled(mirror, chat, *claims_of(after))
+
+
+@pytest.mark.parametrize("only", [[P], [Q], [P, Q], [Q, P]])
+def test_a_claim_moved_between_two_files_keeps_its_document(only):
+    after = {P: facts(A=[Y]), Q: facts(B=["- b", X])}
+    engine, mirror, chat, clock = make_engine()
+    run(engine, {P: facts(A=[X, Y]), Q: facts(B=["- b"])})
+    chat.outcome = "embed_failed"
+    low = watch_searchable(mirror, chat, claim_hash(X))
+    outcomes, _ = run(engine, after, only)
+    assert not [o for o in outcomes if o.incomplete]
+    later_runs(engine, clock, after)
+    assert low[0] == 1
+    settled(mirror, chat, X, Y, "- b")
+
+
+@pytest.mark.parametrize("case", MOVES)
+@pytest.mark.parametrize("held", ["A", "B"])
+def test_a_move_waits_while_another_actor_holds_either_section(case, held):
+    before, after = MOVES[case]
+    engine, mirror, chat, clock = make_engine()
+    run(engine, {P: before})
+    key = section_key(P, next(s for s in kb(before + after.replace("# T\n", "")).sections if s.heading == held))
+    engine._acquire(key, P, held)
+    chat.outcome = "embed_failed"
+    low = watch_searchable(mirror, chat, claim_hash(X))
+    run(engine, {P: after})
+    run(engine, {P: after})
+    assert low[0] == 1
+    later_runs(engine, clock, {P: after})  # the other actor's lease has long expired
+    assert low[0] == 1
+    settled(mirror, chat, *claims_of(after))
+
+
+@pytest.mark.parametrize("held", [False, True])
+def test_kb_finish_never_deletes_a_document_another_section_has_not_taken_over(held):
+    """A's submission is in flight when the claim leaves it for B."""
+    engine, mirror, chat, clock = make_engine()
+    run(engine, {P: facts(A=[X, Y], B=["- b"])})
+    chat.hold_new = True
+    run(engine, {P: facts(A=[Y, "- z"], B=["- b"])})  # x dropped, z in flight
+    chat.release_embeds()
+    chat.hold_new, chat.outcome = False, "embed_failed"
+    after = facts(A=[Y, "- z"], B=["- b", X])
+    b = section_key(P, kb(after).sections[1])
+    if held:
+        engine._acquire(b, P, "B")
+    low = watch_searchable(mirror, chat, claim_hash(X))
+    if held:
+        run(engine, {P: after})
+    engine.finish(once=True, docs=lambda: [kb(after)])
+    assert low[0] == 1
+    later_runs(engine, clock, {P: after})
+    assert low[0] == 1
+    settled(mirror, chat, X, Y, "- z", "- b")
+
+
+@pytest.mark.parametrize("case", ["renamed_heading", "bullet_to_a_later_section", "headings_exchange"])
+@pytest.mark.parametrize("statement", ["MOVE", "MARK", "SWAP"])
+@pytest.mark.parametrize("how", ["crash", "lease_lost"])
+def test_a_crash_or_a_lost_lease_during_a_move_loses_no_document(case, statement, how):
+    before, after = MOVES[case]
+    engine, mirror, chat, clock = make_engine()
+    run(engine, {P: before})
+    chat.outcome = "embed_failed"
+    low = watch_searchable(mirror, chat, claim_hash(X))
+    real, hit = mirror.query, []
+
+    def faulty(cypher, params=None):
+        if not hit and mirror.names[id(cypher)] == statement:
+            hit.append(1)
+            if how == "crash":
+                raise RuntimeError("process died")
+            mirror.steal(params["key"])
+        return real(cypher, params)
+
+    mirror.query = faulty
+    run(engine, {P: after})
+    later_runs(engine, clock, {P: after})
+    assert low[0] == 1
+    settled(mirror, chat, *claims_of(after))
+
+
+@pytest.mark.parametrize("statement", ["HOLD", "MARK"])
+def test_a_crash_while_keeping_a_pending_document_loses_none(statement):
+    engine, mirror, chat, clock = make_engine()
+    chat.hold_new = True
+    sync(engine, mirror, ONE)
+    chat.release_embeds()
+    chat.hold_new, chat.outcome = False, "embed_failed"
+    low = watch_searchable(mirror, chat, OLD_HASH)
+    mirror.fail[statement] = RuntimeError("process died")
+    sync(engine, mirror, EDITED)
+    later_runs(engine, clock, {P: EDITED})
+    assert low[0] == 1
+    settled(mirror, chat, "Alpha body.")
+
+
+def test_keeping_a_pending_retry_keeps_the_new_document_not_the_one_it_superseded():
+    """A claim's retry is in flight (its POST retired the unsearchable first copy), has embedded, and another
+    bullet is edited."""
+    engine, mirror, chat, clock = make_engine()
+    sync(engine, mirror, facts(A=[X, Y]))
+    first = next(d for d in chat.current() if d["text"] == X)["id"]
+    chat.failed.add(first)
+    chat.held.add(first)  # not searchable: `kb-sync` retries it
+    chat.hold_new = True
+    sync(engine, mirror, facts(A=[X, Y]))
+    chat.held.difference_update(d["id"] for d in chat.current())
+    chat.hold_new, chat.outcome = False, "embed_failed"
+    low = watch_searchable(mirror, chat, claim_hash(X))
+    edited = facts(A=[X, Y + " v2"])
+    sync(engine, mirror, edited)
+    chat.outcome = None  # embeds work again: the swap that follows must remove the dead copy, not the live one
+    later_runs(engine, clock, {P: edited})
+    assert low[0] == 1
+    assert chat.searchable(claim_hash(X)) == 1 and first not in chat.docs
+    settled(mirror, chat, X, Y + " v2")
+
+
+def test_nothing_searchable_to_move_leaves_no_record_for_an_unsynced_file():
+    engine, mirror, chat, _ = make_engine()
+    chat.hold_new = True
+    run(engine, {P: facts(A=[X, Y]), Q: facts(B=["- b"])})
+    run(engine, {P: facts(A=[Y]), Q: facts(B=["- b"], C=[X])}, [P])
+    assert section_key(Q, kb(facts(C=[X]), Q).sections[0]) not in mirror.sections
+
+
+def test_a_heading_renamed_during_its_first_submission_moves_the_embedded_pending_document():
+    engine, mirror, chat, clock = make_engine()
+    chat.hold_new = True
+    run(engine, {P: facts(A=[X])})
+    chat.release_embeds()
+    chat.hold_new, chat.outcome = False, "embed_failed"
+    low = watch_searchable(mirror, chat, claim_hash(X))
+    run(engine, {P: facts(B=[X])})
+    later_runs(engine, clock, {P: facts(B=[X])})
+    assert low[0] == 1
+    settled(mirror, chat, X)
+
+
+@pytest.mark.parametrize("over_budget", [False, True])
+def test_a_whole_section_holding_a_moved_document_is_not_flagged_coarse(over_budget):
+    """`## B` takes over the claim of `## A` while it still maps its own old one: two documents for a moment,
+    which neither swap may read as the several documents of a dropped split marker."""
+    two = "# T\n\n## A\n\n{}\n\n## B\n\n{}\n"
+    engine, mirror, chat, _ = make_engine()
+    run(engine, {P: two.format("x", "y")})
+    after = two.format("z", "x")
+    if over_budget:
+        engine._rehome(Context.build([kb(after)], engine.read_all()[0]))  # B maps `y` and the moved `x`
+        chat.hold_new = True
+        run(engine, {P: two.format("z", "w")})
+        chat.release_embeds()
+        engine.finish(once=True)
+    else:
+        run(engine, {P: after})
+    assert not [s for s in mirror.sections.values() if s.get("needsResplit")]
+
+
+# --- GAL-F0078 review: a waiting section says why and what ends the wait, and mirrors its other claims ---
+
+N = "- new fact"
+
+
+def facts_of(outcomes, heading):
+    return next(o for o in outcomes if o.heading == heading)
+
+
+def waiting(cause):
+    """A claim `x` leaves A for B, which cannot take it over for `cause`; A also gains a new claim.
+    Returns the engine and fakes, the files, and A's outcome of the run."""
+    engine, mirror, chat, clock = make_engine()
+    before = {P: facts(A=[X, Y], B=["- b"], C=["- dup"])}
+    run(engine, before)
+    target = ["- b", X]
+    if cause == "internal_duplicate":
+        target += ["- b"]
+    elif cause == "cross_section_duplicate":
+        target += ["- dup"]
+    after = {P: facts(A=[Y, N], B=target, C=["- dup"])}
+    if cause == "lease":
+        engine._acquire(section_key(P, kb(after[P]).sections[1]), P, "B")
+    if cause == "submission":  # B is in flight, and `kb-finish` is all that runs after the files change
+        chat.hold_new = True
+        run(engine, {P: facts(A=[X, Y], B=["- b", "- slow"], C=["- dup"])})
+        run(engine, {P: facts(A=[Y, N], B=["- b", "- slow"], C=["- dup"])})
+        chat.release_embeds()
+        chat.hold_new = False
+        target = ["- b", "- slow", X]
+        after = {P: facts(A=[Y, N], B=target, C=["- dup"])}
+        outcomes = engine.finish(once=True, docs=lambda: [kb(after[P])])
+    else:
+        outcomes, _ = run(engine, after)
+    return engine, mirror, chat, clock, after, facts_of(outcomes, "A")
+
+
+CAUSES = {
+    "internal_duplicate": "§ B is refused (two claims of 'B' have the same text): fix that, then run `coordgraph kb-sync`",
+    "cross_section_duplicate": "§ B is refused (claim text duplicates 'C' (claude/a/kb.md); falkor-chat would "
+                               "supersede one with the other: dedupe in the file): fix that, then run `coordgraph kb-sync`",
+    "lease": "another actor holds § B: run `coordgraph kb-sync` again in a minute",
+    "submission": "run `coordgraph kb-sync`, a second time if it still waits",
+}
+
+
+@pytest.mark.parametrize("cause", CAUSES)
+def test_a_waiting_section_names_the_cause_and_mirrors_its_other_claims(cause):
+    engine, mirror, chat, _, _, outcome = waiting(cause)
+    assert outcome.status == "pending" and outcome.remedy == "waits"
+    assert outcome.detail.startswith("waits for § B (claude/a/kb.md) to take over a claim now under it")
+    assert CAUSES[cause] in outcome.detail
+    assert chat.searchable(claim_hash(N)) == 1 and chat.searchable(claim_hash(X)) == 1
+    a = mirror.sections[section_key(P, kb(facts(A=[Y])).sections[0])]
+    assert a["state"] == "synced" and "sectionHash" not in a and len(a["documentIds"]) == 3
+
+
+@pytest.mark.parametrize("cause", CAUSES)
+def test_doing_what_the_waiting_line_says_ends_the_wait(cause):
+    engine, mirror, chat, clock, after, _ = waiting(cause)
+    low = watch_searchable(mirror, chat, claim_hash(X))
+    if cause.endswith("duplicate"):
+        target = ["- b", X]
+        after = {P: facts(A=[Y, N], B=target, C=["- dup"])}
+    elif cause == "lease":
+        clock.sleep(61)
+    outcomes, _ = run(engine, after)
+    if cause == "submission" and any(o.incomplete for o in outcomes):
+        outcomes, _ = run(engine, after)
+    assert not [o for o in outcomes if o.incomplete]
+    assert low[0] == 1
+    settled(mirror, chat, *claims_of(after[P]))
+
+
+def test_a_removed_heading_that_waits_names_the_cause():
+    engine, mirror, chat, _ = make_engine()
+    run(engine, {P: facts(A=[X], B=["- b"])})
+    outcomes, _ = run(engine, {P: facts(B=["- b", X, "- b"])})
+    gone = facts_of(outcomes, "A")
+    assert gone.status == "pending" and gone.remedy == "waits" and "§ B is refused" in gone.detail
+    assert chat.searchable(claim_hash(X)) == 1
+
+
+def test_a_section_blocked_by_a_leased_holder_says_to_run_kb_sync_again():
+    engine, mirror, chat, _ = make_engine()
+    run(engine, {P: facts(A=[X])})
+    engine._acquire(section_key(P, kb(facts(A=[X])).sections[0]), P, "A")
+    outcomes, _ = run(engine, {P: facts(B=[X])})
+    b = facts_of(outcomes, "B")
+    assert b.remedy == "waits" and "held by another actor: run `coordgraph kb-sync` again in a minute" in b.detail
+
+
+def test_two_pending_sections_that_exchange_claims_are_both_finished_and_kb_sync_completes_them():
+    engine, mirror, chat, _ = make_engine()
+    run(engine, {P: facts(A=[X], B=[Y])})
+    chat.hold_new = True
+    run(engine, {P: facts(A=[X, "- z"], B=[Y, "- w"])})
+    chat.release_embeds()
+    chat.hold_new = False
+    after = {P: facts(A=[Y, "- z"], B=[X, "- w"])}
+    low = watch_searchable(mirror, chat, claim_hash(X), claim_hash(Y))
+    outcomes = engine.finish(docs=lambda: [kb(after[P])])
+    assert [(o.status, o.remedy) for o in outcomes] == [("pending", "waits")] * 2
+    assert all("run `coordgraph kb-sync`" in o.detail for o in outcomes)
+    assert not [s for s in mirror.sections.values() if s["state"] == "pending"]
+    run(engine, after)
+    assert low[0] == 2
+    settled(mirror, chat, X, Y, "- z", "- w")
+
+
+def test_a_kb_finish_give_up_keeps_a_searchable_pending_document_another_section_is_owed():
+    engine, mirror, chat, clock = make_engine()
+    run(engine, {P: facts(A=[Y], B=["- b"])})
+    chat.hold_new = True
+    run(engine, {P: facts(A=[Y, X, "- never"], B=["- b"])})
+    chat.held.discard(next(d["id"] for d in chat.current() if d["text"] == X))
+    after = facts(A=[Y, "- never"], B=["- b", X])
+    engine._acquire(section_key(P, kb(after).sections[1]), P, "B")
+    low = watch_searchable(mirror, chat, claim_hash(X))
+    clock.sleep(engine.cap_ms / 1000 + 1)
+    mirror.sections[section_key(P, kb(after).sections[1])]["leaseUntil"] = mirror.now + 60_000
+    [a] = engine.finish(once=True, docs=lambda: [kb(after)])
+    assert a.status == "failed" and low[0] == 1
+    assert not [s for s in mirror.sections.values() if s.get("pendingDocumentIds")]
+
+
+def test_a_section_emptied_of_its_pending_documents_is_not_left_pending():
+    engine, mirror, chat, _ = make_engine()
+    chat.hold_new = True
+    run(engine, {P: facts(A=[X]), Q: facts(B=["- b"])})
+    chat.release_embeds()
+    chat.hold_new = False
+    run(engine, {P: facts(A=[]), Q: facts(B=["- b", X])}, [Q])
+    assert [s["state"] for s in mirror.sections.values()] == ["synced", "synced"]
+    assert engine.finish(once=True) == []
+
+
+def test_nothing_moves_into_a_section_with_a_submission_in_flight():
+    """Its own `finish` would delete the moved document as one its submission does not keep."""
+    engine, mirror, chat, _ = make_engine()
+    run(engine, {P: facts(A=[X, Y], B=["- b"])})
+    chat.hold_new = True
+    run(engine, {P: facts(A=[X, Y], B=["- b", "- z"])})
+    chat.release_embeds()
+    after = facts(A=[Y], B=["- b", "- z", X])
+    low = watch_searchable(mirror, chat, claim_hash(X))
+    engine.finish(once=True, docs=lambda: [kb(after)])
+    assert low[0] == 1
+
+
+def test_a_pending_document_of_a_claim_no_file_holds_is_deleted_on_re_edit():
+    engine, mirror, chat, _ = make_engine()
+    run(engine, {P: facts(A=[X])})
+    chat.hold_new = True
+    run(engine, {P: facts(A=[X, "- z"])})
+    chat.release_embeds()
+    chat.hold_new, chat.outcome = False, "embed_failed"
+    run(engine, {P: facts(A=[X, "- w"])})
+    settled(mirror, chat, X)
+
+
+def test_reconcile_alone_moves_the_document_of_a_renamed_heading():
+    engine, mirror, chat, _ = make_engine()
+    run(engine, {P: facts(A=[X])})
+    chat.calls.clear()
+    engine.reconcile([kb(facts(B=[X]))])
+    b = mirror.sections[section_key(P, kb(facts(B=[X])).sections[0])]
+    assert b["documentIds"] == [chat.current()[0]["id"]] and chat.posts() == []
+
+
+def test_a_superseded_document_is_not_moved_the_claim_is_posted_again():
+    engine, mirror, chat, _ = make_engine()
+    run(engine, {P: facts(A=[X])})
+    chat.current()[0]["current"] = False  # retired behind the mapping's back: search returns nothing
+    run(engine, {P: facts(B=[X])})
+    assert chat.searchable(claim_hash(X)) == 1

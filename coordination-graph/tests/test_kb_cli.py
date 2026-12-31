@@ -391,3 +391,25 @@ def test_the_closing_follows_a_line_that_names_kb_reconcile(capsys, limit):
 
     assert closing(f"x{limit}; `kb-reconcile`, not `kb-sync`, submits it again")
     assert not closing(f"x{limit}; `kb-sync` submits it again")
+
+
+def test_kb_finish_reads_the_files_as_they_are_now_so_a_moved_claim_is_not_deleted(repo):
+    root, mirror, chat = repo
+    (root / "coordination-graph" / "kb-files.txt").write_text("kb/a.md\n")
+    facts = "# T\n\n## A\n<!-- kb-split: bullets -->\n\n{}\n\n## B\n<!-- kb-split: bullets -->\n\n{}\n"
+    (root / "kb" / "a.md").write_text(facts.format("- x\n- y", "- b"))
+    assert cli.main(["kb-sync"]) == 0
+    chat.hold_new = True
+    (root / "kb" / "a.md").write_text(facts.format("- y\n- z", "- b"))  # `x` leaves A, `z` embeds slowly
+    assert cli.main(["kb-sync"]) == 2
+    chat.release_embeds()
+    (root / "kb" / "a.md").write_text(facts.format("- y\n- z", "- b\n- x"))  # `x` is now B's; no `kb-sync` yet
+    assert cli.main(["kb-finish", "--once"]) == 0
+    assert sorted(d["text"] for d in chat.current()) == ["- b", "- x", "- y", "- z"]
+
+
+def test_a_waiting_line_is_not_promised_to_kb_finish(capsys):
+    wait = kbsync.KbOutcome("a.md", "H", "pending", kbsync.WAITS + "§ B")
+    assert commands_kb._report([wait], "kb-sync") == 2
+    err = capsys.readouterr().err
+    assert "kb-finish" not in err and commands_kb.ADVICE["waits"] in err

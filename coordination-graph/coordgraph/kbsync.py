@@ -18,6 +18,11 @@ by the budget) for every new chunk to carry an embedding, then deletes the old i
 section stays `pending` (old claim still served and flagged by `kb-status`) and `finish` completes it.
 Unchanged claims (same normalised text) are kept, not re-posted.
 
+A searchable document is never posted over (the POST would retire it before the new copy embeds): a claim that
+another section's mapping holds (renamed heading, moved claim) has its document *moved* to the new section, and a
+pending submission's searchable documents are *held* (mapped) instead of cancelled. A section keeps a document
+whose claim now belongs to another one until that one has taken it over: it is *waiting*.
+
 Bounded retries: `retrySectionHash`/`retryMode` name the text last submitted without success, `retryCount` its
 re-submissions. The next submission of that text is a retry (limit, backoff, per-run cap); any other text, or a
 success, starts over.
@@ -52,6 +57,7 @@ RETRY_MAX = 3  # re-submissions of one failed section text until an edit (or a s
 RETRY_BACKOFF_MS = 30 * 60 * 1000  # doubles per attempt (30 min, 60 min): longer than the 15 min `kb-finish` cap
 RETRY_RUN_CAP = 4  # sections one run may re-submit: a saturated embedder is what failed them
 RETRY_LIMIT = "retry limit reached"  # opens the hold reason of a text that is no longer retried
+WAITS = "waits for "  # opens the detail of an outcome that another section has to unblock
 POLL_S = 0.5
 TITLE_LIMIT = 200  # falkor-chat's `ingest_document` title bound
 
@@ -100,6 +106,18 @@ SWAP = (_FENCE + "SET ks.documentIds = $ids, ks.claimHashes = $hashes, ks.claimT
 # cleared by SWAP, and all null to forget it
 RETRY = (_FENCE + "SET ks.retryCount = $count, ks.lastRetryAt = $last, ks.retrySectionHash = $sectionHash, "
          "ks.retryMode = $mode\nRETURN count(ks) AS n")
+# both clear `sectionHash`: the mapping is of no text until the next swap. HOLD keeps a cancelled submission's
+# searchable documents; MOVE hands documents from one leased section to another, in one statement
+_MAPPING = ("ks.documentIds = $ids, ks.claimHashes = $hashes, ks.claimTitles = $titles, ks.sectionHash = null, "
+            "ks.state = 'synced', ks.pendingSince = null")
+HOLD = _FENCE + f"SET {_MAPPING}, {_CLEAR_PENDING}\nRETURN count(ks) AS n"
+MOVE = ("MATCH (ks:KbSection {key: $key}), (src:KbSection {key: $source})\n"
+        "WHERE ks.leaseToken = $token AND src.leaseToken = $sourceToken\n"
+        f"SET {_MAPPING}, src.documentIds = $srcIds, src.claimHashes = $srcHashes, src.claimTitles = $srcTitles, "
+        "src.sectionHash = null, src.pendingDocumentIds = $srcPendingIds, src.pendingClaimHashes = "
+        "$srcPendingHashes, src.pendingClaimTitles = $srcPendingTitles, src.pendingSectionHash = null, "
+        "src.state = CASE WHEN $srcPendingIds IS NULL THEN 'synced' ELSE src.state END\n"
+        "RETURN count(ks) AS n")
 REMOVE = _FENCE + "DETACH DELETE ks\nRETURN count(ks) AS n"
 READ_ONE = "MATCH (ks:KbSection {key: $key}) RETURN properties(ks) AS p, timestamp() AS now"
 READ_ALL = "MATCH (ks:KbSection) RETURN properties(ks) AS p, timestamp() AS now"
@@ -269,6 +287,20 @@ class Observer:
         return [tuple(r) for r in self._rows(PRODUCED, {"agent": agent})]
 
 
+_MAPPED = ("documentIds", "claimHashes", "claimTitles")
+_PENDING = ("pendingDocumentIds", "pendingClaimHashes", "pendingClaimTitles")
+
+
+def _triples(row: dict, fields: tuple[str, str, str]) -> list[tuple[str, str, str]]:
+    """`(id, claim hash, title)` of a row's mapped or pending documents."""
+    ids, hashes, titles = (list(row.get(f) or []) for f in fields)
+    return list(zip(ids, hashes, titles + [""] * (len(ids) - len(titles)), strict=False))
+
+
+def _columns(triples: list[tuple[str, str, str]]) -> tuple[list[str], list[str], list[str]]:
+    return [t[0] for t in triples], [t[1] for t in triples], [t[2] for t in triples]
+
+
 # --- model --------------------------------------------------------------------------------------------
 
 def claim_title(path: str, section: Section, claim: Claim) -> str:
@@ -319,6 +351,8 @@ class KbOutcome:
     @property
     def remedy(self) -> str:
         """What an incomplete outcome needs: its status, or `held` for a failure that is no longer retried."""
+        if self.detail.startswith(WAITS):
+            return "waits"
         return "held" if self.status == "failed" and RETRY_LIMIT in self.detail else self.status
 
     def render(self) -> str:
@@ -334,6 +368,7 @@ class Context:
     vanished_ids: set[str]  # document ids of sections no longer in any registered file
     mapped_ids: set[str]  # every id some section maps (documentIds + pendingDocumentIds)
     released_ids: set[str] = field(default_factory=set)  # ids a live section maps whose claim its file text dropped
+    sections: dict[str, tuple[str, Section]] = field(default_factory=dict)  # key -> (path, section with claims)
 
     @classmethod
     def build(cls, docs: Iterable[KbDoc], rows: list[dict]) -> Context:
@@ -346,6 +381,7 @@ class Context:
                     wanted.setdefault(section_key(d.path, s), set()).update(c.claim_hash for c in s.claims)
                 except KeyHygieneError:
                     continue
+        sections: dict[str, tuple[str, Section]] = {}
         owners: dict[str, tuple[str, str, str]] = {}
         vanished: set[str] = set()
         mapped: set[str] = set()
@@ -370,9 +406,11 @@ class Context:
                     key = section_key(d.path, s)
                 except KeyHygieneError:
                     continue
+                if s.claims:
+                    sections[key] = (d.path, s)
                 for c in s.claims:
                     owners.setdefault(c.claim_hash, (key, d.path, s.heading))
-        return cls(live, owners, vanished, mapped, released)
+        return cls(live, owners, vanished, mapped, released, sections)
 
     def update(self, key: str, path: str, heading: str, hashes: list[str]) -> None:
         """After a swap: the section owns exactly `hashes` now."""
@@ -417,7 +455,7 @@ def make_plan(section: Section, row: dict, bad_ids: frozenset[str] = frozenset()
         else:
             remove.append(i)
     new = [c for c in section.claims if c.claim_hash not in kept]
-    return Plan(keep, new, remove, resplit=section.mode == "whole" and len(ids) > 1)
+    return Plan(keep, new, remove, resplit=section.mode == "whole" and row.get("mode") == "bullets" and len(ids) > 1)
 
 
 def _way_out(count: int) -> str:
@@ -526,14 +564,9 @@ class KbSync:
         if row.get("pendingDocumentIds") and row.get("pendingSectionHash") == section.section_hash \
                 and row.get("pendingMode") == section.mode:  # the same edit, still in flight: `finish` owns it
             return out("pending", "this exact text is already submitted and embedding; left to `kb-finish`")
-        if row.get("pendingDocumentIds"):  # cancel-on-re-edit: delete before clearing (note 6.4)
-            for document_id in row["pendingDocumentIds"]:
-                self._delete(key, token, document_id)
-            if not self._fenced(CANCEL, key, token):
-                raise LeaseLost("lease lost clearing a cancelled submission")
-            for name in ("pendingDocumentIds", "pendingClaimHashes", "pendingClaimTitles", "pendingKeepHashes",
-                         "pendingMode", "pendingSectionHash"):
-                row.pop(name, None)
+        if row.get("pendingDocumentIds"):
+            self._cancel(key, token, row, ctx)
+            row, now = self._read(key)
         budget = retry_budget(row, section)
         if budget is None and any(row.get(k) is not None for k in _RETRY_FIELDS):  # another text: start over
             self._set_retry(key, token, {})
@@ -549,7 +582,12 @@ class KbSync:
         reason = ctx.refusal(key, section)
         if reason:
             return out("refused", reason)
+        row, blocked = self._take_over(key, token, section, row)
+        if blocked:
+            return out("pending", blocked)
+        owed, waits = self._owed(key, row, ctx)  # kept beside this text's claims; the others are still mirrored
         plan = make_plan(section, row, bad_ids)
+        plan.remove = [i for i in plan.remove if i not in {t[0] for t in owed}]
         count = None
         counted = bool(retry) or budget is not None  # this very text was submitted before, without success
         if plan.new:
@@ -595,10 +633,123 @@ class KbSync:
                                    + self._spent(count))
             if wait == "embedding":
                 return out("pending", "submitted, not yet searchable; old version served and flagged")
-        self._swap(key, token, path, section, plan, posted, row)
+        self._swap(key, token, path, section, plan, posted, row, owed)
         ctx.update(key, path, section.heading, [c.claim_hash for c in section.claims])
         counts = f"{len(posted)} new, {len(plan.keep)} kept, {len(plan.remove)} removed"
-        return out("degraded", f"{counts}; {_degraded_note(degraded)}") if degraded else out("synced", counts)
+        counts += f"; {_degraded_note(degraded)}" if degraded else ""
+        if waits:
+            return out("pending", f"{waits}; {counts}")
+        return out("degraded" if degraded else "synced", counts)
+
+    # -- documents that must outlive the change (GAL-F0078) ----------------------------------------
+    def _searchable(self, triples: list[tuple[str, str, str]]) -> list[tuple[str, str, str]]:
+        """Those of `triples` whose document search returns now and carries the claim."""
+        if not triples:
+            return []
+        obs = self.observer.observe([t[0] for t in triples])
+        return [t for t in triples
+                if (o := obs.get(t[0])) is not None and o.ready and o.current is not False and o.hash == t[1]]
+
+    def _cancel(self, key: str, token: str, row: dict, ctx: Context) -> None:
+        """Cancel-on-re-edit: delete before clearing (note 6.4). A searchable document stays, mapped, when the
+        section has no other or its claim is still in a file."""
+        mapped = _triples(row, _MAPPED)
+        ids = {t[0] for t in mapped}
+        hold = [t for t in self._searchable(_triples(row, _PENDING))
+                if t[0] not in ids and (not mapped or t[1] in ctx.owners)]
+        held = {t[0] for t in hold}
+        superseded = [t for t in mapped if t[1] in {h for _, h, _ in hold}]  # a held one is the current copy
+        mapped = [t for t in mapped if t not in superseded]
+        for document_id in [*(i for i in row["pendingDocumentIds"] if i not in ids | held),
+                            *(t[0] for t in superseded)]:
+            self._delete(key, token, document_id)
+        documents, hashes, titles = _columns(mapped + hold)
+        done = (self._fenced(HOLD, key, token, ids=documents, hashes=hashes, titles=titles) if hold
+                else self._fenced(CANCEL, key, token))
+        if not done:
+            raise LeaseLost("lease lost clearing a cancelled submission")
+
+    def _take_over(self, key: str, token: str, section: Section, row: dict) -> tuple[dict, str | None]:
+        """Move to this section, never re-post, the searchable documents other sections map for claims it does
+        not map yet. Returns the row afterwards, and why it must wait when a holder is leased elsewhere."""
+        missing = {c.claim_hash for c in section.claims} - set(row.get("claimHashes") or [])
+        if not missing or row.get("pendingDocumentIds"):  # its own submission first: `finish` would drop a moved one
+            return row, None
+        for other in self.read_all()[0]:
+            offered = [t for t in _triples(other, _MAPPED) + _triples(other, _PENDING) if t[1] in missing]
+            if other["key"] == key or not offered:
+                continue
+            source = other["key"]
+            source_token = self._acquire(source, other.get("path", ""), other.get("heading", ""))
+            if source_token is None:
+                if not self._searchable(offered):
+                    continue
+                return row, (f"{WAITS}§ {other.get('heading')}, which holds the document of a claim of this "
+                             "section and is held by another actor: run `coordgraph kb-sync` again in a minute")
+            try:
+                donor, _ = self._read(source)
+                mapped, pending = _triples(donor, _MAPPED), _triples(donor, _PENDING)
+                found = {t[1]: t for t in self._searchable([t for t in mapped + pending if t[1] in missing])}
+                if not found:
+                    continue
+                moved = {t[0] for t in found.values()}
+                ids, hashes, titles = _columns(_triples(row, _MAPPED) + list(found.values()))
+                src_ids, src_hashes, src_titles = _columns([t for t in mapped if t[0] not in moved])
+                left_ids, left_hashes, left_titles = _columns([t for t in pending if t[0] not in moved])
+                if not self._fenced(MOVE, key, token, ids=ids, hashes=hashes, titles=titles, source=source,
+                                    sourceToken=source_token, srcIds=src_ids, srcHashes=src_hashes,
+                                    srcTitles=src_titles, srcPendingIds=left_ids or None,
+                                    srcPendingHashes=left_hashes or None, srcPendingTitles=left_titles or None):
+                    raise LeaseLost("lease lost moving a claim's document")
+                missing -= set(found)
+                row, _ = self._read(key)
+            finally:
+                self._release(source, source_token)
+        return row, None
+
+    def _owed(self, key: str, row: dict, ctx: Context) -> tuple[list[tuple[str, str, str]], str]:
+        """This section's searchable documents of claims that are now another section's, which has none yet: they
+        must not be deleted. With them, what that section is waited on for and what ends the wait."""
+        elsewhere = [t for t in _triples(row, _MAPPED) + _triples(row, _PENDING)
+                     if t[1] in ctx.owners and ctx.owners[t[1]][0] != key]
+        owed, waits = [], ""
+        for t in self._searchable(elsewhere):
+            owner_key, path, heading = ctx.owners[t[1]]
+            owner, now = self._read(owner_key)
+            if t[1] in (owner.get("claimHashes") or []):
+                continue
+            owed.append(t)
+            refused = ctx.refusal(owner_key, ctx.sections[owner_key][1])
+            if refused:
+                way = f"§ {heading} is refused ({refused}): fix that, then run `coordgraph kb-sync`"
+            elif (owner.get("leaseUntil") or 0) > now:
+                way = f"another actor holds § {heading}: run `coordgraph kb-sync` again in a minute"
+            else:
+                way = "run `coordgraph kb-sync`, a second time if it still waits"
+            waits = (f"{WAITS}§ {heading} ({path}) to take over a claim now under it, the old document is kept "
+                     f"until then: {way}")
+        return owed, waits
+
+    def _rehome(self, ctx: Context) -> None:
+        """Before any section deletes: every section of the registry takes over its claims' documents, whatever
+        order the files are synced in. What cannot be taken now is left to `_awaited` and the section's sync."""
+        rows = self.read_all()[0]
+        mapped = {r["key"]: set(r.get("claimHashes") or []) for r in rows}
+        documents = [t for r in rows for t in _triples(r, _MAPPED) + _triples(r, _PENDING)]
+        for key, (path, section) in ctx.sections.items():
+            try:
+                lacking = {c.claim_hash for c in section.claims} - mapped.get(key, set())
+                if ctx.refusal(key, section) or not self._searchable([t for t in documents if t[1] in lacking]):
+                    continue  # nothing to move: no lease, so no record for a section that has none
+                token = self._acquire(key, path, section.heading)
+                if token is None:
+                    continue
+                try:
+                    self._take_over(key, token, section, self._read(key)[0])
+                finally:
+                    self._release(key, token)
+            except (LeaseLost, StoreError):
+                continue  # the section's own sync, or the donor's, reports it
 
     def _mapped_state(self, row: dict) -> tuple[frozenset[str], frozenset[str], bool]:
         """`(retry, degraded, intact)` of the section's mapped documents, one batched read.
@@ -681,15 +832,16 @@ class KbSync:
             self._renew(key, token)
             self.sleep(self.poll_s)
 
-    def _swap(self, key, token, path, section, plan: Plan, posted, row) -> None:
+    def _swap(self, key, token, path, section, plan: Plan, posted, row, owed) -> None:
         """L3: renew, delete the old ids, then the fenced swap with the release folded in."""
         for document_id in plan.remove:
             self._delete(key, token, document_id)
         by_hash = {h: (i, t) for i, h, t in plan.keep}
         by_hash.update({h: (i, t) for i, h, t in posted})
         wanted = [c.claim_hash for c in section.claims]
-        ok = self._fenced(SWAP, key, token, ids=[by_hash[h][0] for h in wanted], hashes=wanted,
-                          titles=[by_hash[h][1] for h in wanted], sectionHash=section.section_hash,
+        ids, hashes, titles = _columns([(by_hash[h][0], h, by_hash[h][1]) for h in wanted] + owed)
+        ok = self._fenced(SWAP, key, token, ids=ids, hashes=hashes, titles=titles,
+                          sectionHash=None if owed else section.section_hash,  # not yet the mapping of the text
                           mode=section.mode, needsResplit=True if plan.resplit else None, heading=section.heading,
                           ord=section.ord)
         if not ok:
@@ -699,11 +851,15 @@ class KbSync:
     def sync_file(self, doc: KbDoc, ctx: Context, rows: list[dict]) -> list[KbOutcome]:
         """Every section of `doc`, then the sections that vanished from it. One section's failure never stops
         the others; `:KbFile` is stamped only when nothing is pending, refused or failed."""
+        try:
+            self._rehome(ctx)
+        except StoreError:
+            pass  # each section reports its own failure
         outcomes = [self.sync_section(doc.path, s, ctx) for s in doc.sections if s.claims]
         live = _live_keys([doc])
         for row in rows:
             if row.get("path") == doc.path and row["key"] not in live:
-                outcomes.append(self.remove_section(row))
+                outcomes.append(self.remove_section(row, ctx))
         if not any(o.incomplete for o in outcomes):
             try:
                 self._q(UPSERT_FILE, path=doc.path, sha256=doc.sha256)
@@ -711,7 +867,7 @@ class KbSync:
                 outcomes.append(KbOutcome(doc.path, "(file record)", "failed", str(exc)))
         return outcomes
 
-    def remove_section(self, row: dict) -> KbOutcome:
+    def remove_section(self, row: dict, ctx: Context) -> KbOutcome:
         """A heading that left the file: delete its documents, drop the record (note: removed section)."""
         key, path, heading = row["key"], row.get("path", ""), row.get("heading", row["key"])
         try:
@@ -722,6 +878,10 @@ class KbSync:
             return KbOutcome(path, heading, "pending", "section lease is held by another actor; retry in 30 s")
         try:
             current, _ = self._read(key)
+            owed, waits = self._owed(key, current, ctx)
+            if owed:
+                self._release(key, token)
+                return KbOutcome(path, heading, "pending", waits)
             ids = [*(current.get("documentIds") or []), *(current.get("pendingDocumentIds") or [])]
             for document_id in ids:
                 self._delete(key, token, document_id)
@@ -735,23 +895,28 @@ class KbSync:
             return KbOutcome(path, heading, "failed", str(exc))
 
     # -- finish: complete or give up the pending sections ---------------------------------------
-    def finish(self, *, once: bool = False) -> list[KbOutcome]:
-        """Loop over `pending` sections, one poll-and-swap step each under that section's lease only."""
+    def finish(self, *, once: bool = False, docs: Callable[[], list[KbDoc]] | None = None) -> list[KbOutcome]:
+        """Loop over `pending` sections, one poll-and-swap step each under that section's lease only. `docs`
+        reads the registry as it is now, so that a claim that has since left for another section is not deleted."""
         results: dict[str, KbOutcome] = {}
         while True:
             rows, _ = self.read_all()
+            ctx = None
+            if docs and any(r.get("state") == "pending" for r in rows):
+                ctx = Context.build(docs(), rows)
+                self._rehome(ctx)
             waiting = 0
             for row in rows:
                 if row.get("state") != "pending":
                     continue
-                result = self._finish_one(row)
+                result = self._finish_one(row, ctx)
                 results[row["key"]] = result
                 waiting += result.status == "pending"
             if once or not waiting:
                 return list(results.values())
             self.sleep(self.poll_s * 10)
 
-    def _finish_one(self, row: dict) -> KbOutcome:
+    def _finish_one(self, row: dict, ctx: Context | None = None) -> KbOutcome:
         key, path, heading = row["key"], row.get("path", ""), row.get("heading", row["key"])
 
         def out(status: str, detail: str = "") -> KbOutcome:
@@ -772,32 +937,39 @@ class KbSync:
             obs = self.observer.observe(ids)
             seen = [obs.get(i) for i in ids]
             state = submission_state(seen) if ids else "embedding"  # nothing recorded: only the cap ends it
+            owed, waits = self._owed(key, row, ctx) if ctx else ([], "")
+            owed_ids = {t[0] for t in owed}
             if state in ("ready", "degraded"):
-                for document_id in self._stale_ids(row):
+                for document_id in [i for i in self._stale_ids(row) if i not in owed_ids]:
                     self._delete(key, token, document_id)
                 wanted_keep = set(row.get("pendingKeepHashes") or [])
                 titles_old = list(row.get("claimTitles") or [])
                 titles_old += [""] * (len(row.get("documentIds") or []) - len(titles_old))
                 kept = [(i, h, t) for i, h, t in zip(row.get("documentIds") or [], row.get("claimHashes") or [],
-                                                      titles_old, strict=False) if h in wanted_keep]
+                                                      titles_old, strict=False) if h in wanted_keep or i in owed_ids]
                 final_ids = [i for i, _, _ in kept] + ids
                 hashes = [h for _, h, _ in kept] + list(row.get("pendingClaimHashes") or [])
                 titles = [t for _, _, t in kept] + list(row.get("pendingClaimTitles") or [])
                 mode = row.get("pendingMode") or row.get("mode") or "whole"
-                resplit = mode == "whole" and len(row.get("documentIds") or []) > 1
+                resplit = mode == "whole" and row.get("mode") == "bullets" and len(row.get("documentIds") or []) > 1
                 if not self._fenced(SWAP, key, token, ids=final_ids, hashes=hashes, titles=titles,
-                                    sectionHash=row.get("pendingSectionHash"), mode=mode,
+                                    sectionHash=None if owed else row.get("pendingSectionHash"), mode=mode,
                                     needsResplit=True if resplit else None, heading=heading, ord=row.get("ord")):
                     raise LeaseLost("lease lost during the swap")
                 done = f"{len(ids)} submitted document(s) now searchable"
+                if waits:
+                    return out("pending", f"{waits}; {done}")
                 if state == "degraded":
                     return out("degraded", f"{done}; {_degraded_note(o.id for o in seen if o.failed)}")
                 return out("synced", done)
             if state == "failed" or capped:
-                for document_id in ids:
-                    self._delete(key, token, document_id)
-                if not self._fenced(GIVE_UP, key, token):
-                    raise LeaseLost("lease lost giving up")
+                if owed_ids & set(ids):
+                    self._cancel(key, token, row, ctx)  # gives up too, keeping the searchable ones
+                else:
+                    for document_id in ids:
+                        self._delete(key, token, document_id)
+                    if not self._fenced(GIVE_UP, key, token):
+                        raise LeaseLost("lease lost giving up")
                 counted = (row.get("retrySectionHash"), row.get("retryMode")) == \
                     (row.get("pendingSectionHash"), row.get("pendingMode"))  # else the count is about another text
                 spent = self._spent(row.get("retryCount")) if counted else ""
@@ -838,7 +1010,8 @@ class KbSync:
         """Check every mapped id against falkor-chat: missing or hash-mismatched -> re-ingest (under the normal
         flow); `currentVersion = false` -> reported, never re-ingested; unmapped documents whose hash equals a
         claim's -> adopted without re-embedding; `kb-mirror` documents no section maps -> reported as orphans."""
-        results: list[KbOutcome] = list(self.finish(once=True))
+        results: list[KbOutcome] = list(self.finish(once=True, docs=lambda: docs))
+        self._rehome(Context.build(docs, self.read_all()[0]))
         rows, _ = self.read_all()
         ctx = Context.build(docs, rows)
         by_key = {r["key"]: r for r in rows}

@@ -403,3 +403,65 @@ def test_an_embed_that_fails_for_good_is_deleted_counted_held_and_an_edit_starts
     edited = kb(f"# T\n\n## Fact\n\nIbis {tag}, edited.\n", path)
     assert run_sync(live.engine(), edited)["Fact"].status == "synced"
     assert not [k for k in row_of(live, key) if k.startswith(("retry", "lastRetry"))]
+
+
+# --- GAL-F0078: the statements that keep and move a searchable document -----------------------------------
+
+def test_a_renamed_heading_moves_its_document_and_nothing_is_posted_while_embeds_fail(live):
+    tag = uuid.uuid4().hex[:8]
+    path = f"live/{tag}.md"
+    doc = kb(f"# T\n\n## Before\n\nHeron {tag}.\n", path)
+    run_sync(live.engine(), doc)
+    [old] = row_of(live, kbsync.section_key(path, doc.sections[0]))["documentIds"]
+    renamed = kb(f"# T\n\n## After\n\nHeron {tag}.\n", path)
+    live.fake.failing = {"embed"}
+    try:
+        out = run_sync(live.engine(), renamed)
+    finally:
+        live.fake.set_mode("ok")
+    assert [out[h].status for h in ("After", "Before")] == ["synced", "removed"]
+    row = row_of(live, kbsync.section_key(path, renamed.sections[0]))
+    assert row["documentIds"] == [old] and row["sectionHash"] == renamed.sections[0].section_hash
+    assert live.observer.observe([old])[old].current is True
+    assert produced(live, doc.sections[0].claims[0].claim_hash) == [(old, True)]
+
+
+def test_an_edit_during_a_first_submission_holds_the_embedded_pending_document(live):
+    tag = uuid.uuid4().hex[:8]
+    path = f"live/{tag}.md"
+    doc = kb(f"# T\n\n## Fact\n\nFirst {tag}.\n", path)
+    key = kbsync.section_key(path, doc.sections[0])
+    live.fake.set_mode("slow", 2)
+    assert run_sync(live.engine(budget_s=0.0), doc)["Fact"].status == "pending"
+    [first] = row_of(live, key)["pendingDocumentIds"]
+    live.fake.set_mode("ok")
+    wait_for(lambda: live.observer.observe([first])[first].ready, "the embed lands", 40)
+    live.fake.failing = {"embed"}
+    try:
+        out = run_sync(live.engine(), kb(f"# T\n\n## Fact\n\nSecond {tag}.\n", path))
+    finally:
+        live.fake.set_mode("ok")
+    assert out["Fact"].status == "failed"
+    row = row_of(live, key)
+    assert row["documentIds"] == [first] and "sectionHash" not in row and "pendingDocumentIds" not in row
+    assert live.observer.observe([first])[first].current is True
+
+
+def test_moving_the_only_pending_document_of_a_section_leaves_it_synced(live):
+    tag = uuid.uuid4().hex[:8]
+    path = f"live/{tag}.md"
+    doc = kb(f"# T\n\n## Before\n\nStork {tag}.\n", path)
+    source = kbsync.section_key(path, doc.sections[0])
+    live.fake.set_mode("slow", 2)
+    assert run_sync(live.engine(budget_s=0.0), doc)["Before"].status == "pending"
+    [first] = row_of(live, source)["pendingDocumentIds"]
+    live.fake.set_mode("ok")
+    wait_for(lambda: live.observer.observe([first])[first].ready, "the embed lands", 40)
+    renamed = kb(f"# T\n\n## After\n\nStork {tag}.\n", path)
+    eng = live.engine()
+    token = eng._acquire(kbsync.section_key(path, renamed.sections[0]), path, "After")
+    target = kbsync.section_key(path, renamed.sections[0])
+    row, blocked = eng._take_over(target, token, renamed.sections[0], row_of(live, target))
+    assert blocked is None and row["documentIds"] == [first]
+    left = row_of(live, source)
+    assert left["state"] == "synced" and left["documentIds"] == [] and "pendingDocumentIds" not in left

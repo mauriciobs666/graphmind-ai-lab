@@ -42,7 +42,7 @@ class FakeMirror:
         self.log: list[str] = []
         self.names = {id(getattr(kbsync, n)): n for n in
                       ("ACQUIRE", "RELEASE", "RENEW", "MARK", "RECORD", "CANCEL", "GIVE_UP", "SWAP", "REMOVE",
-                       "RETRY", "READ_ONE", "READ_ALL", "READ_FILES", "UPSERT_FILE")}
+                       "HOLD", "MOVE", "RETRY", "READ_ONE", "READ_ALL", "READ_FILES", "UPSERT_FILE")}
 
     def steal(self, key: str, token: str = "other") -> None:
         """Another actor takes the lease on `key` (as after an expiry)."""
@@ -114,6 +114,25 @@ class FakeMirror:
         if s:
             self._set(s, **dict.fromkeys(self._PENDING))
         return Result([[1 if s else 0]])
+
+    def _hold(self, p):
+        s = self._fenced(p)
+        if s:
+            self._set(s, documentIds=p["ids"], claimHashes=p["hashes"], claimTitles=p["titles"], sectionHash=None,
+                      state="synced", pendingSince=None, **dict.fromkeys(self._PENDING))
+        return Result([[1 if s else 0]])
+
+    def _move(self, p):
+        s, src = self._fenced(p), self.sections.get(p["source"])
+        if s is None or src is None or src.get("leaseToken") != p["sourceToken"]:
+            return Result([[0]])
+        self._set(s, documentIds=p["ids"], claimHashes=p["hashes"], claimTitles=p["titles"], sectionHash=None,
+                  state="synced", pendingSince=None)
+        self._set(src, documentIds=p["srcIds"], claimHashes=p["srcHashes"], claimTitles=p["srcTitles"],
+                  sectionHash=None, pendingDocumentIds=p["srcPendingIds"], pendingClaimHashes=p["srcPendingHashes"],
+                  pendingClaimTitles=p["srcPendingTitles"], pendingSectionHash=None,
+                  state="synced" if p["srcPendingIds"] is None else src.get("state"))
+        return Result([[1]])
 
     def _give_up(self, p):
         s = self._fenced(p)

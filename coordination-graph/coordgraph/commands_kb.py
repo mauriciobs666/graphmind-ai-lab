@@ -60,6 +60,7 @@ def load_docs(root: Path) -> tuple[list[KbDoc], list[kbsync.KbOutcome]]:
 ADVICE = {
     "held": "a section at its retry limit is not retried: edit it, or run `coordgraph kb-sync <file>` with the "
             "COORDGRAPH_KB_RETRY_* settings its line names",
+    "waits": "a section that waits for another says on its line what ends the wait",
     "refused": "a refused section stays out until its duplicate claim text leaves the file",
 }
 
@@ -183,7 +184,8 @@ def kb_finish_cmd(args) -> int:
             except BlockingIOError:
                 print("kb-finish: another kb-finish is running", file=sys.stderr)
                 return 0
-            outcomes = _engine(cfg, db, graph).finish(once=getattr(args, "once", False))
+            outcomes = _engine(cfg, db, graph).finish(once=getattr(args, "once", False),
+                                                      docs=lambda: load_docs(_root)[0])
     except Exception as exc:  # noqa: BLE001
         return _fail("kb-finish", exc)
     return _report(outcomes, "kb-finish")
