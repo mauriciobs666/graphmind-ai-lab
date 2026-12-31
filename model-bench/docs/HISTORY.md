@@ -2,6 +2,18 @@
 
 > Dated log of actual changes to the `model-bench` component. Most recent first.
 
+## 2026-12-31 — `compare` prints the right sign, and no verdict across pack versions (GAL-I01-D0012/GAL-I01-D0014 delivered)
+
+**What:** `compare` printed a negative margin when the second arm won on `mrr`, and gave a paired verdict for
+runs of two pack versions that it had just called unpaired; `rank --reference` did the same. The margin now
+prints as positive, and runs of different versions get no verdict: each run's numbers and the reason. A
+`rank` over mixed versions also omits the resolving-power sentences and says so (a departure from FR-7 of
+`requirements/small-model-catalog-sweep.md`). The owner approved both changes on 2026-12-31. Runs of one
+version with different content hashes are unchanged (`GAL-I02-K0108`).
+
+**Spec:** `docs/DESIGN.md` §2.3, §2.4, §5.1, §8.2-§8.4 and §9.1-§9.4. Check:
+`docs/reviews/compare-sign-and-versions-impl.md`. Commits `4ac52913`, `0e8d4247`.
+
 ## 2026-12-30 — Hosted runs on Claude Haiku 5.5, with spending limits (GAL-F0079; GAL-I02-K0109 delivered)
 
 **What:** `run --hosted-model` runs a chat pack on Claude Haiku 5.5 through `llm-gateway/`'s simple key mode,

@@ -210,3 +210,6 @@
 {"evid":"52013db7ce1d43c0","ts":1798423384102775591,"ev":"new","id":"GAL-I02-K0109","type":"K","parent":"GAL-I02","home":"model-bench","title":"The live spec says that no stored record holds reply texts, but hosted ones do"}
 {"evid":"3da320e065254d77","ts":1798617134054573079,"ev":"new","id":"GAL-F0083","type":"F","parent":null,"home":"dashboard","slug":"hosted-spend-page","title":"Hosted spending page"}
 {"evid":"5134c28806d840a1","ts":1798628127746158724,"ev":"new","id":"GAL-I02-K0110","type":"K","parent":"GAL-I02","home":"claude","slug":"team-audit-leftovers","title":"The team audit fails, and per-agent-link wordings and the README hook list are stale"}
+{"evid":"2efd45bf1f9e4e5c","ts":1798737231513218074,"ev":"new","id":"GAL-F0084","type":"F","parent":null,"home":"coordination-graph","slug":"kb-mirror-kept-copy-gaps","title":"KB mirror: what a kept or moved document still leaves open"}
+{"evid":"f0586ca8c30b498e","ts":1798738084273201489,"ev":"new","id":"GAL-I02-K0111","type":"K","parent":"GAL-I02","home":"model-bench","slug":"rank-across-pack-versions","title":"rank across pack versions: two owner questions"}
+{"evid":"5a46fec005dc470e","ts":1798738084362899156,"ev":"new","id":"GAL-I01-D0015","type":"D","parent":"GAL-I01","home":"model-bench","slug":"report-wording-slips","title":"Report wording: an old version, a missing difference and 'querys'"}

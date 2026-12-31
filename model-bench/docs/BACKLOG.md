@@ -209,18 +209,6 @@ The cost stays in the spending record (`docs/reviews/simple-hosted-key-impl.md` 
 when the files are next touched: store the result before the copy is removed, and catch the
 interruption around the storing too.
 
-### GAL-I01-D0012 — `compare` prints the wrong sign when the second arm wins on `mrr`
-
-- **Status:** 🔵 proposed
-- **Priority:** medium
-- **Depends on:** none
-- **Touches:** file:model-bench/modelbench/stats.py; file:model-bench/tests/test_stats.py
-
-`stats.continuous_verdict` prints the winner's margin as a negative figure beside a positive interval:
-"… is better than bm25 on mrr: -0.058 (95% CI [+0.004, +0.115])". The winner is right, and no file in
-`reports/` shows it. Remains: the owner's word, because the text of local reports changes; then
-`+{abs(diff):.3f}` in that sentence and a test where the second arm wins (none exists).
-
 ### GAL-I02-K0102 — Keep new error-rate metrics from naming the wrong winner
 
 - **Status:** 🔵 proposed
@@ -262,18 +250,6 @@ From `docs/reviews/simple-hosted-key-impl.md` (repo root) Passes 13 and 15. Stor
 7. In a local run, a number of more than 4300 digits or extreme nesting in a tool argument ends the run:
    `_parse_tool_arguments` in `convo.py` catches only `JSONDecodeError`.
 
-### GAL-I01-D0014 — `compare` prints a paired verdict after it says that the runs are unpaired
-
-- **Status:** 🔵 proposed
-- **Priority:** medium
-- **Depends on:** none
-- **Touches:** file:model-bench/modelbench/report.py; file:model-bench/tests/test_report.py
-
-With runs of two pack versions, `## Verdicts` opens with "unpaired (different pack version)" and then
-gives the paired test all the same: "McNemar exact p", "paired n: 40 of 40 items", and "conditional on the
-40 items in <pack>@<current version>", which is wrong for the older run. `rank --reference` does the same
-under its version banner. Remains: decide whether such a pair gets no verdict or an unpaired one, in both.
-
 ### GAL-I02-K0106 — The consolidated sweep document does not carry the content-hash banner
 
 - **Status:** 🔵 proposed
@@ -306,14 +282,48 @@ right ones fail (old rule: 18). The kinds:
 1 and 2 are accepted: they need a reader, not a text rule (`GAL-F0013`). 3 and 4 can be fixed; do it with
 the next change of the rule, as each is a new pack version (`docs/DESIGN.md` §6.5).
 
-### GAL-I02-K0108 — The content-hash banner claims one declared version when the versions differ
+### GAL-I02-K0108 — Runs of one pack version with different content: verdict and banner
 
 - **Status:** 🔵 proposed
 - **Priority:** low
 - **Depends on:** none
 - **Touches:** file:model-bench/modelbench/report.py; file:model-bench/tests/test_report.py; file:model-bench/docs/DESIGN.md
 
-`PACK CONTENT HASH MISMATCH` says "same declared version, different bytes" also when the versions differ,
-and `docs/DESIGN.md` §9.2 says that it needs a shared version. Print it only for runs that share a version,
-or drop those words in both places.
+1. **Owner's decision pending:** two runs of one pack version with different content hashes still get a
+   full paired verdict, in `compare` (which labels them "unpaired (same pack version, different content
+   hash)") and in `rank --reference` (`docs/DESIGN.md` §8.2). A decision-point bar is the exception: it
+   reads `not assessable` (§9.4). Runs of different versions get no verdict.
+2. `PACK CONTENT HASH MISMATCH` says "same declared version, different bytes" also when the versions
+   differ. Print it only for runs that share a version, or drop those words; `docs/DESIGN.md` §9.2
+   follows.
 
+### GAL-I02-K0111 — `rank` across pack versions: two owner questions
+
+- **Status:** 🔵 proposed
+- **Priority:** low
+- **Depends on:** none
+- **Touches:** file:model-bench/modelbench/report.py; file:model-bench/tests/test_report.py; file:model-bench/docs/DESIGN.md
+
+Both are the owner's to decide (`docs/reviews/compare-sign-and-versions.md`, Q-1 and Q-2).
+
+1. A run of another version than the reference counts in the reference family's `k`, so it tightens
+   the comparable candidates' Holm threshold or interval. In the reviewer's example one added run of
+   an old version turns "distinguishable" into "not distinguishable". No stored report is affected:
+   each pack's stored runs are of one version. Should it count?
+2. The ranked table orders runs of different versions together, under the version banner only.
+   Should it?
+
+### GAL-I01-D0015 — Report wording: an old version, a missing difference and "querys"
+
+- **Status:** 🔵 proposed
+- **Priority:** low
+- **Depends on:** none
+- **Touches:** file:model-bench/modelbench/report.py; file:model-bench/modelbench/stats.py; file:model-bench/tests/test_report.py
+
+1. When the runs share an older pack version, the resolving-power sentence in `compare` and `rank` says
+   "conditional on the N items" of the pack's current version.
+2. The binary table's note says "The comparison is the paired difference below" where none follows:
+   a single-version `rank` without `--reference`, and a `compare` with fewer than two arms, with two
+   deterministic arms, or of one version with a mixed family (a mis-authored pack only).
+3. The `embedder` pack's reports print "querys" (`paired querys`): the plural is the unit kind plus
+   "s".
