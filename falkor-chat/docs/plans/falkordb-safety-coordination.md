@@ -11,6 +11,11 @@ the stakeholder approves the steps (his word to start the design, 2026-12-31).
 | D1 design and runbook | `architect` | `aec0d8eb0ca228e90` | accepted | `falkor-chat/docs/plans/falkordb-safety.md` | `analyst` → Pass 3 approve with suggestions; n1 open for U4 | 264k / — |
 | D2 design review | `analyst` | `aa6e10a323d70441c` | accepted | `falkor-chat/docs/reviews/falkordb-safety.md` (Passes 1–3) | — | 238k / — |
 
+## Handoff
+
+2026-12-31: the stakeholder agreed to start `teco` on the build, stopping before anything touches the live
+database. From here this ledger is `teco`'s.
+
 ## Open
 
 - Implementation (plan units U1–U6) is `teco`'s, on the stakeholder's word. It carries review nit n1: run the
