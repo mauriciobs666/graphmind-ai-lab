@@ -15,12 +15,12 @@ Design (P, P2) was a docs-only chain run by `tico`. The build below follows `cla
 | U3a.2 check and mapping | `coder` | a771c5b188dd235ae | accepted | `check-dev-env-agents.py`, `mapping.tsv` | `analyst` a7a6f71901eca7341 → pass 2 approve | 93.4k / 12 |
 | U3a link the skill | `devops` | a4f17f8d2c675feb3 | accepted | `~/.claude/skills/project-kickoff` | integration check: `readlink -f` resolves into the repo | — |
 | U3b prompts, maintenance | `cobb` | adb4357b41876bb6a, follow-ups a16a8772cc4729211, ac09a2da1066cf1aa | accepted | prompts, hook registration, audit checks 21-23, no lesson writes into the team repo from elsewhere | `analyst` a7a6f71901eca7341 → pass 2 approve; `security-expert` aef7e108c5db2cc23 → approve with suggestions (H1 to U4) | 244.8k / 38 + 175.4k / 40 + 115.3k / 17 |
-| U4 acceptance | `qa-engineer` | a04fd2f076615e210 | delivered | `claude/docs/test-reports/team-engagement-in-other-repos-report.md` | verdict: not ready to close (D1 major; D2, D3 minor) | 226.2k / 120 (sessions under test apart) |
+| U4 acceptance | `qa-engineer` | a04fd2f076615e210 | accepted | `claude/docs/test-reports/team-engagement-in-other-repos-report.md` | first verdict: not ready to close (D1 major; D2, D3 minor); D1 closed by the re-test | 226.2k / 120 (sessions under test apart) |
 | D1 design | `architect` | a56c793a2680fdcf0 | accepted | `claude/docs/plans/team-engagement-in-other-repos2.md`; the stakeholder chose A | `analyst` ab73b3d91447184d8 → pass 3 approve | — |
 | D1 script | `tdd-engineer` | a14140cf7710de949 | accepted | `claude/scripts/guard-pool-capture.sh`, test (954 cases, M1 fixed) | `analyst` approve w/ suggestions (`reviews/…2.md`, Implementation pass 1); `security-expert` approve w/ suggestions, M1 fixed and re-checked (`-security.md` Pass 4) | 151.7k / 19 (last run) |
-| D1 registration and D3 | `cobb` | a4fab65039b4a3d30 | accepted | second hook entry, audit check 23, kickoff template | same two reviews; M2, m7 fixed and re-checked. H1 stays open until the re-test | 157.2k / 4 (last run) |
-| D1 re-test | `qa-engineer` | — | queued | plan 2 §5; not to start until the stakeholder says when | — → — | — |
-| Feature close | per root `AGENTS.md` | — | queued | live specs, `HISTORY.md` | `analyst` → — | — |
+| D1 registration and D3 | `cobb` | a4fab65039b4a3d30 | accepted | second hook entry, audit check 23, kickoff template | same two reviews; M2, m7 fixed and re-checked. H1 closed by the re-test; `-security.md` still reads open | 157.2k / 4 (last run) |
+| D1 re-test | `qa-engineer` | a54c688256e8c74cc | accepted | plan 2 §5; re-test section in the test report | every §5 row passes, D1 closed, no new defect; `teco` checked denials and delegates against the session transcripts | 150.2k / 32 (sessions under test apart: 0.84M new, 4.7M cached, 29k out) |
+| Feature close | per root `AGENTS.md` | — | queued | live specs, `HISTORY.md`; record D2 as a limit and that no run has exercised the D3 fix | `analyst` → — | — |
 
 Order: P, then P2, then the re-review.
 
@@ -38,4 +38,5 @@ Rulings:
 - 2026-12-27, stakeholder: a new project gets the full feature close (FR-4).
 - 2026-12-27, stakeholder: the requirements document may be written during the kickoff interview (AC-1).
 - 2026-12-27, stakeholder: the build is handed to `teco`, with `cobb` on the units the plan gives it. `teco` runs this ledger from here.
-- 2026-12-28, stakeholder (to `tico`, on running the D1 re-test now or later): later, after the weekly usage limit resets. Nothing is scheduled; the stakeholder starts it. Still unanswered: whether the re-test may claim `TSTA` and `TSTB` again.
+- 2026-12-28, stakeholder (to `tico`, on running the D1 re-test now or later): later, after the weekly usage limit resets. Nothing is scheduled; the stakeholder starts it.
+- 2026-12-31, stakeholder (to `tico`): asked whether the tester may claim `TSTA` and `TSTB` again, uncommitted, and remove them afterwards, at about 1.0–1.4M new input, 5–7M cached and 100k output tokens: "Yes, run it". The D1 re-test starts now. The approval covers this run only; `TSTA`/`TSTB` are never committed and `keys.json` ends with what it had before. No pool write is covered.
