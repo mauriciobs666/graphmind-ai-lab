@@ -1,6 +1,6 @@
 // The visitor's conversation, read again every two seconds while the chat is open.
 import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { ApiError } from '../api/client';
 import type { MessageRow, StateResponse } from '../api/endpoints';
 import { useErrorEffects } from '../api/hooks';
@@ -16,7 +16,16 @@ export interface ShownConversation {
   conversation: Conversation | undefined;
   /** The last try to read it failed. It is tried again. */
   isCutOff: boolean;
+  /** No turn is going on, and the messages were read after the last one: whatever the
+   * visitor may be answering is on the page. Not "the agent spoke last": a turn can end
+   * without an answer. */
+  isUpToDate: boolean;
 }
+
+/** One count for the whole page: what a chat has read stays when it is drawn anew, and must
+ * not look as if it was read in the new one's pause. */
+let pauses = 0;
+const nextPause = () => (pauses += 1);
 
 export function useConversation(session: ParticipantSession, isOpen: boolean): ShownConversation {
   const { participantId } = session;
@@ -24,15 +33,27 @@ export function useConversation(session: ParticipantSession, isOpen: boolean): S
   const dispatch = useErrorEffects();
   const queryKey = queryKeys.messages(participantId);
   const stateKey = queryKeys.state(participantId);
+  const state = useShownState();
+  const isTurnOver = state?.turn.state === 'idle';
+  // Each turn that is seen ends a pause, while drawing: no "Send" may lie in between.
+  const [pause, setPause] = useState(nextPause);
+  const [wasTurnOver, setWasTurnOver] = useState(isTurnOver);
+  if (wasTurnOver !== isTurnOver) {
+    setWasTurnOver(isTurnOver);
+    if (!isTurnOver) setPause(nextPause());
+  }
+
   const { data, error, dataUpdatedAt, errorUpdatedAt } = useQuery<Conversation>({
     queryKey,
-    queryFn: ({ signal }) =>
-      readWithFailure(
+    queryFn: async ({ signal }) => ({
+      ...(await readWithFailure(
         participantAuthHeader(session),
         queryClient.getQueryData(queryKey),
         queryClient.getQueryData(stateKey),
         signal,
-      ),
+      )),
+      readInPause: isTurnOver ? pause : undefined,
+    }),
     enabled: isOpen,
     refetchInterval: POLL_INTERVAL_MS,
     retry: 0, // the next poll is the retry
@@ -44,8 +65,6 @@ export function useConversation(session: ParticipantSession, isOpen: boolean): S
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [error]);
 
-  const state = useShownState();
-  const isTurnOver = state?.turn.state === 'idle';
   const visit = state?.visit ?? null;
   // Another conversation, or a turn that has just ended: read now, not at the next poll.
   useEffect(() => {
@@ -68,7 +87,25 @@ export function useConversation(session: ParticipantSession, isOpen: boolean): S
 
   // After a reset in another tab the old conversation is not shown until the new one is here.
   const isOver = data !== undefined && data.visit !== null && visit !== null && data.visit !== visit;
-  return { conversation: isOver ? undefined : data, isCutOff: errorUpdatedAt > dataUpdatedAt };
+  return {
+    conversation: isOver ? undefined : data,
+    isCutOff: errorUpdatedAt > dataUpdatedAt,
+    isUpToDate: isTurnOver && !isOver && data?.readInPause === pause,
+  };
+}
+
+/** What /state will say when a turn has begun. */
+export const TURN_BEGUN: Pick<StateResponse, 'turn'> = {
+  turn: { state: 'thinking', queuePosition: 0, lastTurn: null },
+};
+
+/** The shop has said that a turn has begun, but not how it goes: until /state is read
+ * again, the page waits for its answer. */
+export function showTurnBegun(queryClient: QueryClient, participantId: string): void {
+  queryClient.setQueryData<StateResponse>(
+    queryKeys.state(participantId),
+    (old) => old && { ...old, ...TURN_BEGUN },
+  );
 }
 
 /** Shows a message that the server has just answered with, before the next poll. Whoever

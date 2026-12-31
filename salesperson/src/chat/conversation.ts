@@ -17,6 +17,9 @@ export interface Conversation {
   /** The newest message, once it is certain that the turn it belongs to has failed and
    * posted nothing after it. */
   failedAt?: string;
+  /** Read in this pause between two turns (`useConversation`), so with the answer to the
+   * last one. `undefined` when a turn was going on, or nobody knew. */
+  readInPause?: number;
 }
 
 /** How far back a read of the newest part goes. More than nothing, so that no

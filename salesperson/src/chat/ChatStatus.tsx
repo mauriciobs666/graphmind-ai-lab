@@ -34,12 +34,14 @@ function endOf(newest: MessageRow) {
 
 export function ChatStatus({ turn, progress, outcome, isCutOff, isSlow, failedAt, text }: ChatStatusProps) {
   const { t } = useTranslation();
-  const isNotSent = !progress && NOT_SENT.includes(outcome);
+  const hasFailed = turn?.state === 'idle' && turn.lastTurn === 'failed' && failedAt !== undefined;
+  // "Send it after the answer" is over when none will come: then the end is what counts.
+  const isNotSent = !progress && NOT_SENT.includes(outcome) && !(outcome === 'busy' && hasFailed);
   // Not beside "was not sent": which message is meant would not be clear.
   const isTurnOver = !progress && !isNotSent && turn?.state === 'idle';
   let end: ReturnType<typeof endOf>;
   if (isTurnOver && outcome === 'unanswered') end = 'noAnswer';
-  else if (isTurnOver && turn.lastTurn === 'failed' && failedAt) end = endOf(failedAt);
+  else if (isTurnOver && hasFailed) end = endOf(failedAt);
 
   return (
     <div className="chat__status" role="status">

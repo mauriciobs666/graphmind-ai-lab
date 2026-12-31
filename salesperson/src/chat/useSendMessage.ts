@@ -14,7 +14,7 @@ import { participantAuthHeader } from '../session/storage';
 import type { ParticipantSession } from '../session/types';
 import { type Conversation, readConversation } from './conversation';
 import { type Unsent, loadUnsent, saveUnsent } from './unsent';
-import { showMessage } from './useConversation';
+import { TURN_BEGUN, showMessage, showTurnBegun } from './useConversation';
 
 /** What became of a message. */
 export type SendOutcome =
@@ -149,7 +149,7 @@ export function useSendMessage(
       try {
         const row = await postMessage(auth, sending.text);
         await showMessage(queryClient, participantId, row, {
-          turn: { state: 'thinking', queuePosition: 0, lastTurn: null },
+          ...TURN_BEGUN,
           languageLocked: true,
         });
         return 'sent';
@@ -172,6 +172,8 @@ export function useSendMessage(
     },
     onSuccess: (outcome) => {
       if (loadUnsent(participantId)) saveUnsent(null);
+      // Its answer, or the one that was in the way, may already be there and not on the page.
+      if (outcome === 'sent' || outcome === 'busy') showTurnBegun(queryClient, participantId);
       if (ARRIVED.includes(outcome)) onArrived();
       if (outcome === 'ended') return;
       void queryClient.invalidateQueries({ queryKey: queryKeys.messages(participantId) });

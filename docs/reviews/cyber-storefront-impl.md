@@ -3365,3 +3365,37 @@ Working tree against `bbfabb4e`. **Verdict: needs changes, one point (SA-5).** (
 **Closing condition:** the first three sentences of SA-5 are held in a test in three languages while the developer's list of rules stays; a test loses the answer of the post for the rows of sa-7 and finds one message; the replay is unchanged. The coordinator compares; no further look by me is needed.
 
 *Runs:* database 6398, own graphs, own fixtures: five test files, 1,596 passed; the copy with both fixes, 1,200 passed; probes `test_lost.py`, `test_leak.py`, `net2.py`. Only read: his full run (17,019 passed), mutants, page run. **Not looked at:** `shop_replies.py` ("how many" question, "Registrado") and its tests and page texts changed while I was working.
+
+## Page fixes D1 and D4
+
+**Date:** 2026-12-30 · **Reviewed:** `9cf58d38` (`salesperson/`), against defects D1 and D4 of `docs/test-reports/cyber-storefront-acceptance-report.md` and plan §3.7.
+
+**Verdict: needs changes: PF-1 and PF-2.** D1 is fixed as reported. PF-1 is new with this commit; PF-2 is older, but it is the "yes" to an unseen question that the new code comment says cannot happen.
+
+CPG: considered, not relevant — no graph covers `salesperson/`.
+
+### Major
+
+- **PF-1 — After a held Enter, a failed turn is no longer explained** (run; `Chat.tsx:103`, `ChatStatus.tsx:39`). The visitor writes on while the agent answers and presses Enter; then the turn fails. The chat keeps saying "… the salesperson was still answering. Send it after the answer.", and no answer will come. "No answer came to your last message", or "Your order was placed, as shown above …", is hidden until the visitor types or sends. Plan §3.7 requires that note. *Fix, run in a copy:* `held === 'busy'` no longer counts once the agent is idle and `failedAt` is the newest message; the end note then shows, and it says "You can write again."
+- **PF-2 — A "yes" can still go out before the question is on the page** (run; `canSend`, `Chat.tsx:68`). `/state` says idle first, and the messages are read after that. In between "Send" is open and the answer is not shown. In my test the read is held, the shop has posted "Shall I place this order?", the page shows only the visitor's message, and Enter sends "yes". The server cannot tell: the summary is already the agent's latest message (plan §3.2, read). Normally this lasts one reading, longer if that read is slow or fails. The new note, "Send it after the answer", makes pressing Enter just then more likely. *Fix, run in a copy:* the conversation records whether it was read while `/state` was idle; `canSend` needs that, and `showMessage` takes it back when a turn begins. Do not block on "the last message is the visitor's own": a turn that ends without any answer would lock the chat.
+
+### Minor
+
+- **PF-3 — Two of the three places that take the note away have no test** (two faults planted, both green in `Chat.test.tsx`, `sendingRaces.test.tsx` and `src/pages`): `setHeld(undefined)` after the visitor's own reset, and when a message called lost arrives late. Without them the note would stand over an empty field. Add an assertion for each.
+
+### Answers
+
+- **Dropped silently?** No: not loaded, turn not over, queue, checkout running and after a reset each give a note (run or read); offline, the send reports itself; while one message is on its way "Sending…" stands there. Only an empty field says nothing, rightly. A second Enter under the same note changes nothing on the screen.
+- **Lost or sent twice?** No way found (read). The text stays in the field, nothing is sent later by itself, and the guard against two Enter in one go is unchanged.
+- **Does the note go?** Yes, on typing, sending, own reset and late arrival (read; the first two are tested). It stays when the chat becomes ready, on purpose.
+- **Announced once?** It is put on the page once and polls do not touch it (read). A `status` region is by standard read as a whole, so a later line such as "taking longer than usual" may repeat it; not tried with a screen reader, and true of the older notes too.
+- **Sentences:** right and natural in the three languages, and in line with their neighbours.
+- **D4:** the CSS is right by reading: the count goes below the name before the name breaks, and the phone layout stays as it was. Not seen in a browser.
+
+### Closing condition
+
+By comparison, no new pass: (a) one test each for PF-1 and PF-2, red on `9cf58d38`; the second also shows that "yes" goes out once the question is there; (b) the two assertions of PF-3, red when the line is removed; (c) the tests of `src/chat` and `CartPage.test.tsx` stay green.
+
+### Runs
+
+On the commit: `src/chat` and `CartPage.test.tsx`, 290 passed; type check clean. My two tests: both red on the commit; with both fixes 292 of 292 pass. Work files: `scratch/opt-c/review-d1-d4/` (`fix.diff`, `salesperson/src/chat/probe.test.tsx`). **Not run:** browser tests (so the changed ones are only read), a build.

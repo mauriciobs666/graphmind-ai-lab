@@ -491,6 +491,115 @@ describe('sending', () => {
     await waitFor(() => expect(status()).not.toHaveTextContent('was not sent'));
   });
 
+  describe('while the answer to the last one is not on the page', () => {
+    const NOT_YET = /still answering\. Send it after the answer\.$/;
+    const canSend = () => waitFor(() => expect(sendButton()).toHaveAttribute('aria-disabled', 'false'));
+
+    it.each(['end', 'beginning'])('sends no "yes" to it, unread since the %s of its turn, but does when it is there', async (since) => {
+      let isSlow = false;
+      let release = () => {};
+      const { user, shop, visitor, requests } = await openChat({
+        intercept: () => (request) =>
+          isSlow && isRead(request)
+            ? new Promise((resolve) => (release = () => resolve(undefined)))
+            : undefined,
+      });
+      await user.type(field(), 'one');
+      await canSend();
+      isSlow = since === 'beginning';
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(status()).toHaveTextContent('is answering'));
+      await waitFor(() => expect(field()).toHaveValue(''));
+      isSlow = true;
+      shop.reply(visitor, 'Shall I place this order?');
+      await waitFor(() => expect(status()).not.toHaveTextContent('is answering'));
+      await user.type(field(), 'yes{Enter}');
+      expect(shown()).toEqual([GREETING, 'You: one']);
+      expect(status()).toHaveTextContent(NOT_YET);
+      expect(requests.filter(isPost)).toHaveLength(1);
+      isSlow = false;
+      await act(async () => release());
+      await screen.findByText('Shall I place this order?');
+      await canSend();
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(requests.filter(isPost)).toHaveLength(2));
+    });
+
+    it('does not lock the chat when none came and it could not be read for a while', async () => {
+      let isDown = false;
+      const { user, shop, visitor, requests } = await openChat({
+        intercept: () => (request) => (isDown && isRead(request) ? lostConnection() : undefined),
+      });
+      await user.type(field(), 'one{Enter}');
+      await waitFor(() => expect(status()).toHaveTextContent('is answering'));
+      await waitFor(() => expect(field()).toHaveValue(''));
+      isDown = true;
+      shop.fail(visitor);
+      await waitFor(() => expect(status()).toHaveTextContent('No connection'));
+      await waitFor(() => expect(status()).not.toHaveTextContent('is answering'));
+      await user.type(field(), 'two{Enter}');
+      expect(status()).toHaveTextContent('No connection');
+      expect(status()).toHaveTextContent(NOT_YET);
+      expect(requests.filter(isPost)).toHaveLength(1);
+      isDown = false;
+      await canSend();
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(requests.filter(isPost)).toHaveLength(2));
+    });
+
+    // Nothing but the answer to that request says that a turn has begun: no reading comes after it.
+    it.each(['lost', 'refused'])('knows it from a request whose answer was %s', async (how) => {
+      let isDown = false;
+      let hasPosted = false;
+      const { user, shop, visitor, requests } = await openChat({
+        intercept: (_, visitor) => (request, give) => {
+          if (isPost(request) && !hasPosted) {
+            hasPosted = true;
+            if (how === 'refused') {
+              visitor.turn = 'thinking';
+              isDown = true;
+              return give();
+            }
+            give();
+            return lostConnection();
+          }
+          if (isPost(request)) return undefined;
+          if (isDown) return lostConnection();
+          // What finds out about the message is the first to read after it.
+          if (hasPosted && isRead(request)) isDown = true;
+          return undefined;
+        },
+      });
+      TIMES.poll = 600_000;
+      await new Promise((resolve) => setTimeout(resolve, 200)); // the last polls
+      await user.type(field(), 'one{Enter}');
+      await waitFor(() => expect(isDown).toBe(true));
+      await waitFor(() => expect(field()).not.toHaveAttribute('readonly'));
+      shop.reply(visitor, 'Shall I place this order?');
+      await user.clear(field());
+      await user.type(field(), 'yes{Enter}');
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(requests.filter(isPost)).toHaveLength(1);
+      expect(status()).toHaveTextContent(NOT_YET);
+    });
+  });
+
+  it('that was held back leaves no word about it after the visitor has reset', async () => {
+    const { user } = await openChat({ path: '/profile' });
+    await user.type(field(), 'one{Enter}');
+    await waitFor(() => expect(status()).toHaveTextContent('is answering'));
+    await waitFor(() => expect(field()).toHaveValue(''));
+    await user.type(field(), 'two{Enter}');
+    expect(status()).toHaveTextContent('still answering');
+    await user.click(screen.getByRole('button', { name: 'Reset my session' }));
+    const confirm = screen.getByRole('button', { name: 'Yes, reset' });
+    await waitFor(() => expect(confirm).toHaveAttribute('aria-disabled', 'false'));
+    await user.click(confirm);
+    await waitFor(() => expect(shown()).toEqual([GREETING]));
+    await waitFor(() => expect(field()).toHaveValue(''));
+    expect(status()).toBeEmptyDOMElement();
+  });
+
   it('says the place in the line, 0 too', async () => {
     const { visitor } = await openChat();
     Object.assign(visitor, { turn: 'queued', queuePosition: 2 });
@@ -619,6 +728,19 @@ describe('a message whose sending fails', () => {
     shop.reply(visitor, 'Order placed');
     await waitFor(() => expect(status()).toBeEmptyDOMElement());
     expect(requests.filter(isPost)).toHaveLength(1);
+  });
+
+  it('that arrives after all takes back that it was held back, too', async () => {
+    const { shop, visitor, user } = await sayYesAgain(() => () => ({ status: 504, body: null }));
+    await waitFor(() => expect(status()).toHaveTextContent('Please send it again'));
+    visitor.turn = 'thinking';
+    await waitFor(() => expect(status()).toHaveTextContent('is answering'));
+    await user.type(field(), '{Enter}');
+    expect(status()).toHaveTextContent('still answering');
+    shop.say(visitor, 'user', 'yes');
+    await waitFor(() => expect(yesses()).toHaveLength(2));
+    await waitFor(() => expect(field()).toHaveValue(''));
+    expect(status()).not.toHaveTextContent('was not sent');
   });
 
   it('is not found in another conversation, after it was called lost', async () => {
@@ -857,6 +979,19 @@ describe('a turn without an answer', () => {
     shop.reply(visitor, 'here I am');
     await screen.findByText('here I am');
     await waitFor(() => expect(status()).toBeEmptyDOMElement());
+  });
+
+  it('is said although the visitor wanted to send the next message before', async () => {
+    const { shop, visitor, user } = await openChat();
+    await user.type(field(), 'hi{Enter}');
+    await waitFor(() => expect(status()).toHaveTextContent('is answering'));
+    await waitFor(() => expect(field()).toHaveValue(''));
+    await user.type(field(), 'hi again{Enter}');
+    expect(status()).toHaveTextContent('Send it after the answer.');
+    shop.fail(visitor);
+    await waitFor(() => expect(status()).toHaveTextContent(NO_ANSWER));
+    expect(status()).not.toHaveTextContent('Send it after the answer.');
+    expect(field()).toHaveValue('hi again');
   });
 
   it('is not spoken of beside a message that was not sent', async () => {

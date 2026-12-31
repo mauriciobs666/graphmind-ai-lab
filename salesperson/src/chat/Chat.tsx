@@ -24,7 +24,7 @@ export interface ChatProps {
 /** Give it the visitor's id as `key`: another visitor has another chat. */
 export function Chat({ session, isOpen }: ChatProps) {
   const { t } = useTranslation();
-  const { conversation, isCutOff } = useConversation(session, isOpen);
+  const { conversation, isCutOff, isUpToDate } = useConversation(session, isOpen);
   const { turn, visit } = useShownState() ?? {};
   // A reload may have come before it was known what became of the last message.
   const [text, setText] = useState(() => loadUnsent(session.participantId)?.text ?? '');
@@ -45,7 +45,6 @@ export function Chat({ session, isOpen }: ChatProps) {
   const rows = conversation?.rows;
   const newest = rows?.at(-1);
   const isSending = progress !== undefined;
-  const isAgentBusy = turn !== undefined && turn.state !== 'idle';
   const message = text.trim();
   const ownId = rows?.findLast(({ role }) => role !== 'assistant')?.msgId;
   const isSlow = useIsSlow(turn?.state, ownId);
@@ -68,7 +67,7 @@ export function Chat({ session, isOpen }: ChatProps) {
   const canSend =
     conversation !== undefined &&
     !isSending &&
-    !isAgentBusy &&
+    isUpToDate &&
     !checkout.isRunning &&
     message !== '';
 
@@ -77,7 +76,8 @@ export function Chat({ session, isOpen }: ChatProps) {
       setHeld(undefined);
       send(message, conversation);
     } else if (message !== '' && !isSending) {
-      setHeld(conversation && isAgentBusy ? 'busy' : 'early');
+      // An answer that is not on the page yet is still being given.
+      setHeld(conversation && turn && !isUpToDate ? 'busy' : 'early');
     }
   }
 
