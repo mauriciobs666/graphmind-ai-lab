@@ -63,8 +63,12 @@ _NO_COMPARISON_NOTE = (
 )
 
 #: What `rank` prints where the resolving-power lines would stand, when its runs span versions.
-_NO_POWER_ACROSS_VERSIONS = (
-    "_No resolving-power sentence: the ranked runs are of different pack versions._"
+_NO_POWER_NOT_CURRENT = (
+    "_No resolving-power sentence: this table is not of the pack's current version._"
+)
+_NO_POWER_ACROSS_CONTENTS = (
+    "_No resolving-power sentence for this report's model count: the runs in this table ran on "
+    "different pack content._"
 )
 
 _OVERLAP_FOOTNOTE = (
@@ -780,9 +784,23 @@ def _decision(v: stats.Verdict | None, step: stats.HolmStep) -> str:
 
 
 def _same_pack_version(a: RunResult, b: RunResult) -> bool:
-    """Whether anything paired may be computed between two runs: not across pack versions. The
-    two runs' versions decide, never the pack's current one."""
+    """The two runs' versions, never the pack's current one."""
     return _fp(a, "packVersion") == _fp(b, "packVersion")
+
+
+def _comparable(a: RunResult, b: RunResult) -> bool:
+    """Whether anything paired may be computed between two runs: one pack version and one content
+    hash, so that both were measured on the same test."""
+    return _same_pack_version(a, b) and _fp(a, "packContentHash") == _fp(b, "packContentHash")
+
+
+def _not_comparable_in(a: RunResult, b: RunResult) -> str:
+    """What two runs that are not `_comparable` differ in, as a report names it."""
+    return "content" if _same_pack_version(a, b) else "version"
+
+
+def _content(run: RunResult) -> str:
+    return _fp(run, "packContentHash")[:8]
 
 
 def _comparison_kind(a: RunResult, b: RunResult) -> str:
@@ -878,6 +896,28 @@ def _version_banner(
     return [f"> **PACK VERSION MISMATCH** — {text}", ""]
 
 
+def _content_banner(runs: Sequence[RunResult]) -> list[str]:
+    """Empty unless runs of one version ran on different content. Across versions the content
+    differs anyway, and the version banner says so."""
+    by_version: dict[str, set[str]] = {}
+    for run in runs:
+        by_version.setdefault(_fp(run, "packVersion"), set()).add(_content(run))
+    mixed = {version: hashes for version, hashes in sorted(by_version.items()) if len(hashes) > 1}
+    if not mixed:
+        return []
+    named = len(by_version) > 1
+    listed = "; ".join(
+        (f"{version}: " if named and len(mixed) > 1 else "") + ", ".join(sorted(hashes))
+        for version, hashes in mixed.items()
+    )
+    which = f" ({', '.join(mixed)})" if named else ""
+    return [
+        f"> **PACK CONTENT HASH MISMATCH** — same declared version{which}, different bytes: "
+        f"{listed}. A declared version can be forgotten; a hash cannot (§3.3).",
+        "",
+    ]
+
+
 def _arm_label(run: RunResult, name: str) -> str:
     if run.armKind == "deterministic":
         return f"{name} — reference arm (deterministic given pack version)"
@@ -931,7 +971,7 @@ def _compare_rendered(
     if isinstance(pair, str):
         return "each run's own numbers are rendered below."
     a, b = (names[run.runId] for run in pair)
-    if not _same_pack_version(*pair):
+    if not _comparable(*pair):
         return f"the two arms of the verdict, `{a}` and `{b}`, get none (AC-3)."
     return (
         f"the verdict below is between `{a}` and `{b}` only, both of version "
@@ -939,12 +979,23 @@ def _compare_rendered(
     )
 
 
-def _no_verdict_across_versions(a: RunResult, b: RunResult, names: Mapping[str, str]) -> str:
+def _no_paired_verdict(a: RunResult, b: RunResult, names: Mapping[str, str]) -> str:
+    """Why `compare` computes nothing between two runs that are not `_comparable`."""
+    if _not_comparable_in(a, b) == "version":
+        why = (
+            f"**No verdict: different pack versions.** `{names[a.runId]}` is a run of pack "
+            f"version {_fp(a, 'packVersion')} and `{names[b.runId]}` of {_fp(b, 'packVersion')}."
+        )
+    else:
+        why = (
+            f"**No verdict: different pack content.** `{names[a.runId]}` ran on pack content "
+            f"{_content(a)} and `{names[b.runId]}` on {_content(b)}, both of version "
+            f"{_fp(a, 'packVersion')}."
+        )
     return (
-        f"**No verdict: different pack versions.** `{names[a.runId]}` is a run of pack version "
-        f"{_fp(a, 'packVersion')} and `{names[b.runId]}` of {_fp(b, 'packVersion')}. The two runs "
-        "were not measured on the same test, so no paired test, difference, interval or headline "
-        "is computed between them. Each run's own numbers are in `## Arms` above."
+        f"{why} The two runs were not measured on the same test, so no paired test, difference, "
+        "interval or headline is computed between them. Each run's own numbers are in `## Arms` "
+        "above."
     )
 
 
@@ -1142,8 +1193,11 @@ def _render_reference_family_continuous(
         "|---|---|---|---|",
     ]
     for candidate in candidates:
-        if not _same_pack_version(reference_run, candidate):
-            lines.append(f"| {_marked(candidate)} | — | — | no verdict — different pack version |")
+        if not _comparable(reference_run, candidate):
+            differs = _not_comparable_in(reference_run, candidate)
+            lines.append(
+                f"| {_marked(candidate)} | — | — | no verdict — different pack {differs} |"
+            )
             continue
         diffs_row = _paired_diffs(reference_run, candidate, metric, pack)
         if not diffs_row.diffs:
@@ -1172,42 +1226,71 @@ def _render_reference_family_continuous(
             f"| {_marked(candidate)} | {diff:+.3f} | [{ci[0]:+.3f}, {ci[1]:+.3f}] | {decision} |"
         )
     lines.append("")
-    lines += _reference_version_notes(reference_run, candidates, k=correction_k)
+    lines += _reference_exclusion_notes(reference_run, candidates, k=correction_k)
     return lines
 
 
-def _reference_version_notes(
+def _reference_exclusion_notes(
     reference_run: RunResult, candidates: Sequence[RunResult], *, k: int | None = None
 ) -> list[str]:
-    """Why each candidate of another pack version has nothing paired. `k` is the family's size
-    where a correction was taken: it stays fixed by the candidates named, whatever their version."""
-    counted = "" if k is None else f" It still counts in the family's size (k={k})."
+    """Why each candidate that is not comparable with the reference has nothing paired. `k` is the
+    family's size where a correction was taken: such a candidate is not counted in it."""
+    counted = "" if k is None else f" It does not count in the family's size (k={k})."
     lines: list[str] = []
     for candidate in candidates:
-        if _same_pack_version(reference_run, candidate):
+        if _comparable(reference_run, candidate):
             continue
+        name, reference = _marked(candidate), _marked(reference_run)
+        if _not_comparable_in(reference_run, candidate) == "version":
+            why = (
+                f"it is a run of pack version {_fp(candidate, 'packVersion')} and the reference "
+                f"`{reference}` of {_fp(reference_run, 'packVersion')}"
+            )
+        else:
+            why = (
+                f"it ran on pack content {_content(candidate)} and the reference `{reference}` on "
+                f"{_content(reference_run)}, both of version {_fp(candidate, 'packVersion')}"
+            )
         lines += [
-            f"_No verdict for `{_marked(candidate)}`: it is a run of pack version "
-            f"{_fp(candidate, 'packVersion')} and the reference `{_marked(reference_run)}` of "
-            f"{_fp(reference_run, 'packVersion')}, so nothing paired is computed between "
-            f"them.{counted}_",
+            f"_No verdict for `{name}`: {why}, so nothing paired is computed between them."
+            f"{counted}_",
             "",
         ]
     return lines
 
 
-def _render_reference_family_other_versions(
-    metric: str, reference_run: RunResult, candidates: Sequence[RunResult]
+def _render_reference_family_none_comparable(
+    metric: str, reference_run: RunResult, candidates: Sequence[RunResult], *, split: bool
 ) -> list[str]:
-    """The block for one metric when no candidate is of the reference's version."""
-    others = ", ".join(f"`{_marked(c)}` of {_fp(c, 'packVersion')}" for c in candidates)
+    """The block for one metric when no candidate is comparable with the reference. `split`: the
+    ranked runs are in more than one table."""
+    differences = {_not_comparable_in(reference_run, c) for c in candidates}
+    version, content = _fp(reference_run, "packVersion"), _content(reference_run)
+    name = _marked(reference_run)
+    if differences == {"version"}:
+        others = ", ".join(f"`{_marked(c)}` of {_fp(c, 'packVersion')}" for c in candidates)
+        why = (
+            f"**No verdict: different pack versions.** `{name}` is a run of pack version "
+            f"{version}; {others}."
+        )
+    else:
+        others = ", ".join(
+            f"`{_marked(c)}` on {_content(c)} of {_fp(c, 'packVersion')}"
+            if _same_pack_version(reference_run, c)
+            else f"`{_marked(c)}` of {_fp(c, 'packVersion')}"
+            for c in candidates
+        )
+        what = "content" if differences == {"content"} else "versions or content"
+        why = (
+            f"**No verdict: different pack {what}.** `{name}` ran on pack content {content} of "
+            f"version {version}; {others}."
+        )
+    tables = "tables" if split else "table"
     return _render_reference_family_refused(
         metric,
         reference_run,
-        f"**No verdict: different pack versions.** `{_marked(reference_run)}` is a run of pack "
-        f"version {_fp(reference_run, 'packVersion')}; {others}. No candidate was measured on the "
-        "same test as the reference, so nothing paired is computed. Each run's own numbers are in "
-        "the ranked table above.",
+        f"{why} No candidate was measured on the same test as the reference, so nothing paired is "
+        f"computed. Each run's own numbers are in the ranked {tables} above.",
     )
 
 
@@ -1831,20 +1914,16 @@ def _render_one_rank_table(
     metric: str,
     pack: PackRef,
     footprints: Mapping[str, str] | None,
-    one_version: bool,
+    binary_note: str,
+    marked: bool,
+    marker_suffix: str,
 ) -> list[str]:
-    """One ranked table for `metric` (plan §3.1): rank | model | k/n (or n) | rate (or mean) |
-    95% CI | latency p95 | footprint, plus the `<!-- rank-report: ... -->` marker Unit C depends
-    on (plan §3.5)."""
-    lines: list[str] = [f"### {metric}", ""]
-    lines += _rank_caveat_lines(pack)
-    lines += _rank_zero_n_lines(runs, metric)
+    """One ranked table for `metric` (plan §3.1) over `runs`: rank | model | k/n (or n) | rate
+    (or mean) | 95% CI | latency p95 | footprint. With `marked`, the `<!-- rank-report: ... -->`
+    marker that names its top model follows (plan §3.5). Empty when no run has the metric."""
+    lines: list[str] = []
     rows = _rank_rows(runs, metric)
     if not rows:
-        lines += [
-            f"_No in-scope model has a stored, consistent result for `{metric}` in this report._",
-            "",
-        ]
         return lines
 
     continuous = isinstance(_metric_aggregate(rows[0][0], metric), ContinuousMetric)
@@ -1886,16 +1965,101 @@ def _render_one_rank_table(
         )
 
     lines.append("")
-    binary_note = _DESCRIPTIVE_NOTE if one_version else _NO_COMPARISON_NOTE
     lines += [_MEAN_DESCRIPTIVE_NOTE if continuous else binary_note, ""]
     lines += _lucky_footnotes(lucky_cells)
 
-    top_run, top_value, top_lo, top_hi = rendered[0]
-    lines.append(
-        f"<!-- rank-report: pack={pack.packId} metric={metric} top={top_run.modelKey} "
-        f"value={top_value:.4f} ci=[{top_lo:.4f},{top_hi:.4f}] -->"
+    if marked:
+        top_run, top_value, top_lo, top_hi = rendered[0]
+        lines.append(
+            f"<!-- rank-report: pack={pack.packId} metric={metric} top={top_run.modelKey} "
+            f"value={top_value:.4f} ci=[{top_lo:.4f},{top_hi:.4f}]{marker_suffix} -->"
+        )
+        lines.append("")
+    return lines
+
+
+def _newest_first(version: str) -> tuple[tuple[int, int, str], ...]:
+    """A sort key for pack versions: by their numbers, so that 0.10.0 is above 0.9.0."""
+    return tuple(
+        (1, int(part), "") if part.isdecimal() else (0, 0, part) for part in version.split(".")
     )
-    lines.append("")
+
+
+def _render_rank_tables(
+    runs: Sequence[RunResult],
+    *,
+    metric: str,
+    pack: PackRef,
+    family: Sequence[str],
+    footprints: Mapping[str, str] | None,
+    reference_run: RunResult | None,
+) -> list[str]:
+    """The ranking of one metric. Runs of one pack version make one table. Runs that span versions
+    make one table each, the pack's current version first, and only its top model is marked: with
+    no run of it, a `rank-report-no-top` marker says so instead."""
+    lines: list[str] = [f"### {metric}", ""]
+    lines += _rank_caveat_lines(pack)
+    lines += _rank_zero_n_lines(runs, metric)
+    if not _rank_rows(runs, metric):
+        return lines + [
+            f"_No in-scope model has a stored, consistent result for `{metric}` in this report._",
+            "",
+        ]
+
+    versions = sorted({_fp(r, "packVersion") for r in runs}, key=_newest_first, reverse=True)
+    split = len(versions) > 1
+    if split:
+        versions.sort(key=lambda version: version != pack.packVersion)  # stable: current first
+    current_has_top = False
+    for version in versions:
+        listed = [r for r in runs if _fp(r, "packVersion") == version] if split else list(runs)
+        current = not split or version == pack.packVersion
+        has_rows = bool(_rank_rows(listed, metric))
+        current_has_top = current_has_top or (current and has_rows)
+        if not has_rows:
+            continue
+        if split:
+            suffix = " (the pack's current version)" if current else ""
+            lines += [f"#### Pack version {version}{suffix}", ""]
+        comparable = all(_comparable(listed[0], r) for r in listed)
+        # The note names a paired difference where the reference's family has one in this table,
+        # and on the single table of comparable runs, as `compare`'s does.
+        paired_below = reference_run is not None and any(
+            r.runId != reference_run.runId and _comparable(reference_run, r) for r in listed
+        )
+        lines += _render_one_rank_table(
+            listed, metric=metric, pack=pack, footprints=footprints,
+            binary_note=(
+                _DESCRIPTIVE_NOTE
+                if paired_below or (not split and comparable)
+                else _NO_COMPARISON_NOTE
+            ),
+            marked=current,
+            marker_suffix=f" version={version}" if split else "",
+        )
+        if len(listed) < 2:
+            continue
+        power = _rank_resolving_power_lines(listed, pack, family, metric)
+        if not power:  # a continuous metric never has a sentence, so none is withheld
+            continue
+        if not current:
+            lines += [_NO_POWER_NOT_CURRENT, ""]
+        elif not comparable:
+            # The pack's own single-comparison line stays; only the sentence recomputed for this
+            # table's model count is withheld.
+            lines += [*power[:2], _NO_POWER_ACROSS_CONTENTS, ""]
+        else:
+            lines += power
+
+    if split and not current_has_top:
+        lines += [
+            f"_No run of the pack's current version, {pack.packVersion}, is ranked for this "
+            "metric._",
+            "",
+            f"<!-- rank-report-no-top: pack={pack.packId} metric={metric} "
+            f"version={pack.packVersion} -->",
+            "",
+        ]
     return lines
 
 
@@ -1942,9 +2106,10 @@ def _render_reference_family(
     ]
     alpha_mdd = pack.metrics.alpha_family / correction_k
     for candidate in candidates:
-        if not _same_pack_version(reference_run, candidate):
+        if not _comparable(reference_run, candidate):
+            differs = _not_comparable_in(reference_run, candidate)
             lines.append(
-                f"| {_marked(candidate)} | — | — | — | no verdict — different pack version |"
+                f"| {_marked(candidate)} | — | — | — | no verdict — different pack {differs} |"
             )
             continue
         idx = cells.index((candidate.modelKey, metric))
@@ -1973,7 +2138,7 @@ def _render_reference_family(
             f"[{_pp(ci[0])}, {_pp(ci[1])}] pp | {step.threshold:.4f} | {_decision(v, step)} |"
         )
     lines.append("")
-    lines += _reference_version_notes(reference_run, candidates, k=correction_k)
+    lines += _reference_exclusion_notes(reference_run, candidates, k=correction_k)
     return lines
 
 
@@ -2086,17 +2251,11 @@ def rank_report(
     excluded = [(r, m) for r, m in inconsistent if m]
     runs = [r for r, m in inconsistent if not m]
 
-    hashes = {_fp(r, "packContentHash") for r in runs}
     lines += _version_banner(
-        runs, pack, names=_arm_names(runs), rendered="the ranking below is rendered anyway."
+        runs, pack, names=_arm_names(runs),
+        rendered="the runs of each version are ranked in tables of their own below.",
     )
-    if len(hashes) > 1:
-        lines += [
-            "> **PACK CONTENT HASH MISMATCH** — same declared version, different bytes: "
-            + ", ".join(sorted(h[:8] for h in hashes))
-            + ". A declared version can be forgotten; a hash cannot (§3.3).",
-            "",
-        ]
+    lines += _content_banner(runs)
     lines += _schema_lines(runs)
     lines += _excluded_lines(invalid, excluded)
 
@@ -2125,17 +2284,17 @@ def rank_report(
     reference_family_refused = False
     if reference_run is not None:
         candidates = [r for r in runs if r.modelKey != reference_run.modelKey]
+        # Only the candidates that get a verdict make up the family: its kinds and its size.
+        verdicted = [c for c in candidates if _comparable(reference_run, c)]
         if candidates:
             # §3.3 (iv) / plan §3.4-§3.5 — a family member's kind is a type fact, resolved across
             # every arm the reference-anchored family touches (reference and every candidate), not
             # merely a reference-anchored pair at a time: a metric absent from `reference_kinds`
             # is a genuine cross-arm disagreement, distinct from an ordinary pre-registered mixed
             # family (where every member resolves cleanly and only the combination is mixed). Only
-            # runs of the reference's version count: a metric may change kind between versions.
+            # comparable runs count: a metric may change kind between pack versions.
             reference_kinds, reference_kind_details = _resolve_reference_kinds(
-                reference_run,
-                [c for c in candidates if _same_pack_version(reference_run, c)],
-                family,
+                reference_run, verdicted, family
             )
             reference_kind_disagreements = [m for m in family if m not in reference_kinds]
             resolved_kinds = set(reference_kinds.values())
@@ -2149,12 +2308,7 @@ def rank_report(
             if not reference_family_refused and resolved_kinds == {"binary"}:
                 # --- unchanged existing binary combined-ladder construction --------------------
                 for metric in family:
-                    for cand in candidates:
-                        if not _same_pack_version(reference_run, cand):
-                            # Takes its Holm rank at p = 1, like a candidate with no paired data.
-                            combined_p_values.append(1.0)
-                            combined_cells.append((cand.modelKey, metric))
-                            continue
+                    for cand in verdicted:
                         paired = _paired_rows(reference_run, cand, metric, pack)
                         outcomes = stats.PairedOutcomes.from_units(
                             unit_kind, list(zip(paired.unit_ids, paired.a_ok, paired.b_ok))
@@ -2183,23 +2337,19 @@ def rank_report(
                 # test fixture bug) resolves `resolved_kinds == set()`, which is neither
                 # `{"binary"}` nor `{"continuous"}`, and must not silently fall into this branch
                 # and set `correction_k = 0` under a comment claiming the continuous case.
-                correction_k = len(family) * len(candidates)
+                correction_k = len(family) * len(verdicted)
 
-    # Across versions there is no one set of items to be conditional on, to size a family over,
-    # or to take a paired difference on.
-    one_version = all(_same_pack_version(runs[0], r) for r in runs)
     for metric in members:
-        lines += _render_one_rank_table(
-            runs, metric=metric, pack=pack, footprints=footprints, one_version=one_version
+        lines += _render_rank_tables(
+            runs, metric=metric, pack=pack, family=family, footprints=footprints,
+            reference_run=reference_run,
         )
-        if len(runs) >= 2:
-            power = _rank_resolving_power_lines(runs, pack, family, metric)
-            # Said only where a sentence is withheld: a continuous metric never has one.
-            lines += power if one_version or not power else [_NO_POWER_ACROSS_VERSIONS, ""]
         if reference_run is not None and candidates:
-            comparable = [c for c in candidates if _same_pack_version(reference_run, c)]
-            if not comparable:
-                lines += _render_reference_family_other_versions(metric, reference_run, candidates)
+            if not verdicted:
+                lines += _render_reference_family_none_comparable(
+                    metric, reference_run, candidates,
+                    split=len({_fp(r, "packVersion") for r in runs}) > 1,
+                )
             elif reference_family_refused:
                 if metric in reference_kind_disagreements:
                     text = _REFERENCE_KIND_DISAGREEMENT_MEMBER.format(
@@ -2233,12 +2383,12 @@ def rank_report(
                             paired_or_diffs(reference_run, cand, metric, pack),
                             f"{unit_kind}s", _marked(reference_run), _marked(cand),
                         )
-                        for cand in comparable
+                        for cand in verdicted
                     )
                 lines += _render_reference_family_refused(
                     metric, reference_run, text, tallies=tallies
                 )
-                lines += _reference_version_notes(reference_run, candidates)
+                lines += _reference_exclusion_notes(reference_run, candidates)
             elif reference_kinds[metric] == "binary":
                 lines += _render_reference_family(
                     metric=metric, pack=pack, reference_run=reference_run, candidates=candidates,
@@ -2971,11 +3121,20 @@ def _render_candidate_arm(
             f"- replicate disagreement: {len(counted)} non-assumed replicate(s), nothing to compare"
         )
     for other in counted[1:]:
-        if not _same_pack_version(counted[0][1], other[1]):
+        if not _comparable(counted[0][1], other[1]):
+            if _not_comparable_in(counted[0][1], other[1]) == "version":
+                differs = (
+                    f"different pack versions ({_fp(other[1], 'packVersion')} and "
+                    f"{_fp(counted[0][1], 'packVersion')})"
+                )
+            else:
+                differs = (
+                    f"different pack content ({_content(other[1])} and "
+                    f"{_content(counted[0][1])}, both of version "
+                    f"{_fp(other[1], 'packVersion')})"
+                )
             lines.append(
-                f"- replicate {other[0]} vs replicate {counted[0][0]}: not compared — different "
-                f"pack versions ({_fp(other[1], 'packVersion')} and "
-                f"{_fp(counted[0][1], 'packVersion')})"
+                f"- replicate {other[0]} vs replicate {counted[0][0]}: not compared — {differs}"
             )
         elif bar_kind == "speed-up":
             lines.append(_disagreement_line(counted[0], other))
@@ -3130,9 +3289,8 @@ def compare_report(
         ]
 
     # --- banners: never silent, and never a reason to drop a record -----------------------------
-    hashes = {_fp(r, "packContentHash") for r in runs}
     pair = _comparison_pair(runs)
-    other_versions = not isinstance(pair, str) and not _same_pack_version(*pair)
+    unpaired = not isinstance(pair, str) and not _comparable(*pair)
     # With candidates, every bar above already says that the pack content differs
     # (`_pack_content_reason`, whose hash covers the version).
     if not replicates:
@@ -3142,13 +3300,7 @@ def compare_report(
             names=arm_names,
             rendered=_compare_rendered(pair, arm_names),
         )
-    if len(hashes) > 1:
-        lines += [
-            "> **PACK CONTENT HASH MISMATCH** — same declared version, different bytes: "
-            + ", ".join(sorted(h[:8] for h in hashes))
-            + ". A declared version can be forgotten; a hash cannot (§3.3).",
-            "",
-        ]
+    lines += _content_banner(runs)
     lines += _schema_lines(runs)
     lines += _excluded_lines(invalid, excluded)
 
@@ -3203,7 +3355,7 @@ def compare_report(
                     f"| {_arm_label(run, arm_names[run.runId])} | {metric.name} | n={metric.n} | "
                     f"{metric.mean:.4f} | — |"
                 )
-    lines += ["", _NO_COMPARISON_NOTE if other_versions else _DESCRIPTIVE_NOTE, ""]
+    lines += ["", _NO_COMPARISON_NOTE if unpaired else _DESCRIPTIVE_NOTE, ""]
     if pooled_seen:
         lines += [_POOLED_FOOTNOTE, ""]
     lines += _lucky_footnotes(lucky_cells)
@@ -3236,8 +3388,8 @@ def compare_report(
     a, b = pair
     lines += ["## Verdicts", "", f"Comparison kind: **{_comparison_kind(a, b)}** (§3.7).", ""]
 
-    if other_versions:
-        lines += [_no_verdict_across_versions(a, b, arm_names), ""]
+    if unpaired:
+        lines += [_no_paired_verdict(a, b, arm_names), ""]
         return "\n".join(lines) + "\n"
 
     family = list(pack.metrics.verdictMetrics)

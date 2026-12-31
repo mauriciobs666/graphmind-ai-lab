@@ -382,10 +382,76 @@ def test_one_version_of_a_pack_gets_no_banner(tmp_path: Path):
     assert len(rows) == 2 and "version" not in "".join(rows)
 
 
-def test_a_report_that_itself_spans_versions_passes_its_warning_on(tmp_path: Path):
-    above, [row] = _index(tmp_path, _real_report(tmp_path, "both.md", "0.1.0", "0.2.0"))
+def test_a_report_that_itself_spans_versions_gives_the_current_versions_top(tmp_path: Path):
+    """The 0.1.0 model scores above the 0.2.0 one; it is not the pack's top."""
+    report = _real_report(tmp_path, "both.md", "0.2.0", "0.1.0")
+    assert "| 1 | model-1 |" in report.read_text()  # guards the fixture
+
+    above, [row] = _index(tmp_path, report)
+
+    assert row.startswith(
+        f"| `{_CHAT}` (version 0.2.0) | `falseAdvanceRate` | `model-0` | 0.1000 |"
+    )
+    assert (
+        f"> **OTHER PACK VERSIONS** — `{_CHAT}`: both.md also ranks runs of other versions, in "
+        "tables of their own. Its row here is of version 0.2.0 only."
+    ) in above
+    assert "MISMATCH" not in above
+
+
+#: As `rank` wrote a report that spans versions before each version had a table of its own.
+_OLD_SPLIT_REPORT = """\
+# Ranked comparison — chat-responder-grounded-answers@0.2.0 (chat-responder)
+
+> **PACK VERSION MISMATCH** — these runs span pack versions 0.1.0, 0.2.0. They are not measuring \
+the same thing; the ranking below is rendered anyway. Version 0.1.0: `a`. Version 0.2.0: `b`. The \
+pack is now 0.2.0; a score of another version is not comparable with a run of the current one.
+
+<!-- rank-report: pack=chat-responder-grounded-answers metric=groundingRate top=a \
+value=1.0000 ci=[0.9000,1.0000] -->
+"""
+
+
+def test_a_stored_report_of_one_table_that_spans_versions_passes_its_warning_on(tmp_path: Path):
+    above, [row] = _index(tmp_path, _write(tmp_path, "stored.md", _OLD_SPLIT_REPORT))
     assert f"the rows of `{_CHAT}` span pack versions 0.1.0, 0.2.0. " in above
     assert row.startswith(f"| `{_CHAT}` (version 0.1.0, 0.2.0) |")
+
+
+def test_rows_keep_the_reports_order_when_the_first_metric_has_no_top(tmp_path: Path):
+    body = (
+        "<!-- rank-report-no-top: pack=guard-judge-understanding metric=falseAdvanceRate "
+        "version=1.0.0 -->\n\n"
+        "<!-- rank-report: pack=guard-judge-understanding metric=falseSuspendRate top=m "
+        "value=0.0750 ci=[0.0200,0.2000] version=1.0.0 -->\n"
+    )
+
+    _above, rows = _index(tmp_path, _write(tmp_path, "guard.md", body))
+
+    assert [row.split(" | ")[1] for row in rows] == ["`falseAdvanceRate`", "`falseSuspendRate`"]
+
+
+def test_a_report_with_no_run_of_the_current_version_gives_no_top(tmp_path: Path):
+    report = _real_report(tmp_path, "old.md", "0.1.0", "0.0.9")
+
+    above, [row] = _index(tmp_path, report)
+
+    assert row.startswith(
+        f"| `{_CHAT}` (version 0.2.0) | `falseAdvanceRate` | — no run of this version "
+        "ranked | — | — |"
+    )
+    assert "model-" not in row
+    assert "OTHER PACK VERSIONS" in above
+
+
+def test_a_split_report_beside_one_of_an_older_version_still_bannered(tmp_path: Path):
+    split = _real_report(tmp_path, "split.md", "0.2.0", "0.1.0")
+    old = _real_report(tmp_path, "old.md", "0.1.0", title="0.1.0")
+
+    above, rows = _index(tmp_path, split, old)
+
+    assert f"the rows of `{_CHAT}` span pack versions 0.1.0, 0.2.0. " in above
+    assert "(version 0.2.0)" in rows[0] and "(version 0.1.0)" in rows[1]
 
 
 def test_a_report_of_runs_older_than_the_pack_counts_as_their_version(tmp_path: Path):
@@ -420,8 +486,8 @@ def test_a_version_that_cannot_be_read_is_unknown_and_not_taken_as_equal(tmp_pat
 
 
 def test_a_mismatch_banner_that_names_no_version_is_unknown(tmp_path: Path):
-    report = _real_report(tmp_path, "both.md", "0.1.0", "0.2.0")
-    report.write_text(report.read_text().replace("these runs span pack versions", "see"))
+    report = _real_report(tmp_path, "both.md", "0.1.0", "0.1.0", title="0.2.0")
+    report.write_text(report.read_text().replace("these runs are of pack version", "see"))
     above, [row] = _index(tmp_path, report)
     assert "PACK VERSION UNKNOWN" in above and "(version unknown)" in row
 

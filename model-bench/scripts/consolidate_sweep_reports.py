@@ -17,6 +17,12 @@ per rendered ranked table, immediately after that table:
 
     <!-- rank-report: pack=<packId> metric=<metricName> top=<modelKey> value=<v> ci=[<lo>,<hi>] -->
 
+A report whose runs span pack versions ranks each version in a table of its own and marks only the
+table of the pack's current version: its marker ends in ` version=<v>`. With no run of that version
+ranked for a metric, the report has instead:
+
+    <!-- rank-report-no-top: pack=<packId> metric=<metricName> version=<v> -->
+
 Four packs' report files carry exactly one marker each; the **guard-judge** report carries
 **two** (one per `verdictMetrics` member, since that pack has no single headline metric) — so a
 five-file sweep contributes **six** markers total, not five. This script is written for a variable
@@ -72,6 +78,15 @@ _MARKER_RE = re.compile(
     r"top=(?P<top>\S+)\s+"
     r"value=(?P<value>\S+)\s+"
     r"ci=\[\s*(?P<ci_low>[^,\]]+?)\s*,\s*(?P<ci_high>[^\]]+?)\s*\]\s*"
+    r"(?:version=(?P<version>\S+)\s+)?"
+    r"-->"
+)
+
+_NO_TOP_RE = re.compile(
+    r"<!--\s*rank-report-no-top:\s*"
+    r"pack=(?P<pack>\S+)\s+"
+    r"metric=(?P<metric>\S+)\s+"
+    r"version=(?P<version>\S+)\s+"
     r"-->"
 )
 
@@ -111,7 +126,8 @@ class RankMarker:
     source: Path
     top_label: str = ""  # `_HOSTED_LABEL` when the report's own table has it on `top`
     versions: tuple[str, ...] = ()  # of the pack, as the report states them; none: unknown
-    warned: bool = False  # the report has the version banner
+    warned: bool = False  # the report has the version banner, about this row's runs
+    split: bool = False  # the report also ranks other versions, in tables this row is not of
 
 
 def _versions_of(pack: str, text: str) -> tuple[str, ...]:
@@ -123,24 +139,33 @@ def _versions_of(pack: str, text: str) -> tuple[str, ...]:
 
 
 def parse_markers(text: str, *, source: Path) -> list[RankMarker]:
-    """Every `<!-- rank-report: ... -->` line in `text`, in the order they appear — a report
-    file's own top-to-bottom order, which for the guard-judge report is the order its two ranked
-    tables were rendered in (plan §3.5)."""
-    return [
-        RankMarker(
-            pack=match["pack"],
-            metric=match["metric"],
-            top=match["top"],
-            value=match["value"],
-            ci_low=match["ci_low"],
-            ci_high=match["ci_high"],
-            source=source,
-            top_label=_HOSTED_LABEL if f"| {match['top']} {_HOSTED_LABEL} |" in text else "",
-            versions=_versions_of(match["pack"], text),
-            warned=_MISMATCH in text,
+    """Every marker line in `text`, in the order they appear — a report file's own top-to-bottom
+    order, which for the guard-judge report is the order its two ranked tables were rendered in
+    (plan §3.5). A `rank-report-no-top` line gives a row with an empty `top`."""
+    found = sorted(
+        [*_MARKER_RE.finditer(text), *_NO_TOP_RE.finditer(text)], key=lambda match: match.start()
+    )
+    markers: list[RankMarker] = []
+    for match in found:
+        fields = match.groupdict()
+        top = fields.get("top") or ""
+        own = fields.get("version")  # only a report that spans versions states it on the marker
+        markers.append(
+            RankMarker(
+                pack=fields["pack"],
+                metric=fields["metric"],
+                top=top,
+                value=fields.get("value") or "",
+                ci_low=fields.get("ci_low") or "",
+                ci_high=fields.get("ci_high") or "",
+                source=source,
+                top_label=_HOSTED_LABEL if top and f"| {top} {_HOSTED_LABEL} |" in text else "",
+                versions=(own,) if own else _versions_of(fields["pack"], text),
+                warned=not own and _MISMATCH in text,
+                split=bool(own),
+            )
         )
-        for match in _MARKER_RE.finditer(text)
-    ]
+    return markers
 
 
 def load_markers(report_paths: Sequence[Path]) -> list[RankMarker]:
@@ -189,7 +214,13 @@ def _version_warnings(markers: Sequence[RankMarker]) -> dict[str, list[str]]:
         versions = sorted({version for row in rows for version in row.versions})
         unread = dict.fromkeys(row.source.name for row in rows if not row.versions)
         warned = dict.fromkeys(row.source.name for row in rows if row.warned)
-        banners = []
+        banners = [
+            f"> **OTHER PACK VERSIONS** — `{pack}`: {name} also ranks runs of other versions, in "
+            f"tables of their own. Its row here is of version {version} only."
+            for name, version in dict.fromkeys(
+                (row.source.name, row.versions[0]) for row in rows if row.split
+            )
+        ]
         if len(versions) > 1:
             banners.append(
                 f"> {_MISMATCH} — the rows of `{pack}` span pack versions {', '.join(versions)}. "
@@ -223,10 +254,14 @@ def _index_table(markers: Sequence[RankMarker], *, out_dir: Path) -> str:
         version = ""
         if marker.pack in warnings:
             version = f" (version {', '.join(marker.versions) or 'unknown'})"
+        if marker.top:
+            top = f"`{marker.top}`{marker.top_label and f' {marker.top_label}'}"
+            value, ci = marker.value, f"[{marker.ci_low}, {marker.ci_high}]"
+        else:
+            top, value, ci = "— no run of this version ranked", "—", "—"
         lines.append(
-            f"| `{marker.pack}`{version} | `{marker.metric}` | `{marker.top}`"
-            f"{marker.top_label and f' {marker.top_label}'} | {marker.value} | "
-            f"[{marker.ci_low}, {marker.ci_high}] | [{marker.source.name}]({relative_report}) |"
+            f"| `{marker.pack}`{version} | `{marker.metric}` | {top} | {value} | {ci} | "
+            f"[{marker.source.name}]({relative_report}) |"
         )
     return "\n".join(lines)
 

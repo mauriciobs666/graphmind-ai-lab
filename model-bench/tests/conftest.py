@@ -110,7 +110,8 @@ DETERMINISTIC_FIELDS: dict[str, Any] = {
     "armParametersHash": "b" * 64,
     "packId": "embedder-graphrag-retrieval",
     "packVersion": "1.0.0",
-    "packContentHash": "c" * 64,
+    # The same pack content as the model fields: a record of either kind stores the loaded pack's.
+    "packContentHash": "a" * 64,
     "benchVersion": "0.1.0",
     "benchSchemaVersion": 1,
     "pythonVersion": "3.12.3",

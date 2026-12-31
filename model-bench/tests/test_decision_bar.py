@@ -692,6 +692,24 @@ def test_replicates_of_two_pack_versions_are_not_compared_item_by_item(tmp_path)
     )
 
 
+def test_replicates_on_two_pack_contents_are_not_compared_item_by_item(tmp_path):
+    root = _root(tmp_path)
+    _store_all(root, _incumbent(root), _candidate(root, minutes=10),
+               _variant(_candidate(root, minutes=20, flips={"pad-007"}), packContentHash="f" * 64),
+               _candidate(root, minutes=30, flips={"pad-007"}))
+    lines = [line for line in _report(root).splitlines() if line.startswith("- replicate ")]
+    pack = load_pack(root / "packs" / base._PACK_ID)
+    assert (
+        "- replicate 2 vs replicate 1: not compared — different pack content (ffffffff and "
+        f"{pack.contentHash[:8]}, both of version {pack.packVersion})"
+    ) in lines
+    # A later replicate on the first one's content is still compared.
+    assert any(
+        line.startswith("- replicate 3 vs replicate 1: final answer differs on 1/201 [")
+        for line in lines
+    )
+
+
 def test_a_lone_replicate_has_nothing_to_disagree_with(tmp_path):
     root = _root(tmp_path)
     _store_all(root, _incumbent(root), _candidate(root, minutes=10))
