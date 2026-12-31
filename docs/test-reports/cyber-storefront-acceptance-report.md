@@ -2,7 +2,7 @@
 
 > **Status:** active · **Owner:** `qa-engineer` · **Tracks:** GAL-F0081 · **Item:** `GAL-F0081`
 
-**Verdict on the free part: no blocking defect.** Everything a visitor can do on the pages works in all three languages, on a PC screen and on a phone screen. Four small defects are open (D1 to D4). Not decided yet: how Claude Haiku answers, 50 visitors at once, the look compared with the demo, and the removal of the demo.
+**Verdict on the free part: no blocking defect.** Everything a visitor can do on the pages works in all three languages, on a PC screen and on a phone screen. Four small defects are open (D1 to D4). With 50 visitors at once the shop kept answering and mixed nobody up. Not decided yet: how Claude Haiku answers, how long it takes with 50 visitors, the look compared with the demo, and the removal of the demo.
 
 Run on 2026-12-30 on commit `ed28e669`: page built and server started from the same clone, real database (`ws:u8-main`), Chromium. Only the model was a stand-in, a script that calls the shop's tools as told; no paid call was made. So the replies about cart, order and address are the shop's real ones, and nothing here says how well Haiku talks. Plan: `docs/test-plans/cyber-storefront.md` §9. If the shop is frozen on another commit before it is shown, the free items are run again on that one; the scripts are ready.
 CPG: considered, not relevant — the shop was tested from outside.
@@ -27,7 +27,7 @@ CPG: considered, not relevant — the shop was tested from outside.
 | AC-12 | pass | no sideways scrolling, no stretched photo on 10 addresses, 6 runs | — |
 | AC-13 | pass | the agent speaks first, in the page's language, which can still be changed; the order holds the same products. A click after the summary, then "yes": not ordered, the new total is shown and asked about | with Haiku (TP-208) |
 | AC-14 | pass, for the shop | cart page, chat, receipt and order page show one total: $15 shipping below $150, free above | returns and warranty answers (U6) |
-| AC-15 | not run | tried with 2 visitors only | TP-206, TP-209 |
+| AC-15 | pass, for the shop | see "50 visitors at once" below | waiting times with Haiku (TP-209) |
 | AC-16 | pass, for the shop | replies about cart, order and address hold only the shop's text | the agent (U6) |
 | AC-17 | at the close | — | U10 |
 | AC-18 | not tested | — | U6 |
@@ -36,12 +36,31 @@ CPG: considered, not relevant — the shop was tested from outside.
 
 **Cancelling an order,** 6 runs: the question names the order's number and total. "No", Escape and leaving the page change nothing. On the PC "Yes" was given with the keyboard, on the phone by tapping. With the question open for an order that was no longer the newest, "Yes" cancelled nothing and the page said "A newer order had already been placed, so nothing was changed."
 
+**50 visitors at once,** two runs one after the other, 3 s for each call of the stand-in model, 16 answers at a time:
+
+| | Browse, click, chat, check out, order (`visitors.py`) | Chat, 5 messages each (`load_demo.py`) |
+|---|---|---|
+| Messages answered | 150 of 150 | 250 of 250 |
+| Wait for an answer: middle, 95%, longest | 28.0 s, 34.2 s, 37.4 s | 18.6 s, 22.7 s, 24.9 s |
+| of it the answer itself, middle (the rest is the queue) | 9.4 s, 3 model calls | 6.2 s, 2 model calls |
+| Reading the state: middle, 95%, longest | 31, 141, 606 ms (2,086) | 35, 124, 232 ms (2,288) |
+| Click in the cart | 162, 396, 472 ms (250) | none |
+| Catalogue | 39, 288, 332 ms (200) | 37, 77, 79 ms (50) |
+| Photo | 395, 507, 593 ms (150) | none |
+| Sending a message | 60, 252, 425 ms (150) | joining and sending: 61, 628, 665 ms (300) |
+| Joining; checkout | 253, 342, 361 ms (50); 66, 300, 360 ms (50) | see above |
+| `429` | none | none |
+| Other refusals, errors, failed answers | none | none |
+| Crossed data | none: every cart, message list and order was exactly the visitor's own; 50 orders with 50 numbers | none, by name |
+
+"Reset everyone" with the 50 still there took 1.0 s. As a control, two visitors were given one credential: `visitors.py` reported it. The computer was busy with other work: 4 processors 97% in use on average, load 9 to 12, so an idle one should be faster. The waits say how the queue behaves, not how long Haiku takes: they follow the 3 s per call set for the test. No provider was called, so its own `429`s could not appear.
+
 ## Defects
 
 | ID | Severity | Criterion | What happens | Steps |
 |---|---|---|---|---|
 | D1 | low | AC-3 | Enter or "Send" does nothing, and nothing says so, in the first moment after the chat opens. The text stays in the field, so a second Enter sends it. In 8 of 30 tries by a robot that writes at once; on a slow connection the moment should be longer (from the code, not tried). After an answer the same lasted about 0.1 s, once 4.2 s, then with "The salesperson is answering" still shown | phone size, product in the cart, open the chat, write and press Enter within 0.1 s |
-| D2 | low, test tool | AC-15 | `salesperson/scripts/load_demo.py` clicks nothing and looks for mixed-up visitors only by name; `docs/plans/cyber-storefront.md` §5.2 expects clicks. For TP-206 a script beside it does both | read `run_participant` |
+| D2 | low, test tool | AC-15 | `salesperson/scripts/load_demo.py` clicks nothing and looks for mixed-up visitors only by name; `docs/plans/cyber-storefront.md` §5.2 expects clicks. `visitors.py`, used for TP-206, does both but is not in the repository | read `run_participant` |
 | D3 | low | AC-14 | An order lists its products in another order than the cart did; amounts are right | 27-inch 4K Monitor, then Laptop Stand Aluminum; order; receipt and order page may begin with the stand |
 | D4 | low, looks | AC-12 | In Spanish the front page's tile "Almacenamiento" is too narrow: "1 producto" stands 8 px from the edge at 1440 px instead of 20, and 1 px outside at 1280 px | front page, Spanish |
 
@@ -54,7 +73,7 @@ CPG: considered, not relevant — the shop was tested from outside.
 | TP-203 | pass, free part | `walk.log` (lines "same as English"), `errors.json` |
 | TP-204 | pass | `shots/photos.png` |
 | TP-205 | pass | `silent2.log` |
-| TP-206 | ready, waits for the coordinator | `load/run.sh`, `load/visitors.py` |
+| TP-206 | pass | `load-visitors-2108.json`, `load-demo-2108.json`, `load-crossed.json`, `load-vmstat.log`; scripts `load/run.sh`, `load/visitors.py` |
 | `tests/e2e/live-shop.spec.ts` | 29 of 30 on the real server; the one failure is D1 | `pw-live.log` |
 | TP-207 to TP-210 | open | — |
 
