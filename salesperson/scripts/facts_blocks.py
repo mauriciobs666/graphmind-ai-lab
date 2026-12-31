@@ -299,6 +299,10 @@ def _names_right(line: str, carts: Sequence[dict], texts: dict, scripts) -> bool
     return bool(match) and any(_held(cart).get(match["name"]) == int(match["have"]) for cart in carts)
 
 
+#: The recorded reason of a `place_order` held for a clear no (`shop_turn._REFUSED`).
+SAID_NO = "the visitor said no"
+
+
 def still_open(message: dict) -> str | None:
     """The question of the shop ("order", "address") that was open when the visitor wrote this `message` of the
     run log. None also if a click changed the cart after it."""
@@ -357,9 +361,11 @@ def owed(rows: Sequence[dict], language: str, asked_before: str | None = None) -
     saved = [n for n in called("save_profile") if "deliveryAddress" in rows[n]["arguments"]] + called("get_profile")
     if saved and not address(max(saved)):
         out.append("the address")
-    # An order that was not confirmed calls for a question; one that was open is asked again beside cart or address.
+    # An order that was not confirmed calls for a question; one that was open is asked again beside cart or address,
+    # unless the visitor's no held the order: that has answered it.
     asks = [*asked, *(called("view_cart") + saved if asked_before else [])]
-    if asks and held and not ordered and not any(r["question"] for r in rows[max(asks) + 1:] if r["event"] == "reply"):
+    refused = any(rows[n].get("reason") == SAID_NO for n in asked)
+    if asks and held and not ordered and not refused and not any(r["question"] for r in rows[max(asks) + 1:] if r["event"] == "reply"):
         out.append("the question for the order or the address")
 
     # Nothing about cart, order or address was called, and yet the message is about them.

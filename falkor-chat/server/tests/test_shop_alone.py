@@ -721,6 +721,75 @@ def test_the_record_keeps_the_end_that_was_cut(shop):
         None, f"Sure! {OFFER}")
 
 
+#: `c4-trial`, conversation `en-questions`, messages 9 and 10, as the agent wrote them.
+TOASTER = ("Sorry, the shop does not sell toasters, so I can't add one to your cart. Our "
+           "electronics range includes items like the Webcam HD 1080p, Bluetooth Speaker Mini and "
+           "Smart Home Hub, if you'd like to see more.")
+SWIMMING = ("The shop does not have a toaster, so I could not add one to your cart. The Fitness "
+            "Tracker Band's details say it can go in the pool and has a water resistance of "
+            "5 ATM.")
+
+
+def test_a_product_the_shop_lacks_is_answered_without_the_words_on_the_cart(shop):
+    nothing = [("lookup_product_fact", {"name": "Toaster"})]
+    assert shop.say("Add a toaster.", nothing, post(TOASTER, "product")) == (
+        "Sorry, the shop does not sell toasters. Our electronics range includes items like the "
+        "Webcam HD 1080p, Bluetooth Speaker Mini and Smart Home Hub, if you'd like to see more.")
+    [check] = _checks(shop)
+    assert (check["original"], check["cutEnd"], check["leftOut"]) == (
+        TOASTER, ", so I can't add one to your cart", None)
+    assert _alone(shop) is None and shop.cart == {}
+
+
+def test_the_answer_beside_a_product_the_shop_lacks_is_shown(shop):
+    nothing = [("lookup_product_fact", {"name": "Toaster"})]
+    band = "fitness-tracker-band"
+    assert shop.say("Can I swim with the Fitness Tracker Band?", nothing, lookup(band),
+                    post(SWIMMING, "product")) == (
+        "Fitness Tracker Band: $79.99\n\nThe shop does not have a toaster. The Fitness Tracker "
+        "Band's details say it can go in the pool and has a water resistance of 5 ATM.")
+
+
+@pytest.mark.parametrize(("words", "reply", "cut", "left"), [
+    # the end that speaks of the cart goes too, and both are in the record
+    ("The shop does not sell toasters, so I can't add one to your cart. We have hubs. "
+     "Your cart has 1 item.", "The shop does not sell toasters. We have hubs.",
+     ", so I can't add one to your cart\nYour cart has 1 item.", None),
+    ("The shop does not sell toasters, so I can't add one to your cart. It still has the mouse.",
+     "The shop does not sell toasters.",
+     ", so I can't add one to your cart\nIt still has the mouse.", None),
+    ("We have hubs.\n\nWe don't sell toasters, so I can't add one to your cart.",
+     "We have hubs.\n\nWe don't sell toasters.", ", so I can't add one to your cart", None),
+    # nothing is shortened behind a sentence on the cart, or beside the visitor's own things
+    ("Your cart has 1 item. We don't sell toasters, so I can't add one to your cart.",
+     CART_MOUSE, None, "Your cart has 1 item. We don't sell toasters, so I can't add one to your "
+     "cart."),
+    ("Both mice are gone and we don't sell toasters, so I can't add one to your cart.",
+     CART_MOUSE, None, "Both mice are gone and we don't sell toasters, so I can't add one to "
+     "your cart.")])
+def test_what_is_shown_beside_a_product_the_shop_lacks(shop, words, reply, cut, left):
+    shop.click(MOUSE)
+    assert shop.say("add a toaster", post(words, "product")) == reply
+    [check] = _checks(shop)
+    assert (check["cutEnd"], check["leftOut"]) == (cut, left)
+
+
+def test_a_product_the_shop_lacks_behind_the_cut_is_recorded_as_it_was_written(shop):
+    behind = f"{OFFER} We don't sell toasters, so I can't add one to your cart."
+    assert shop.say("add a toaster", lookup(MOUSE), f"It is wireless. {behind}") == (
+        f"{PAGE_MOUSE}\n\nIt is wireless.")
+    assert shop.say("add a toaster", lookup(MOUSE), behind) == PAGE_MOUSE
+    assert [(check["cutEnd"], check["leftOut"]) for check in _checks(shop)] == [
+        (behind, None), (None, behind)]
+
+
+@pytest.mark.parametrize("steps", [[VIEW, post(TOASTER, "product")],
+                                   [post(TOASTER, "cart_order_address")]])
+def test_a_product_the_shop_lacks_beside_a_look_stays_the_shops_to_answer(shop, steps):
+    shop.click(MOUSE)
+    assert shop.say("add a toaster", *steps) == CART_MOUSE
+
+
 def test_a_heading_goes_with_what_was_cut_below_it(shop):
     assert shop.say("does it?", "It is wireless.\n\nOne more thing:\n- Your cart is empty.") == (
         "It is wireless.")

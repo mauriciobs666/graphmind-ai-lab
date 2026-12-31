@@ -34,6 +34,7 @@ from .llm import ToolCall
 from .querygen import expression_property
 from .services import CATALOG_INDEX_LIMIT
 from .shop_checks import LANGUAGES, Sentence, ShopChecks, TurnFacts, split_sentences
+from .shop_refusals import is_clear_refusal
 from .shop_replies import (
     TEXTS,
     address_block,
@@ -46,7 +47,7 @@ from .shop_replies import (
     shown_summary,
     texts_of,
 )
-from .shop_topic import before_the_cart, is_mere_answer, unaccented
+from .shop_topic import before_the_cart, is_mere_answer, only_the_lack, unaccented
 from .tools import ORDER_CART_CHANGED, ORDER_CART_EMPTY, coerce_price_bound
 
 _log = logging.getLogger(__name__)
@@ -59,6 +60,10 @@ _MAX_QUOTED = 300
 #: The recorded reason of a `place_order` that ordered nothing for want of an address. The
 #: run's reader knows it by this text (`agent_record.NO_ADDRESS` in `salesperson/scripts/`).
 _ADDRESS_MISSING = "address missing"
+
+#: The recorded reason of a `place_order` held for a clear no. The run's readers know it by this
+#: text (`facts_blocks.SAID_NO` in `salesperson/scripts/`).
+_REFUSED = "the visitor said no"
 
 #: Tools that only read the visitor's cart, latest order or address.
 _LOOKS = frozenset({"view_cart", "view_order", "get_profile"})
@@ -109,6 +114,11 @@ _ASK_FIRST = (
     "No order was placed yet. The shop shows the customer the cart with the total and the "
     "address, and asks whether to place this order. End your turn. Call place_order again after "
     "the customer has agreed, in the next turn."
+)
+_SAID_NO = (
+    "No order was placed: the customer said no when the shop asked about this order. The shop "
+    "shows them the cart and does not ask again. End your turn. Call place_order again only "
+    "when a later message of the customer asks for the order."
 )
 _ALREADY_IN_CART = (
     "Not added: {name} was already in the cart before this message, and the message does not "
@@ -392,6 +402,8 @@ class _State:
     address_saved: bool = False
     ask_order: bool = False
     ask_again: tuple[dict[str, Any], int] | None = None
+    #: A `place_order` was held because the visitor said no to the open question for the order.
+    refused: bool = False
 
     # who writes the reply (`_alone`)
     acted: bool = False
@@ -572,6 +584,9 @@ class ShopTurnPolicy:
             state.show_cart = state.order_if_empty = True
             state.ask_order = False
             return Hold(_NOTHING_TO_ORDER, "cart is empty")
+        if state.summary is not None and is_clear_refusal(state.message):
+            state.show_cart = state.refused = True
+            return Hold(_SAID_NO, _REFUSED)
         if address is not None and self._agreed(state, cart, address):
             state.ask_order = False
             state.order_address, state.order_unknown = address, True
@@ -874,21 +889,31 @@ class ShopTurnPolicy:
     def _before_the_cart(self, state: _State, check: _Check, own: str) -> str | None:
         """`own` up to the first sentence about the visitor's cart, order or address, or `None`
         when the shop has to answer instead: nothing is left, and what was cut was a statement,
-        or there is neither a product nor a question to show in its place."""
-        sentences = split_sentences(own)
+        or there is neither a product nor a question to show in its place. Of "The shop has none,
+        so I can't add one to your cart." the first half stays."""
+        written, sentences, ends, shown = split_sentences(own), [], {}, ""
+        for n, sentence in enumerate(written):
+            said, span = sentence.text, own[sentence.start:sentence.end]
+            if (lack := only_the_lack(said)) is not None:
+                span, (said, ends[n]) = span.replace(said, lack[0], 1), lack
+            sentences.append(Sentence(said, len(shown), len(shown) + len(span)))
+            shown += span
         kept, cut = before_the_cart(
             [s.text for s in sentences], product_result=state.product_result,
-            declared_product=check.about == "product")
+            declared_product=check.about == "product", shortened=ends)
+        gone = [end for n, end in ends.items() if n < kept]
         if kept == len(sentences):
-            return own
-        end = own[sentences[kept].start:].strip()
-        rest = self._cut(own, sentences, [n >= kept for n in range(len(sentences))])
+            check.cut_end = "\n".join(gone) or None
+            return shown
+        gone.append(own[written[kept].start:].strip())
+        rest = self._cut(shown, sentences, [n >= kept for n in range(len(sentences))])
         cart = state.start_cart         # only what is asked about a product can depend on it
         if not rest and (cut == "statement" or not (
                 self._facts(state, cart)[0] or self._agents_question(state, cart))):
             state.nothing_left = True
             return None
-        check.left_out, check.cut_end = (None, end) if rest else (own.strip(), None)
+        check.left_out, check.cut_end = (
+            (None, "\n".join(gone)) if rest else (own.strip(), None))
         return rest
 
     def _message(
@@ -1010,7 +1035,8 @@ class ShopTurnPolicy:
         """What the shop has to ask, and its kind. The first that applies: what the last
         `place_order` calls for; a held addition, if nothing else happened to the cart; the
         agent's question; and the question for the order that was open when the turn began, if
-        the agent looked at the cart or the address, or saved one: often the one asked for."""
+        the agent looked at the cart or the address, or saved one: often the one asked for. Not
+        after an order held for a no: that has answered it."""
         if state.order_unknown:
             return None, None
         order = "address" if address is None else "order", order_question(address, state.language)
@@ -1024,7 +1050,7 @@ class ShopTurnPolicy:
         asked = self._agents_question(state, cart)
         if asked:
             return "ask", asked
-        if (state.summary is not None and cart["items"] and not state.orders
+        if (state.summary is not None and not state.refused and cart["items"] and not state.orders
                 and (state.address_saved or state.called & {"view_cart", "get_profile"})):
             return order
         return None, None

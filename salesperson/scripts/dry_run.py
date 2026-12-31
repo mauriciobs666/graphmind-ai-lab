@@ -53,6 +53,7 @@ REASONS = (
     ("already placed in this turn", "already placed in this turn"), ("cart is empty", "the cart is empty"),
     ("address missing", "there is no delivery address"), ("address missing", "was just asked"),
     ("just asked", "was just asked"), ("not confirmed", "asks whether to place this order"),
+    ("the visitor said no", "the customer said no when"),
     ("already in the cart", "was already in the cart"), ("quantity", "must be a whole number"))
 _VISITOR = re.compile(r"^Customer: (.*)$", re.MULTILINE)
 

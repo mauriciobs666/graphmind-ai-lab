@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 
 _MARKS = re.compile(r"[*_`~]+")
 
@@ -23,7 +23,8 @@ def unaccented(text: str) -> str:
     return "".join(c for c in decomposed if not unicodedata.combining(c))
 
 
-def _plain(text: str) -> str:
+def plain(text: str) -> str:
+    """`unaccented` without the marks of bold and code, and with a plain apostrophe."""
     return unaccented(_MARKS.sub("", text)).replace("\u2019", "'")
 
 
@@ -236,7 +237,7 @@ _HAS = _any(
 def speaks(sentence: str) -> frozenset[str]:
     """Why `sentence` counts as speaking of the visitor's cart, order or address: `thing` (it
     names one), `total`, `ship`, `change` (one made or offered), `has`. Empty if it does not."""
-    text = _OTHER_SENSE.sub(" ", _IF_ORDER.sub("if_order", _plain(sentence)))
+    text = _OTHER_SENSE.sub(" ", _IF_ORDER.sub("if_order", plain(sentence)))
     found = {
         "thing": _THING.search(_SHIPPING_RULE.sub(" ", text))
         or (_RETURN_UNDER_WAY.search(text) and not _UNKNOWN.search(text)),
@@ -260,7 +261,7 @@ def _is_rule_on_shipping(text: str) -> bool:
 def _only_says_where(sentence: str) -> bool:
     """Whether `sentence` names the cart only to say where a product is: "the keyboard in your
     cart"."""
-    text = _IN_CART.sub("<in_cart>", _OTHER_SENSE.sub(" ", _plain(sentence)))
+    text = _IN_CART.sub("<in_cart>", _OTHER_SENSE.sub(" ", plain(sentence)))
     return "<in_cart>" in text and not _IS_IN_CART.search(text) and not _THING.search(
         text.replace("<in_cart>", " "))
 
@@ -295,13 +296,93 @@ _COURTESY = re.compile(
     r"|con gusto|com prazer|hi|hello|ola|oi|hola)(?![^\W_])[\W_]*)+")
 
 
+# ── "The shop does not sell toasters, so I can't add one to your cart." ──────
+
+# The whole of such a sentence is known. What stays says one thing, that the shop lacks something:
+# no second statement, and nothing of the visitor's, because the net does not know every wording
+# ("Both mice are gone and we don't …").
+_REGRET = (r"(?:(?:(?:i'm |i am |we're )?(?:very |so )?sorry|unfortunately|no|desculp[ea]"
+           r"|sinto muito|lamento|infelizmente|nao|lo siento|lo lamento|lamentablemente"
+           r"|desafortunadamente|perdon)(?:,? (?:but|mas|pero))?[,:;]? )?")
+_LACKING = (
+    r"(?:(?:(?:the|our|this) (?:shop|store)|we)"
+    r" (?:(?:does not|doesn't|do not|don't) (?:currently |actually )?"
+    r"(?:sell|have|carry|offer|stock)|has no|have no)"
+    r"|(?:(?:a|nossa|a nossa|esta) loja|a gente) nao (?:vende|tem|oferece)"
+    r"|(?:nos )?nao (?:vendemos|temos|oferecemos)"
+    r"|(?:la|nuestra|esta) tienda no (?:vende|tiene|ofrece)"
+    r"|(?:nosotros )?no (?:vendemos|tenemos|ofrecemos))")
+_SOMETHING = (r"(?: (?!(?:and|but|so|because|while|only|you|your|yours|which|who|that(?= )"
+              r"|e|mas|porque|so|seus?|suas?|voce|que|y|pero|tus?|sus?|solo)\b)"
+              r"[\w'&/-]+){1,8}")
+_LACK = re.compile(
+    rf"{_REGRET}(?:{_LACKING}{_SOMETHING}"
+    rf"|there(?: is|'s| are) no{_SOMETHING} (?:in|at) (?:the|our) (?:shop|store))")
+_WHAT_EN = (r"(?:it|one|that|them|any|this|those|these|anything"
+            r"|(?:an?|the|any|that|this)(?: [\w-]+){1,4})")
+_WHAT_PT = r"(?:uma?|isso|ele|ela|nada|nenhuma?|(?:uma?|o|a|essa?|esse)(?: [\w-]+){1,4})"
+_WHAT_ES = r"(?:un[oa]?|eso|nada|ningun[oa]?|(?:un[oa]?|el|la|es[ea])(?: [\w-]+){1,4})"
+_NOT_ADDED = re.compile(
+    r"\W*(?:"
+    r"(?:so|and|therefore),? (?:i|we) (?:(?:can't|cannot|can not|couldn't|could not"
+    r"|(?:wasn't|was not|am not|weren't|were not|aren't|are not) able to|(?:am|was|are) unable to)"
+    r" (?:add|put)|(?:haven't|have not) (?:added|put)|(?:didn't|did not) (?:add|put))"
+    rf" {_WHAT_EN} (?:to|in|into) (?:your|the) (?:shopping )?(?:cart|basket)"
+    r"(?: (?:right now|now|at the moment|for you))?"
+    r"|(?:entao|por isso|portanto|e),?(?: eu| nos)? nao (?:(?:posso|consigo|pude|consegui|podemos"
+    r"|conseguimos|e possivel|foi possivel)"
+    r" (?:adicionar?|colocar?|incluir?|acrescentar?)(?:-?l[oa]s?)?"
+    rf"|adicionei|coloquei|inclui)(?: {_WHAT_PT})? (?:ao|no) (?:seu )?(?:carrinho|sacola|cesta)"
+    r"(?: (?:agora|no momento))?"
+    r"|(?:asi que|por eso|por lo que|por lo tanto|entonces|y),? no (?:(?:puedo|pude|podemos"
+    r"|pudimos|es posible|fue posible) (?:agregar|anadir|poner|incluir)(?:te)?(?:l[oa]s?)?"
+    rf"|agregue|anadi|puse)(?: {_WHAT_ES})? (?:al|a tu|a su|en tu|en su|en el) (?:carrito|cesta)"
+    r"(?: (?:ahora|por ahora|en este momento))?)")
+_AND_SO = re.compile(
+    r"\s*[,;:\u2013\u2014-]?\s+"
+    r"(?=(?:so|and|therefore|ent[ãa]o|por|portanto|e|as[íi]|entonces|y)\b)",
+    re.IGNORECASE)
+#: Longer than any such sentence: each "and" in it is tried.
+_LONGEST_LACK = 400
+_LAST_MARK = re.compile(r"[.!]?[*_`~]*$")
+# "Your cart" is not named any more: what may mean it, right after that sentence …
+_LEANS_ON_IT = re.compile(
+    r"\W*(?:(?:and|but|so|however|e|y|mas|pero|entao|asi que),? )?"
+    r"(?:it|its|it's|that|that's|this|there|there's|inside|nothing|everything|all|both|only|just"
+    r"|now|right now|currently|still|for now"
+    r"|el[ea]s?|isso|nel[ea]|la (?:tem|ha|esta|estao|continuam?)|ali|estao"
+    r"|esta(?! (?:tienda|loja|sec))|continuam?|segue|fic\w+|tem|ha|so|apenas|tudo|nada"
+    r"|agora|ainda"
+    r"|ellos|ellas|eso|ahi|alli|estan|siguen?|queda\w*|tiene|hay|solo|todo|ahora|todavia|aun)\b")
+# … and in any later one.
+_AS_IT_WAS = re.compile(
+    r"\b(?:still|unchanged|untouched|empty|as (?:it was|before)|the same|remain\w*|stay\w*|in there"
+    r"|in it|gone|continua\w*|ainda|vazi[oa]|mesm[oa]s?|permanec\w*|siguen?|todavia|aun|vaci[oa]"
+    r"|mism[oa]s?|la dentro|ahi)\b")
+
+
+def only_the_lack(sentence: str) -> tuple[str, str] | None:
+    """`sentence` without its end, and that end, if it says that the shop lacks something and
+    then only that this was therefore not put in the cart; `None` for any other."""
+    if len(sentence) > _LONGEST_LACK:
+        return None
+    last = _LAST_MARK.search(sentence)
+    body = sentence[:last.start()]
+    for joint in _AND_SO.finditer(body):
+        lack = body[:joint.start()]
+        if (_NOT_ADDED.fullmatch(plain(body[joint.start():])) and _LACK.fullmatch(plain(lack))
+                and not speaks(lack)):
+            return lack + last[0], body[joint.start():]
+    return None
+
+
 def is_mere_answer(sentence: str) -> bool:
     """Whether `sentence` only says yes, no or nothing, so that it means what stands after it."""
-    return bool(_MERE_ANSWER.fullmatch(_plain(sentence)))
+    return bool(_MERE_ANSWER.fullmatch(plain(sentence)))
 
 
-def before_the_cart(sentences: Sequence[str], *, product_result: bool, declared_product: bool
-                    ) -> tuple[int, str | None]:
+def before_the_cart(sentences: Sequence[str], *, product_result: bool, declared_product: bool,
+                    shortened: Collection[int] = ()) -> tuple[int, str | None]:
     """How many of the agent's `sentences` stay, and if none do, what was cut first: a
     `"statement"` or a `"question"`.
 
@@ -310,8 +391,16 @@ def before_the_cart(sentences: Sequence[str], *, product_result: bool, declared_
     something in the turn (`product_result`) and the agent declares its message to be about a
     product.
     A short answer before a cut statement belongs to it, unless a product tool returned
-    something; mere courtesy is never left alone."""
-    first = next((n for n, sentence in enumerate(sentences) if (reasons := speaks(sentence))
+    something; mere courtesy is never left alone.
+
+    `shortened` has the numbers of the sentences that `only_the_lack` shortened: after them, one
+    that may lean on the cart they named ("It still has 2 mice.") counts as speaking of it."""
+    def leans(n: int, sentence: str) -> bool:
+        text = plain(sentence)
+        return bool(n - 1 in shortened and _LEANS_ON_IT.match(text)
+                    or any(before < n for before in shortened) and _AS_IT_WAS.search(text))
+    first = next((n for n, sentence in enumerate(sentences) if leans(n, sentence)
+                  or (reasons := speaks(sentence))
                   and not (n == 0 and product_result and declared_product
                            and reasons == {"thing"} and _only_says_where(sentence))), None)
     if first is None:
@@ -320,6 +409,6 @@ def before_the_cart(sentences: Sequence[str], *, product_result: bool, declared_
     kept = first
     while not asked and not product_result and kept and is_mere_answer(sentences[kept - 1]):
         kept -= 1
-    if all(_COURTESY.fullmatch(_plain(sentence)) for sentence in sentences[:kept]):
+    if all(_COURTESY.fullmatch(plain(sentence)) for sentence in sentences[:kept]):
         return 0, "question" if asked else "statement"
     return kept, None

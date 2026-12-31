@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from falkorchat.shop_topic import before_the_cart, speaks
+from falkorchat.shop_topic import before_the_cart, only_the_lack, speaks
 
 RETURNS = {
     "en": ["You can return your order within 7 days of delivery.",
@@ -549,3 +549,135 @@ OFFER = "Would you like me to add it to your cart?"
 def test_what_is_left_of_the_words(sentences, product, declared, kept, why):
     assert before_the_cart(sentences, product_result=product, declared_product=declared) == (
         kept, why)
+
+
+# ── "the shop has none, so I can't add one to your cart" ─────────────────────
+
+#: What the shop lacks, what follows from it, and the mark at the end.
+LACKS_AND_SO = {
+    "en": [
+        # the two recorded ones: `en-questions`, messages 9 and 10
+        ("Sorry, the shop does not sell toasters", ", so I can't add one to your cart", "."),
+        ("The shop does not have a toaster", ", so I could not add one to your cart", "."),
+        ("I'm sorry, the shop does not sell toasters", ", so I can't add one to your cart", "."),
+        ("I'm sorry, but we don't carry toasters", " so I cannot add it to the basket", "!"),
+        ("We don't have any toasters or kettles",
+         ", and I wasn't able to add any to your cart", "."),
+        ("Unfortunately, our store doesn\u2019t offer a K300 toaster",
+         "; therefore, I am unable to add that to your cart", "."),
+        ("The shop has no toaster", " \u2014 so I haven't added a toaster to your cart", ""),
+        ("We do not sell toasters",
+         ", so I can\u2019t add a red toaster to your cart right now", "."),
+        ("There are no toasters in our shop", ", so I didn't add anything to your cart", "."),
+        ("The shop doesn't have that", ", so we can't put it in your shopping cart", "."),
+        ("No, the shop does not sell **toasters**", ", so I can't add one to your **cart**", "."),
+    ],
+    "pt-BR": [
+        ("Desculpe, a loja não vende torradeiras",
+         ", então não posso adicionar uma ao seu carrinho", "."),
+        ("A loja não tem torradeira", ", por isso não consegui adicioná-la ao carrinho", "."),
+        ("Infelizmente, não vendemos torradeiras",
+         ", então não consigo colocar uma no carrinho", "."),
+        ("Nós não temos torradeiras", " e não pude incluir nenhuma no seu carrinho", "."),
+        ("Sinto muito, mas a nossa loja não oferece torradeiras",
+         ", portanto eu não adicionei nada ao seu carrinho", "."),
+        ("Não temos torradeiras",
+         ", então não posso adicionar uma torradeira ao carrinho agora", "."),
+        ("A loja não vende torradeiras", ", então não é possível adicionar uma ao carrinho", "."),
+    ],
+    "es": [
+        ("Lo siento, la tienda no vende tostadoras",
+         ", así que no puedo agregar una a tu carrito", "."),
+        ("La tienda no tiene tostadoras", ", por lo que no pude agregarla al carrito", "."),
+        ("No vendemos tostadoras", ", por eso no puedo añadir ninguna a tu carrito", "."),
+        ("Lamentablemente, no tenemos tostadoras", " y no podemos agregarte una al carrito", "."),
+        ("Nuestra tienda no ofrece tostadoras", ", así que no agregué nada a su carrito", "."),
+        ("No, la tienda no vende tostadoras",
+         ", así que no es posible agregar una al carrito", "."),
+    ],
+}
+
+
+@pytest.mark.parametrize(("lack", "so", "end"), _each(LACKS_AND_SO))
+def test_the_shops_lack_stays_without_what_it_means_for_the_cart(lack, so, end):
+    assert speaks(f"{lack}{so}{end}"), "the control: the net cuts the whole sentence"
+    assert only_the_lack(f"{lack}{so}{end}") == (f"{lack}{end}", so)
+    assert speaks(f"{lack}{end}") == frozenset()
+
+
+@pytest.mark.parametrize("sentence", [
+    # nothing about the cart: it is shown as it is
+    "The shop does not sell toasters.", "The shop does not sell toasters, so I couldn't add one.",
+    "The shop does not sell toasters, so a kettle is the closest thing.",
+    # the rest speaks of the cart, the order or the address …
+    "Your cart has 3 items and the shop does not sell toasters, so I can't add one to your cart.",
+    "I added the mouse, but the shop does not sell toasters, so I can't add one to your cart.",
+    "The shop does not have your order, so I can't add one to your cart.",
+    "The shop does not have the order, so I can't add one to your cart.",
+    "The shop does not have your address, so I can't add one to your cart.",
+    # … also in words that the net does not know
+    "Both mice are gone and the shop does not sell toasters, so I can't add one to your cart.",
+    "The shop does not sell toasters and both mice are gone, so I can't add one to your cart.",
+    "The shop does not sell toasters, only the two mice are in there, so I can't add one to your"
+    " cart.",
+    "The shop does not have the things you picked, so I can't add one to your cart.",
+    "A loja não vende torradeiras e os dois mouses saíram, então não posso adicionar uma ao"
+    " carrinho.",
+    "La tienda no vende tostadoras y los dos ratones ya no están, así que no puedo agregar una al"
+    " carrito.",
+    # the end says more than that nothing was added
+    "The shop does not sell toasters, so I can't add one to your cart, which has 2 items.",
+    "The shop does not sell toasters, so I can't add one to your cart and your total stays $5.",
+    "The shop does not sell toasters, so your cart still has 2 items.",
+    "The shop does not sell toasters, but I added a kettle to your cart.",
+    # no lack of the shop, or the other way round
+    "The mouse is sold out, so I can't add it to your cart.",
+    "The shop sells toasters, so I can add one to your cart.",
+    "You do not have a toaster, so I can't add one to your cart.",
+    "Não tem torradeira, então não posso adicionar uma ao carrinho.",
+    "I can't add a toaster to your cart because the shop does not sell them.",
+    "The shop does not sell toasters, so shall I add one to your cart?",
+    "The shop does not sell toasters, so can't I add one to your cart?",
+])
+def test_every_other_sentence_is_read_as_a_whole(sentence):
+    assert only_the_lack(sentence) is None
+
+
+@pytest.mark.parametrize(("after", "kept"), [
+    (["Our range has webcams and speakers."], 2),
+    (["The band can go in the pool.", "It has 5 ATM."], 3),
+    (["Would you like to see our kettles?"], 2),
+    (["A nossa seção de áudio tem fones."], 2), (["Tenemos parlantes y cámaras."], 2),
+    (["La sección de audio tiene auriculares."], 2), (["Esta tienda vende electrónica."], 2),
+    # it leans on the cart that is not named any more
+    *(([sentence], 1) for sentence in (
+        "It still has 2 mice.", "It is empty.", "So it has just the mouse.", "There are 2 mice.",
+        "That leaves the mouse.", "Everything else is as before.", "Only the mouse is in there.",
+        "Still 2 mice.", "Two mice are still in there.", "The mouse stays.", "The mouse is gone.",
+        "Nothing was changed.", "All 3 products remain.", "Ele continua com 2 mouses.",
+        "Continua vazio.", "Tem só o mouse.", "Os dois mouses continuam lá.",
+        "Sigue con 2 ratones.", "Está vacío.", "Solo tiene el ratón.", "Los dos siguen ahí.")),
+    (["Our range has webcams.", "The two mice are still in there."], 2),
+    # what the net knows, as ever
+    (["Our range has webcams.", "Your cart is empty."], 2),
+])
+def test_what_follows_a_shortened_sentence_must_not_lean_on_the_cart(after, kept):
+    sentences = ["The shop does not sell toasters.", *after]
+    assert before_the_cart(sentences, product_result=False, declared_product=True,
+                           shortened={0}) == (kept, None)
+
+
+def test_without_a_shortened_sentence_nothing_leans_on_the_cart():
+    sentences = ["The band is light.", "It is still on sale."]
+    assert before_the_cart(sentences, product_result=True, declared_product=True) == (2, None)
+    assert before_the_cart(["It is still light.", "The shop does not sell toasters."],
+                           product_result=True, declared_product=True, shortened={1}) == (2, None)
+
+
+def test_a_long_sentence_is_read_quickly():
+    import time
+    began = time.perf_counter()
+    for part in ("and ", "so I can't ", "the shop does not sell a ", "y no puedo ", "e "):
+        for times in (4000, 340 // len(part)):
+            assert only_the_lack(f"The shop does not sell {part * times}to your cart.") is None
+    assert time.perf_counter() - began < 1

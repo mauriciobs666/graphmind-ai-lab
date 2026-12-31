@@ -1651,6 +1651,151 @@ def test_an_agent_that_talks_before_it_orders_asks_again(shop):
     assert shop.orders == []
 
 
+# ── a clear no to the open question for the order holds `place_order` ─────────
+
+def _checkout(shop):
+    shop.checkout()
+
+
+def _asked_in_the_chat(shop):
+    shop.say("I want to order", ORDER, "Sure.")
+
+
+def _asked_again_below_the_cart(shop):
+    shop.checkout()
+    shop.say("What do I have?", VIEW)
+
+
+#: Every way the question can come to be open, each with and without an address on file.
+OPEN_QUESTIONS = [_checkout, _asked_in_the_chat, _asked_again_below_the_cart]
+NOES = {"en": "No, not yet.", "pt-BR": "Não, ainda não.", "es": "No, todavía no."}
+
+
+def _open_question(shop, ask=_checkout, address=ADDRESS):
+    if address:
+        shop.save_address(address)
+    shop.click(MOUSE)
+    ask(shop)
+    assert shop.summary["messageId"] == shop.rows[-1]["msgId"]
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+@pytest.mark.parametrize("address", [ADDRESS, None], ids=["address", "no address"])
+@pytest.mark.parametrize("ask", OPEN_QUESTIONS)
+def test_a_clear_no_holds_the_order_and_shows_the_cart_without_the_question(
+        catalogue, checks, monkeypatch, ask, address, language):
+    shop = Shop(catalogue, checks, language)
+    _open_question(shop, ask, address)
+    with monkeypatch.context() as patched:
+        _no_order_is_tried(shop, patched)
+        text = shop.say(NOES[language], ORDER, "Done.")
+    assert text == shop_replies.cart_block(shop.services.get_cart(shop.ctx), language)
+    told = json.loads(shop.told(1))
+    assert told["held"] and "said no" in told["reason"] and "No order was placed" in told["reason"]
+    assert (shop.cart, shop.orders) == ({MOUSE: 1}, [])
+    [reply] = shop.record.of("reply")[-1:]
+    assert (reply["question"], reply["alone"]) == (None, "acted")
+    assert not reply["orderQuestionOpen"] and not reply["addressQuestionOpen"]
+    assert shop.rows[-1]["agentText"] == ""
+    # the question is closed: whatever comes next orders nothing by itself
+    shop.say("Can I return it?", ORDER)
+    assert shop.orders == []
+
+
+def test_the_reason_a_no_is_recorded_with(shop):
+    """`facts_blocks.owed` and `dry_run.REASONS` in `salesperson/scripts/` know it by this text."""
+    _open_question(shop)
+    state = shop.policy.start(
+        shop.ctx, {"threadId": shop.thread}, [*shop.rows, {"role": "user", "text": "No.",
+                                                           "msgId": "m"}], window_cut=False)
+    assert shop.policy.before_call(state, ToolCall("c1", "place_order", {})).code == (
+        "the visitor said no")
+
+
+@pytest.mark.parametrize("steps", [
+    [ORDER], [ORDER, ORDER], [VIEW, ORDER], [ORDER, VIEW], [[("get_profile", {})], ORDER],
+    [ORDER, VIEW, ORDER]], ids=["once", "twice", "after a look", "before a look",
+                                "after a look at the address", "around a look"])
+def test_a_no_is_not_asked_again_whatever_else_is_called(shop, steps):
+    _open_question(shop)
+    text = shop.say("No.", *steps, "All right.")
+    assert text.startswith(CART_MOUSE) and "Shall I place" not in text
+    assert shop.orders == []
+
+
+def test_a_no_after_the_agent_said_something(shop):
+    _open_question(shop)
+    assert shop.turn("No.", "All right.", ORDER) == ["All right.", CART_MOUSE]
+    assert shop.orders == []
+
+
+def test_a_no_when_the_model_fails_after_it(shop):
+    _open_question(shop)
+    with pytest.raises(RuntimeError, match="model down"):
+        shop.turn("No.", ORDER, RuntimeError("model down"))
+    assert shop.posted == [CART_MOUSE]
+
+
+def test_a_no_after_the_cart_changed_asks_for_nothing_either(shop):
+    _open_question(shop)
+    shop.click(MOUSE)
+    assert "Shall I place" not in shop.say("No.", ORDER)
+    assert shop.orders == []
+
+
+def test_after_a_no_the_next_yes_is_shown_the_cart_and_the_one_after_orders(shop):
+    _open_question(shop)
+    shop.say("No, not yet.", ORDER)
+    assert shop.say("OK, place it now", ORDER) == f"{CART_MOUSE}\n\n{ASK_ORDER}"
+    assert shop.say("Yes.", ORDER) == RECEIPT_MOUSE
+    assert shop.orders == [{MOUSE: 1}]
+
+
+def test_after_a_no_a_new_checkout_orders_with_a_yes(shop):
+    _open_question(shop)
+    shop.say("No, not yet.", ORDER)
+    shop.checkout()
+    assert shop.say("Yes.", ORDER) == RECEIPT_MOUSE
+
+
+def test_after_a_no_to_the_question_for_the_address_it_orders_after_a_new_checkout(shop):
+    _open_question(shop, address=None)
+    shop.say("No.", ORDER)
+    shop.checkout()
+    assert shop.say(f"{ADDRESS}", save(ADDRESS), ORDER) == RECEIPT_MOUSE
+
+
+@pytest.mark.parametrize("message", [
+    "Yes, please do.", "No problem, go ahead", "No, that's all, place the order",
+    "Não, só isso, pode finalizar", "¿Por qué no? Adelante", "Ya no quiero nada más, adelante",
+    "Não, finalize o pedido",
+    # no agreement, and no clear no either: the agent alone tells, and it must not order here
+    "Take one of them out."])
+def test_every_other_message_leaves_the_order_to_the_agent(shop, message):
+    _open_question(shop)
+    assert shop.say(message, ORDER) == RECEIPT_MOUSE
+
+
+def test_a_no_to_another_question_is_no_answer_about_the_order(shop):
+    """As before: the shop shows the cart and asks."""
+    shop.save_address()
+    shop.click(MOUSE)
+    assert shop.say("one more of these", add(MOUSE)).endswith(ASK_AGAIN)
+    assert shop.say("No.", ORDER) == f"{CART_MOUSE}\n\n{ASK_ORDER}"
+
+
+def test_a_no_after_another_message_of_the_agent_is_no_answer_about_the_order(shop):
+    _open_question(shop)
+    shop.say("Can I return it?", "Yes, within 7 days.")
+    assert shop.say("No.", ORDER) == f"{CART_MOUSE}\n\n{ASK_ORDER}"
+
+
+def test_a_no_with_an_emptied_cart_is_told_of_the_empty_cart(shop):
+    _open_question(shop)
+    shop.click(MOUSE, None, "remove")
+    assert shop.say("No.", ORDER) == "Your cart is empty."
+
+
 def test_what_is_left_in_the_cart_is_shown_after_the_receipt(shop, monkeypatch):
     """Something added at the very moment of the order stays in the cart."""
     shop.save_address()

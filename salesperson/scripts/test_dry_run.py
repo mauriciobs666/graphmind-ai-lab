@@ -228,6 +228,16 @@ class CompareTests(unittest.TestCase):
                 found = [p for p in compare(data) if "orders before" not in p]      # nobody wrote the earlier turn
                 self.assertEqual(found, [f"{alone} L: the shop owed and did not show: {missing}"] if missing else [])
 
+    def test_an_order_held_for_a_no_is_known_by_its_reason(self):
+        """`shop_turn._SAID_NO` and `_REFUSED`, as the server wrote them."""
+        told = json.dumps({"held": True, "reason": "No order was placed: the customer said no when the shop asked about "
+                                                   "this order. The shop shows them the cart and does not ask again."})
+        for reason, wrong in (("the visitor said no", 0), ("not confirmed", 2), ("cart is empty", 2)):
+            data = short("acted", (call("place_order"), None, {}, ([SHOWN], "", None)), told)
+            (row,) = [r for r in data["record"] if r["event"] == "tool"]
+            row.update(status="held", reason=reason)
+            self.assertEqual(len(compare(data)), wrong, (reason, compare(data)))
+
     def test_a_turn_that_was_never_recorded_is_named(self):
         self.assertEqual(compare(example()), ["c L1: no turn recorded"])
 

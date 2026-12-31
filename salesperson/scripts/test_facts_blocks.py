@@ -278,6 +278,15 @@ class OwedTests(unittest.TestCase):
     def test_the_question_after_an_order_that_was_not_confirmed(self):
         self.assertEqual(owed(self.turn(self.HELD, self.says(CART)), "en"), ["the question for the order or the address"])
 
+    def test_after_a_no_that_held_the_order_only_the_cart_is_owed(self):
+        """Whatever else was looked at: the question was open, and the visitor has answered it."""
+        no = {**self.HELD, "reason": "the visitor said no"}
+        for rows in ([no], [no, no], [tool("view_cart"), no], [no, tool("view_cart")]):
+            for before in ("order", "address"):
+                with self.subTest(rows=[r["name"] for r in rows], before=before):
+                    self.assertEqual(owed(self.turn(*rows, self.says(CART)), "en", before), [])
+                    self.assertEqual(owed(self.turn(*rows, self.says()), "en", before), ["the cart"])
+
     def test_a_question_that_was_open_is_asked_again_beside_cart_or_address(self):
         """Also after an address that answers it: without `place_order` the shop asks for the order."""
         owing = ["the question for the order or the address"]
