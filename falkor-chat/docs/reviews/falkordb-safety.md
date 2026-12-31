@@ -231,3 +231,144 @@ duplicated sentences were removed in place. No history and no finding-to-resolut
 
 U1's premise that the manifest appears only after the first rewrite succeeds, the second-device
 test and the WSL2 box. The plan states all three and gates on them.
+
+## Pass 4 (2026-12-31)
+
+**Scope.** The plan revised for the new requirement: a `git pull` on either computer, at any time,
+with no preparation, must lose no data and need nothing remembered (460 to 485 lines, about 3,720 to
+4,060 words). Read against `cypher-mcp/image-tag.sh`, `dev-env/tests/support.py`,
+`devenv/launch.py` and `git worktree list`. Under `~/.config`, only file names were listed. Nothing
+was executed against Docker or the database.
+
+**Verdict: needs changes** (2 major, 4 minor). The marker design does what the requirement asks for
+a forward pull of an unconverted computer. The two majors are both about a converted one.
+
+**CPG:** considered, not relevant — the change is shell, compose and docs.
+
+**n1 (Pass 3):** fixed: the live log folder is refused and the evidence shows the refusal firing.
+
+**User decisions folded in:** 2 GB ceiling → approved. Second device → none for now, D0006 stays
+open. WSL2 → must be covered, and a pull there cannot be avoided.
+
+### States per computer
+
+N is the network marker in `~/.config`, A is `aof-converted` in the volume. *Traced from the plan's
+text, not run.*
+
+| State | Data | Laptop exposure |
+|---|---|---|
+| Unconverted (no N, no A), pull, any start | safe: AOF off, flags unchanged; a leftover `appendonlydir` is ignored | open, as today |
+| Fresh volume | safe: AOF on from the start | closed if `start_falkordb.sh` made the volume (m9) |
+| Stopped between steps 4 and 6 (A, AOF on, no N) | safe: the next start loads the current AOF | open |
+| Gate never passed, or interrupted before `touch` (no A) | safe: loads `dump.rdb`, at worst as old as today | open |
+| Rolled back (rollback A or B) | safe: A removed, AOF files moved aside | B leaves N, so closed |
+| Converted (N, A) | safe | closed |
+| N lost or `HOME` differs | safe | **open again (M5)** |
+| A lost, files present | safe: AOF off, loads `dump.rdb`, up to about 5 minutes old | unchanged |
+| A stale: converted volume once run by code without the entrypoint | **lost silently (M6)** | open while the old code runs |
+
+### Major
+
+**M5. Losing one untracked file reopens the exposure by itself.** *Traced from §3.1.* A cleaned
+`~/.config`, a new home directory, or a start with another `HOME` (`sudo`, a harness) makes the next
+automatic start publish on the gateway again. The only signal is a warning in a log that `-d` hides.
+§7 records this as a risk, but it leaves a converted computer open with no action by anyone who
+means to open it.
+
+**Change.** For the main database only (`falkordb-dev` on `falkordb-data`, so throwaways are
+unaffected), treat the computer as converted when N exists **or** the `graphmind-db` network exists,
+and write N again in the second case. Nothing on an unconverted computer creates that network (the
+private paths need N, and tests and rehearsal use their own names). Step 9's way back and the
+old-script fallback must then remove the network too. Test: N deleted, network present, publish is
+loopback only. A stronger witness is a second file in the volume, read by a throwaway container.
+
+**M6. A pull that brings a revert sets the AOF trap on a converted computer.** *Traced from §3.2.*
+§3.2 names the trap for "an older checkout" and says to move `appendonlydir` aside first, which is
+something to remember. If this change is reverted on `main` (the likely reaction if it misbehaves on
+WSL2) and a converted computer pulls, its database runs without AOF and writes only `dump.rdb`. When
+the change returns, A and the old manifest are still there, and the old AOF is loaded over the newer
+data. Nothing warns.
+
+**Change.** State in §3.2, `falkor-chat/AGENTS.md` and the entry script's header that this change is
+never reverted on `main`: AOF or the private network is turned off by a new commit that keeps the
+entry script. Add a test that `start_falkordb.sh` and compose always pass the entrypoint. A checkout
+of an older commit by hand stays unprotected, since old code cannot be changed; name that to the
+owner as the one limit of "nothing to remember".
+
+### Minor
+
+**m7. The pull does rebuild the `cypher` image.** *Verified against `image-tag.sh`.* U3 says "no
+image rebuild", but the tag hashes `cypher-mcp/tests/`, where the new `docker-run.sh` tests would go.
+The first session after the pull then builds, and the dashboard probe, which never builds, reports
+the image missing until then. Put those tests outside `cypher-mcp/tests/`, or state the rebuild.
+
+**m8. An unconverted computer now depends on a new file mount.** *Inferred.* Every start there runs
+through the entry script mounted read-only, not yet tried on WSL2 (§7). If the mount fails, the
+database does not start, so "the old way keeps working" rests on it. Pass the script's text instead
+(`--entrypoint /bin/sh <image> -c "$(cat falkordb-entry.sh)"`, with the matching form in compose), or
+test the mount on WSL2 before the merge, which needs no conversion.
+
+**m9. Two gaps in how N is created.** *Inferred.* (a) Say N is written before `docker create`/`run`,
+since a failed start can leave the volume behind, after which N is never made. (b) "A new install is
+never exposed" holds only when `start_falkordb.sh` creates the volume; a volume made by
+`docker volume create` for compose gets no N.
+
+**m10. Runbook gaps on the paths off the happy one.** *Inferred.* (a) Step 9's way back uses
+`dev-env stop`, which discards ccg's graph, as step 2 itself says. Use `redis-cli SHUTDOWN SAVE`,
+then `dev-env start`. (b) The WSL2 computer runs steps written "for this laptop": say what step 2
+does where there is no user manager for `systemctl --user`. (c) A run interrupted after step 4 stops
+at step 1 (`appendonly` is `yes`) with no way forward: say "do rollback A, then start again".
+
+### Growth-stops check
+
+The growth is new scope (the stakeholder's requirement: two markers, the unconverted mode, the WSL2
+conversion). The earlier text was replaced in place, with no history or disposition table. "D0006
+stays open" is said in U6, step 11 and §7; one home is enough (nit).
+
+## Pass 5 (2026-12-31)
+
+**Scope.** The plan as revised for Pass 4 (485 to 514 lines, about 4,060 to 4,440 words), read from §3
+to the end, against `start_falkordb.sh`'s gateway detection and `image-tag.sh`'s hashed inputs.
+Nothing was executed.
+
+**Verdict: approve with suggestions.** M5 and M6 are closed; one new minor, one nit. Every state in
+Pass 4's table is now safe for data, and a converted laptop stays closed unless both the marker file
+and the network are lost.
+
+**CPG:** considered, not relevant — the change is shell, compose and docs.
+
+### Dispositions
+
+| ID | Disposition |
+|---|---|
+| M5 | Fixed: the marker file or the network counts, for the main database and the MCP; the file is written again; both ways back remove the network; tested. |
+| M6 | Fixed: never reverted on `main`, a test pins the entrypoint in every branch and in compose, and the hand checkout of an older commit is named to the owner as the one limit. |
+| m7 | Fixed: the new tests sit outside the hashed inputs; `docker-run.sh` is not hashed. |
+| m8 | Fixed: the script start passes the entry script's text, with no mount. |
+| m9 | Fixed: marker written before `create`/`run`; the hand-made volume case is stated. |
+| m10 | (a) and (b) fixed. (c) fixed for native Linux; see m11. |
+
+### Minor
+
+**m11. Step 1's resume test does not work under Docker Desktop.** *Verified against
+`start_falkordb.sh`: the gateway is published only where it is an address of the host.* "If
+`docker port falkordb-dev` still shows `172.17.0.1`" is how an interrupted run is told apart. Under
+Desktop an old container never shows that address, so on WSL2 a run stopped after step 4 gets no
+instruction.
+
+**Change.** Test the network instead, which holds on every engine: "if `falkordb-dev` is not on
+`graphmind-db` (step 11's `docker inspect` of its networks, printing the names), do rollback A and
+begin again; if it is, go on at step 7".
+
+### Nit
+
+**n2.** *Inferred.* §3.1 says every path that creates `graphmind-db` needs the marker. The
+`compose.private.yaml` overlay needs the network made by hand, and on an unconverted computer that
+now converts it. Have the overlay's header say "converted computers only". The same U2 commit should
+carry the never-reverted rule into `falkor-chat/AGENTS.md`, not wait for the close.
+
+### Growth-stops check
+
+The growth is rework plus the runbook steps that the Pass 4 fixes need. The earlier mount and
+marker-only text was replaced in place, and the three statements about D0006 are down to one home.
+§7 repeats §3.2's one limit in two sentences; a pointer would do (not worth a revision on its own).

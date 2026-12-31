@@ -20,4 +20,11 @@ the stakeholder approves the steps (his word to start the design, 2026-12-31).
   GAL-I01-D0006-T01.
 - Stakeholder: the WSL2 computer is still in use and must be covered as well as this laptop (2026-12-31;
   no change to the plan). Its Docker setup is not yet reported.
+- Stakeholder: a `git pull` on the WSL2 computer cannot be relied on not to happen (2026-12-31), so an
+  unprepared pull must be harmless. D1 revised for it (`aec0d8eb0ca228e90`); `analyst` Pass 4
+  → needs changes (M5, M6, 4 minor); revised; Pass 5 approve with suggestions.
+- Carried to implementation from Pass 5: m11 (the runbook's resume test must ask whether `falkordb-dev` is on
+  `graphmind-db`, not look for `172.17.0.1`; fix before the stakeholder runs the runbook) and n2 (compose
+  overlay header "converted computers only"; the never-revert rule goes into `falkor-chat/AGENTS.md` with the
+  code). n1 is in the plan.
 - Stakeholder: the time of the runbook.
