@@ -59,6 +59,20 @@ Each was filed out of a closed milestone's gates or a later investigation; none 
   `cypher` MCP, the `:8200` server and host clients still work on the laptop and on the WSL2 box.
 - **Owner:** `devops`.
 
+### GAL-I01-D0006-T01 — Check from a second device that the database cannot be reached
+
+- **Status:** 🔵 proposed — filed 2026-12-31
+- **Priority:** medium
+- **Depends on:** none
+- **Touches:** none
+
+The stakeholder has no second computer at present. Once the change for GAL-I01-D0006 is applied, run the
+second-device test of `docs/plans/falkordb-safety.md` from another computer on the same network, with its
+control connections. The change can be applied without it; GAL-I01-D0006 stays open until this check
+passes. The plan's optional run of the test before the change is skipped if no computer turns up in time.
+
+- **Owner:** stakeholder.
+
 ### GAL-I01-D0011 — The shop's join screen can fail without a message, or send a language it does not show
 
 - **Status:** 🔵 proposed — `docs/reviews/shop-reset-language-step-impl.md` m-1 and m-4, 2026-12-24
