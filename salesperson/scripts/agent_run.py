@@ -8,7 +8,7 @@ the run log that the reading tools need (`docs/test-plans/cyber-storefront.md` �
     RUN="agent_run.py --out DIR --base-url http://127.0.0.1:8000 --budget 14.50 --expect-model REF"
 
     $RUN trials FILE [--kept-turns]         # U5b: own messages, at most 76 turns, then 24 more
-    $RUN trials shop_alone_trial.json       # before U6: 36 messages, approved once
+    $RUN trials shop_alone_trial.json       # before U6: 45 messages, one start
     $RUN measure                            # U5b: S12 with three product sets, 9 conversations
     $RUN batch --batches N --batch B        # U6: one batch, conversations and questions
     $RUN second-look --batches N es:page    # U6: all questions of a cell once more (page | other)
@@ -25,7 +25,7 @@ the agent in a reply that the shop marked `alone`, a part of the shop that diffe
 change of cart or address that nobody asked for, an order without the shop's question just before it or
 of another cart, and another model. A change that did not come is no reason: the readers judge it.
 
-On a real spending record only what the stakeholder approved starts (`APPROVED`): the 36 messages of
+On a real spending record only what the stakeholder approved starts (`APPROVED`): the 45 messages of
 shop_alone_trial.json, and `batch --batches 6 --batch 1` in full, each once, whatever folder is given: the
 file RECORD.runner.jsonl beside the record has a line for each start. Everything else, and every further
 start, needs his word: `--approval "who, when, what"`, good for one start. After a stop or a kill only the
@@ -72,10 +72,11 @@ from shop_client import GraphError, Shop  # noqa: E402
 
 MEASURED_SETS = ("U5b-1", "U5b-2", "U5b-3")
 TRIAL_TURNS, KEPT_TURNS = 76, 24                    # method note §6
-#: What was approved once (2026-12-28, FR-16), and how many messages it may send at most, resumed
-#: runs included. None: the money rules alone hold, because note §2.2 plans extra messages.
+#: What starts once without a word, and how many messages it may send at most, resumed runs included.
+#: None: the money rules alone hold, because note §2.2 plans extra messages. Approved on 2026-12-28 (FR-16):
+#: 36 messages of the trial, played on 2026-12-30; approved on that day: the repeat with 45.
 SHOP_ALONE, FIRST_BATCH = "the trial of the shop alone", "batch 1 of 6"
-APPROVED: dict[str, int | None] = {SHOP_ALONE: 36, FIRST_BATCH: None}
+APPROVED: dict[str, int | None] = {SHOP_ALONE: 45, FIRST_BATCH: None}
 MOST_BROKEN = 2         # messages of the trial that the provider or the server may break off (plan §5.3)
 SHOP_ALONE_FILE = Path(__file__).with_name("shop_alone_trial.json")
 LARGE_INPUT = 4_000                                 # plan §5.3: reported above this

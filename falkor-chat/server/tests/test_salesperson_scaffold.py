@@ -408,6 +408,19 @@ def test_the_prompt_leaves_cart_order_and_address_to_the_shop():
     assert "never `place_order`" in _sentence("about an earlier order")
 
 
+def test_the_prompt_answers_returns_and_the_warranty_in_words_also_about_an_order():
+    """They are rules of the shop. An agent that only calls `view_order` leaves the reply to the
+    shop (`shop_turn._alone`), which then shows the order and never the rule."""
+    paragraph = next(p for p in _config()["systemPrompt"].split("\n\n") if "To cancel an order" in p)
+    rule = _sentence("Returns and the warranty are shop rules")
+    assert rule in paragraph                    # beside the rule it is the exception to
+    for part in ("\"my order\"", "\"my purchase\"", "answer in words", "`about` `shop`",
+                 "and call no tool for that"):
+        assert part in rule
+    # The other sentence that sends questions about an order to `view_order` agrees with it.
+    assert "except about returns or the warranty" in _sentence("about an earlier order")
+
+
 def test_the_prompt_names_every_question_the_shop_asks_for_the_agent():
     """Those of `post_message`'s `ask` (`shop_turn._DECLARATIONS`), and what goes in `about`."""
     paragraph = next(p for p in _config()["systemPrompt"].split("\n\n") if "`ask`" in p)

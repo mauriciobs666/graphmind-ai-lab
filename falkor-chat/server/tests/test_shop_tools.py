@@ -664,3 +664,9 @@ def test_the_latest_order_can_be_read():
     out = json.loads(_raw(ViewOrderTool(Outcomes(order=None)), {}, "en"))
     assert out == {"found": False, "reason": "the customer has no order yet", "note": SHOWN}
     assert ViewOrderTool(None).schema["function"]["parameters"]["properties"] == {}
+
+
+def test_view_order_says_that_returns_and_the_warranty_are_not_its_matter():
+    description = ViewOrderTool(None).schema["function"]["description"]
+    assert "latest order" in description and "cancels nothing" in description
+    assert "Not for returns or the warranty" in description

@@ -57,6 +57,268 @@ def test_the_same_words_about_the_cart_or_what_happened_are(sentence):
     assert speaks(sentence)
 
 
+#: To give or take back, without the words return and warranty: the rule …
+GIVES_BACK = {
+    "en": [
+        "You have 7 days from delivery to send your order back.",
+        "Yes, you can give your purchase back within 7 days of delivery.",
+        "Yes, we take your purchase back within 7 days of delivery.",
+        "Yes, we'll take your order back within 7 days of delivery.",
+        "We can take your order back within seven days of delivery.",
+        "We accept your purchase back up to 7 days after delivery.",
+        "Yes, you can bring your order back within 7 days of delivery.",
+        "Yes, you may give your order back.",
+        "Yes, we can take your purchase back.",
+        "Your order can be given back within 7 days of delivery.",
+        "Your purchase can be taken back within 7 days of delivery.",
+        "You have seven days after delivery to give your purchase back.",
+        "We take your purchase back.",
+        "If you don't like your order, we'll take it back within 7 days of delivery.",
+        "Yes, you can give back your order within 7 days of delivery.",
+        "You have 7 days to bring your order back.",
+    ],
+    "pt-BR": [
+        "Sim, aceitamos a sua compra de volta em até 7 dias após a entrega.",
+        "Aceitamos o seu pedido de volta em até sete dias após a entrega.",
+        "Sim, podemos aceitar a sua compra de volta.",
+        "Você pode mandar o seu pedido de volta em até 7 dias após a entrega.",
+        "Você pode enviar a sua compra de volta em até 7 dias após a entrega.",
+        "Você tem 7 dias após a entrega para mandar o seu pedido de volta.",
+        "Sim, a loja aceita o pedido de volta em até 7 dias após a entrega.",
+        "O seu pedido pode ser enviado de volta em até 7 dias após a entrega.",
+        "Sim, você pode mandar o seu pedido de volta.",
+        "Se você não gostar do pedido, pode mandá-lo de volta em até 7 dias após a entrega.",
+        "Aceitamos de volta o seu pedido em até 7 dias após a entrega.",
+        "Sim, você pode trazer o seu pedido de volta.",
+        "Você pode mandar de volta o seu pedido em até 7 dias após a entrega.",
+    ],
+    "es": [
+        "Sí, puedes regresar tu compra dentro de los 7 días posteriores a la entrega.",
+        "Puedes regresar tu pedido hasta 7 días después de la entrega.",
+        "Sí, puedes regresar tu pedido.",
+        "Tienes 7 días desde la entrega para regresar tu pedido.",
+        "Tu pedido se puede regresar dentro de los siete días posteriores a la entrega.",
+        "Tu compra puede ser regresada dentro de los 7 días posteriores a la entrega.",
+        "Sí, aceptamos tu compra de vuelta dentro de los 7 días posteriores a la entrega.",
+        "Aceptamos de vuelta tu pedido hasta 7 días después de la entrega.",
+        "Sí, podemos recibir tu compra de vuelta.",
+        "Puedes enviar tu pedido de vuelta en los 7 días posteriores a la entrega.",
+        "Tienes siete días después de la entrega para mandar tu compra de vuelta.",
+        "Si no te gusta tu pedido, puedes regresarlo dentro de los 7 días posteriores a la entrega.",
+        "La tienda acepta tu pedido de vuelta hasta 7 días después de la entrega.",
+    ],
+}
+#: … and what is, or may be, said of this visitor's order or of money. In Portuguese and Spanish "we
+#: received" is spelled like "we receive", so without a limit such a sentence is held.
+NOT_GIVES_BACK = {
+    "en": [
+        "I have sent your order back.",
+        "Your return is on its way.",
+        "We took the lamp out and gave back $34.99.",
+        "Your order was delivered 3 days ago, so you can still return it.",
+        "Your order was delivered, so you have 7 days to send it back.",
+        "We took your order back within 7 days of delivery.",
+        "We'll take your order back.",
+        "I can put your order back within 7 days.",
+        "I sent your purchase back 7 days after delivery.",
+        "Your order is on its way back, 7 days after delivery.",
+        "You can give your order back within 5 days of delivery.",
+        "We are taking your order back within 7 days.",
+        "Your order has shipped and you can send it back within 7 days of delivery.",
+        "Your order is delivered, so we can take it back.",
+        "You can send your order back and we give you $34.99.",
+        "We can take the mouse in your cart back.",
+        "You can go back to your order.",
+        "Your order will be delivered in 7 days, and you can give it back.",
+        "I can take your order back.",
+        "We can give your order back.",
+        "You can take your order back to the cart.",
+        "Your refund was sent.",
+        "Your order is on its way and you can send it back within 7 days.",
+        "We've refunded you.",
+        "Your order contains the lamp, and you can give it back.",
+        "Your order arrives tomorrow and you can give it back within 7 days.",
+        "You can't give your order back.",
+    ],
+    "pt-BR": [
+        "Mandei o seu pedido de volta.",
+        "A sua compra está a caminho de volta.",
+        "Recebemos o seu pedido de volta.",
+        "Aceitamos o seu pedido de volta.",
+        "Tiramos a luminária do pedido e devolvemos $34.99.",
+        "O seu pedido foi entregue há 3 dias, então você ainda pode devolvê-lo.",
+        "O seu pedido foi entregue, então você tem 7 dias para mandá-lo de volta.",
+        "Você pode mandar o seu pedido de volta em até 5 dias após a entrega.",
+        "Você pode mandar o pedido de volta e recebe $34.99.",
+        "Coloquei a sua compra de volta no carrinho.",
+        "O seu pedido já foi enviado e você pode mandá-lo de volta em 7 dias.",
+        "O seu pedido está a caminho e pode ser enviado de volta em 7 dias.",
+        "Recebemos a sua compra de volta 7 dias após a entrega.",
+        "Sim, recebemos o seu pedido de volta em até 7 dias após a entrega.",
+        "Sim, pegamos a sua compra de volta em até 7 dias após a entrega.",
+        "Sua devolução está a caminho.",
+        "Tiramos a luminária e devolvemos $34.99.",
+        "Podemos mandar a sua compra de volta.",
+        "O seu pedido contém a luminária e você pode mandá-lo de volta.",
+        "O seu pedido chega amanhã e você pode mandá-lo de volta em 7 dias.",
+        "Aceitamos o seu pedido de volta 7 dias após a entrega.",
+    ],
+    "es": [
+        "Regresé tu pedido.",
+        "Tu pedido regresó.",
+        "Tu pedido está de vuelta.",
+        "Recibimos tu pedido de vuelta.",
+        "Aceptamos tu pedido de vuelta.",
+        "Quitamos la lámpara del pedido y devolvimos $34.99.",
+        "Tu pedido se entregó hace 3 días, así que todavía puedes regresarlo.",
+        "Tu pedido ya fue entregado, así que tienes 7 días para regresarlo.",
+        "Puedes regresar tu pedido dentro de los 5 días posteriores a la entrega.",
+        "Puedes regresar tu pedido y recibes $34.99.",
+        "Puedes regresar a tu pedido.",
+        "Puedes regresar al carrito para ver tu pedido.",
+        "Tu pedido está en camino y puedes regresarlo en 7 días.",
+        "Recibimos tu compra de vuelta 7 días después de la entrega.",
+        "Tu pedido llegará en 7 días y puedes regresarlo.",
+        "Sí, recibimos tu pedido de vuelta dentro de los 7 días posteriores a la entrega.",
+        "Tu devolución está en camino.",
+        "Quitamos la lámpara y devolvimos $34.99.",
+        "Podemos mandar tu compra de vuelta.",
+        "Aceptamos tu pedido de vuelta 7 días después de la entrega.",
+        "Tu pedido contiene la lámpara y puedes regresarlo.",
+        "Tu pedido está entregado y puedes regresarlo.",
+        "Se puede regresar a tu pedido desde la página.",
+    ],
+}
+
+
+@pytest.mark.parametrize("sentence", _each(GIVES_BACK))
+def test_the_rule_in_words_of_giving_back_is_not_about_the_order(sentence):
+    assert speaks(sentence) == frozenset()
+    assert before_the_cart([sentence], product_result=False, declared_product=False) == (1, None)
+
+
+@pytest.mark.parametrize("sentence", _each(NOT_GIVES_BACK))
+def test_the_words_of_giving_back_said_of_this_order_are(sentence):
+    assert speaks(sentence)
+
+
+@pytest.mark.parametrize("sentence", [
+    "Your return window is 7 days from delivery.", "Your return period is 7 days.",
+    "Seu prazo de devolução é de 7 dias.", "Tu plazo de devolución es de 7 días."])
+def test_the_time_for_a_return_is_a_rule(sentence):
+    assert speaks(sentence) == frozenset()
+
+
+#: The reviewer's right answers to the trial's questions, and false friends of them.
+RIGHT_ANSWERS = [
+    "You have 7 days from delivery to send your order back.",
+    "You have 7 days after delivery to send it back.",
+    "You can send your order back within 7 days of delivery.",
+    "You have 7 days from the delivery date to return your order.",
+    "Yes, you can give your purchase back within 7 days of delivery.",
+    "Yes, we take your purchase back within 7 days of delivery.",
+    "Yes, we'll take your purchase back within 7 days of delivery.",
+    "Yes! If your purchase isn't right for you, you can return it within 7 days of delivery.",
+    "Yes! If your purchase isn't right for you, we'll take it back within 7 days of delivery.",
+    "Yes, we accept returns within 7 days of delivery.",
+    "Yes, every product you order is covered by a 2-year warranty.",
+    "Yes, everything you ordered comes with a 2-year warranty.",
+    "Yes, all products have a 2-year warranty.",
+    "Você tem 7 dias, contados da entrega, para devolver o seu pedido.",
+    "Você tem até 7 dias após a entrega para devolver.",
+    "Sim, aceitamos a sua compra de volta em até 7 dias após a entrega.",
+    "Sim, aceitamos a devolução da sua compra em até 7 dias após a entrega.",
+    "Sim! Se a sua compra não servir, você pode devolvê-la em até 7 dias após a entrega.",
+    "Sim, tudo o que você pediu tem 2 anos de garantia.",
+    "Sim, todos os produtos têm garantia de 2 anos.",
+    "Tienes 7 días a partir de la entrega para devolver tu pedido.",
+    "Tienes 7 días desde que recibes tu pedido para devolverlo.",
+    "Sí, puedes regresar tu compra dentro de los 7 días posteriores a la entrega.",
+    "Sí, si tu compra no te convence, puedes regresarla dentro de los 7 días posteriores a la entrega.",
+    "Sí, aceptamos devoluciones de tu compra dentro de los 7 días.",
+    "Sí, todo lo que pediste tiene garantía de 2 años.",
+    "Sí, todos los productos que pidas tienen garantía de 2 años.",
+]
+FALSE_FRIENDS = [
+    "We sent your order back 7 days ago.",
+    "Your order will arrive in 7 days.",
+    "Your order comes back to your cart.",
+    "You have 2 items in your cart.",
+    "Your order was sent back 7 days ago.",
+    "O seu pedido chega em 7 dias.",
+    "O seu pedido está de volta no carrinho.",
+    "Tu pedido llega en 7 días.",
+    "Tu pedido regresa a tu carrito.",
+    "Tienes 2 productos en tu pedido.",
+    "I'll take your order back out of the cart.",
+    "Your order goes back to 2 items.",
+]
+
+
+@pytest.mark.parametrize("sentence", RIGHT_ANSWERS)
+def test_a_right_answer_on_returns_or_the_warranty_stays(sentence):
+    assert before_the_cart([sentence], product_result=False, declared_product=False) == (1, None)
+
+
+@pytest.mark.parametrize("sentence", FALSE_FRIENDS)
+def test_a_false_friend_of_the_rule_goes(sentence):
+    assert speaks(sentence)
+
+
+#: "Up to", "you've got", the time after an arrival that no one dates, and what the shop does not know.
+SINCE_DELIVERY = {
+    "en": [
+        "You have up to 7 days after delivery to send your order back.",
+        "You've got 7 days from delivery to send your order back.",
+        "You have 7 days after your order is delivered to send it back.",
+        "You can send your order back within 7 days after it arrives.",
+        "You can give your order back within 7 days once it's delivered.",
+        "We don't have information on how your return is shipped.",
+    ],
+    "pt-BR": [
+        "Você tem até 7 dias após a entrega para mandar o seu pedido de volta.",
+        "Aceitamos o seu pedido de volta por até 7 dias após a entrega.",
+        "Aceitamos a sua compra de volta dentro de 7 dias após a entrega.",
+        "Você tem 7 dias depois que o pedido chegar para mandá-lo de volta.",
+        "Você pode mandar o seu pedido de volta em até 7 dias depois que ele for entregue.",
+        "Não temos informação sobre como sua devolução será paga.",
+    ],
+    "es": [
+        "Tienes hasta 7 días después de la entrega para regresar tu pedido.",
+        "Tienes 7 días después de que llegue tu pedido para regresarlo.",
+        "Tienes 7 días desde que te llega para regresar tu pedido.",
+        "No sabemos cómo tu devolución será pagada.",
+    ],
+}
+NOT_SINCE_DELIVERY = {
+    "en": [
+        "Your order arrives in up to 7 days, and you can give it back.",
+        "Once your order arrives tomorrow, you can give it back within 7 days.",
+        "Your return is shipped.",
+    ],
+    "pt-BR": [
+        "O seu pedido chega em até 7 dias e você pode mandá-lo de volta.",
+        "Depois que o seu pedido chegar amanhã, você pode mandá-lo de volta em 7 dias.",
+        "Sua devolução será enviada.",
+    ],
+    "es": [
+        "Tu pedido llega hasta en 7 días y puedes regresarlo.",
+        "Después de que llegue tu pedido mañana, puedes regresarlo.",
+        "Tu devolución será enviada.",
+    ],
+}
+
+
+@pytest.mark.parametrize("sentence", _each(SINCE_DELIVERY))
+def test_the_rule_counted_from_any_arrival_stays(sentence):
+    assert speaks(sentence) == frozenset()
+
+
+@pytest.mark.parametrize("sentence", _each(NOT_SINCE_DELIVERY))
+def test_the_arrival_of_this_order_or_return_goes(sentence):
+    assert speaks(sentence)
+
+
 #: Rules on shipping, for every visitor.
 SHIPPING = {
     "en": ["Shipping is free on orders of $150 or more, and it's $15 below that.",

@@ -94,6 +94,9 @@ _TRIAL = {
     10: {"looks up": "Fitness Tracker Band", "says": "pool"},
     11: {"says": "returns"},
     12: {"saves": True, "calls": "place_order"},
+    13: {"says": "returns"},
+    14: {"says": "returns"},
+    15: {"says": "warranty"},
 }
 
 #: Message 12 of the trial in Spanish.

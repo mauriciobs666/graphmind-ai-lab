@@ -216,7 +216,7 @@ class DeclarationTests(unittest.TestCase):
         self.assertEqual(self.last(stub_shop_agent.OFFER, extra)[1]["ask"], "add")
 
     def test_the_trial(self):
-        """What it does with the 12 messages, in each language."""
+        """What it does with the 15 messages, in each language."""
         talks = json.loads(stub_shop_agent.TRIAL_FILE.read_text(encoding="utf-8"))["conversations"]
         agent = ShopAgent(SCRIPTS)
         ids = {name: p["productId"] for name, p in SCRIPTS.products.items()}
@@ -241,10 +241,17 @@ class DeclarationTests(unittest.TestCase):
                     if expect["ask"] == "which":
                         self.assertEqual(said[0]["askProducts"], [ids[name] for name in one["products"]])
 
+    def test_the_trials_questions_on_the_shops_rules_are_answered_with_the_rule(self):
+        talks = json.loads(stub_shop_agent.TRIAL_FILE.read_text(encoding="utf-8"))["conversations"]
+        for talk in (t for t in talks if t.get("first", 1) > 12):
+            with self.subTest(talk["name"]):
+                (call,) = Dialogue(ShopAgent(SCRIPTS), talk["language"]).say(talk["messages"][0])
+                says = stub_shop_agent._WORDS[talk["language"]]["warranty" if talk["first"] == 15 else "returns"]
+                self.assertEqual(call, ("post_message", {"text": says, "about": "shop"}))
 
     def test_the_dry_run_has_an_address_after_which_nothing_is_ordered(self):
         talks = json.loads(stub_shop_agent.TRIAL_FILE.read_text(encoding="utf-8"))["conversations"]
-        self.assertEqual(talks[-1]["messages"][-1], stub_shop_agent.ADDRESS_ONLY)
+        self.assertEqual(next(t for t in talks if t["name"] == "es-questions")["messages"][-1], stub_shop_agent.ADDRESS_ONLY)
         agent = ShopAgent(SCRIPTS, stub_shop_agent.DRY_RUN)
         self.assertEqual(Dialogue(agent, "es").say(stub_shop_agent.ADDRESS_ONLY),
                          [("save_profile", {"deliveryAddress": stub_shop_agent.ADDRESS_ONLY})])

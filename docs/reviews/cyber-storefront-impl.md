@@ -3250,7 +3250,7 @@ Seven test files, 348 passed, one of them (`test_reading_chain`) only as a user 
 
 ### Returns and warranty asked with "my order" (`returns.patch` against `ed28e669`, 2026-12-30)
 
-**Verdict: needs changes, one point (RT-1);** its fix is being built and gets its own look. Prompt, trial and runner are right. Database 6397, graphs `rv-ret`; no paid call; work files `review-u6c/p3/`.
+**Verdict: approve with suggestions after the fix of the net (below);** at first needs changes, one point (RT-1). Prompt, trial and runner are right. Database 6397, graphs `rv-ret`; no paid call; work files `review-u6c/p3/`.
 
 - **RT-1 (major). The word net throws away right answers in the words of the new questions, and the visitor sees the same fault as in the trial** (run through the shop, `about: shop`, no tool). "You have 7 days from delivery to send your order back." and "Yes, we take your purchase back within 7 days of delivery." give "Your cart is empty.", or the last order if there is one. Also cut: "Sim, aceitamos a sua compra de volta em até 7 dias …" and "Sí, puedes regresar tu compra dentro de los 7 días …": 8 of my 27 right answers. Messages 13 and 14 ask in just these words, and the plan allows no missing answer in 12, so the paid trial could fail on this alone.
   *Fix, tried:* in `shop_topic._RETURN_OR_WARRANTY` also `send|take|give|bring … back`, `de volta`, `regres(ar|a|as …)`; the period and `_NO_RULE` still decide. All 27 stay, my 12 false ones are still cut ("We sent your order back 7 days ago.", "O seu pedido chega em 7 dias."), none of 2,376 recorded texts is judged differently, 1,670 tests of five files pass.
@@ -3262,6 +3262,16 @@ Seven test files, 348 passed, one of them (`test_reading_chain`) only as a user 
 *Runner* (22 commands, fresh record and one with the real note of the 36): on a fresh record exactly these 45 messages, or a copy of the file, start once without a word, and `batch --batches 6 --batch 1` in full, as before; not the old 36, not the new 9 alone, not a changed text. **On the real record the trial does not start without `--approval`,** because its name was used by the 36; a new word is good for one start, the old one is refused. A whole run sends 45, none twice. Batch 1 does not wait for the trial's result; the coordinator must.
 
 Only read: his logs (2,377 server tests, 764 of the scripts, dry run with 153 turns).
+
+**The net after RT-1** (`returns/clone2`, `shop_topic.py` `54886869`; run without a model or database, `review-u6c/p4/`). **Verdict: approve with suggestions** (RT-4, best in the same round, before the paid trial).
+
+- **RT-1 fixed.** All 27 right sentences stay, all 12 false ones go, none of the 2,376 recorded texts is judged differently. His form is safer than mine: 22 of his 71 false sentences pass my pattern, none his.
+- **RT-2, RT-3 fixed:** "call no tool for that"; the clause is in plan §3.6; runner comment and trial file name the approval of 2026-12-30. The trial's conversations are unchanged.
+- **Can a statement about this visitor's order pass that was held?** Yes, but only through a gap that the word "return" had already at `ed28e669`: one sentence that joins a state to the rule. "Your order is with the courier and you can send it back within 7 days of delivery." is new; the same with "return it" passed before. Of 656 joined sentences 604 pass now, 112 before; with "return" 616 passed before. "Delivered", "arrives", "contains", "on its way" are held beside the new words. New without a counterpart are only odd ones ("We take your order back today."). It needs a state that the agent invents, and after `view_order` its words are not shown: a **known limit**, for the readers of the replies; no change now. States of a return ("Your return is approved.", "Your refund was sent.") are held now and passed before; "Your refund comes in 7 days." passes, as before.
+- **RT-4 (minor). Right answers still cut, and some newly cut.** (a) Still: "You have up to 7 days after delivery to send your order back.", "You've got 7 days …", "You have 7 days after your order is delivered / arrives to send it back.", "… aceitamos a sua compra de volta dentro de 7 dias …", "tienes hasta 7 días para regresar tu compra". With "return" they stay. They are natural answers to message 13, where none may be missing. (b) New: not knowing about a refund ("I don't have information on how your return is shipped."), which then shows the cart. "Already" costs nothing; "on the way" only odd sentences ("…, not while it is on the way").
+  *Fix, tried:* `p4/wider.diff`: `up to|até|hasta` before the 7 days, "'ve got", "dentro de"; the time from which the days count is taken out before `_ITS_STATE`; a return under way is no reason beside `_UNKNOWN`. All of (a) and (b) stay, his 71 and my 12 false sentences are still held, the joined sentences pass as often as before, his 381 tests in `test_shop_topic.py` pass.
+
+Only read: his server run (3,976 passed). His tests of the runner were still going.
 
 ### Proposed REVIEW.md lines
 

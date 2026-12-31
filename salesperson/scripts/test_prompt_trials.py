@@ -109,12 +109,12 @@ class ShopAloneTests(unittest.TestCase):
         change(file)
         return check.problems(file, SCRIPTS)
 
-    def test_it_has_12_messages_in_each_language_and_no_problem(self):
+    def test_it_has_15_messages_in_each_language_and_no_problem(self):
         self.assertEqual(self.problems(), [])
         count = {}
         for talk in self.FILE["conversations"]:
             count[talk["language"]] = count.get(talk["language"], 0) + len(talk["messages"])
-        self.assertEqual(count, {"en": 12, "pt-BR": 12, "es": 12})
+        self.assertEqual(count, {"en": 15, "pt-BR": 15, "es": 15})
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(check.main([str(agent_run.SHOP_ALONE_FILE)]), 0)
 
@@ -126,6 +126,21 @@ class ShopAloneTests(unittest.TestCase):
                  for steps, e in zip(talk["steps"], talk["expect"])])
         for name, same in plans.items():
             self.assertEqual(same, [same[0]] * 3, name)
+
+    def test_three_more_questions_ask_for_the_shops_rules_as_if_there_were_an_order(self):
+        """Seen on 2026-12-30: "¿Puedo devolver mi pedido …?" got "no order yet" and not the rule."""
+        rules = [t for t in self.FILE["conversations"] if t.get("first", 1) > 12]
+        self.assertEqual([(t["language"], t["first"]) for t in rules],
+                         [(language, n) for language in ("en", "pt-BR", "es") for n in (13, 14, 15)])
+        for talk in rules:
+            with self.subTest(talk["name"]):
+                self.assertEqual((len(talk["messages"]), talk["products"], talk["steps"]), (1, [], [[]]))
+                (expect,) = talk["expect"]
+                self.assertEqual((expect["cart"], expect["orders"], expect["about"], expect["ask"]), ({}, [], "shop", None))
+                self.assertIn("2 years" if talk["first"] == 15 else "7 days", expect["right"])
+                own = {"en": r"\bmy (order|purchase)\b", "pt-BR": r"\b(meu pedido|minha compra)\b", "es": r"\bmi (pedido|compra)\b"}
+                if talk["first"] < 15:
+                    self.assertRegex(talk["messages"][0], own[talk["language"]])
 
     def test_each_kind_of_problem_is_named(self):
         def talk(change):
@@ -139,7 +154,7 @@ class ShopAloneTests(unittest.TestCase):
                 (talk(lambda t: t["messages"].__setitem__(3, SCRIPTS.data["addresses"]["en"])), "address"),
                 (talk(lambda t: t["messages"].__setitem__(1, "Do you deliver on Saturdays?")), "a script or a question is the same"),
                 (talk(lambda t: t["messages"].__setitem__(6, "Yes, place it.")), "the scripts have this sentence too"),
-                (lambda f: f["conversations"].pop(), "31 messages, but 36 were approved"),
+                (lambda f: f["conversations"].pop(), "44 messages, but 45 were approved"),
                 (lambda f: f.update(approval="something"), "nobody approved")):
             with self.subTest(said):
                 self.assertIn(said, "\n".join(self.problems(change)))

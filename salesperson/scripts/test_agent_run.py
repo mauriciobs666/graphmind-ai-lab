@@ -1404,7 +1404,7 @@ class TrialTests(Runs):
 
 
 class ApprovedTests(Runs):
-    """What the stakeholder approved once: the 36 messages of shop_alone_trial.json, and batch 1."""
+    """What the stakeholder approved once: the 45 messages of shop_alone_trial.json, and batch 1."""
     run_it, assertRefused_after, WORD_GIVEN = CommandTests.run_it, CommandTests.assertRefused_after, False
     TRIAL = ("trials", agent_run.SHOP_ALONE_FILE)
     TALKS = json.loads(agent_run.SHOP_ALONE_FILE.read_text(encoding="utf-8"))["conversations"]
@@ -1415,7 +1415,7 @@ class ApprovedTests(Runs):
         self.right()
 
     def right(self):
-        """The changes that the 36 messages ask for."""
+        """The changes that the 45 messages ask for."""
         for talk in self.TALKS:
             before = {"address": None, "orders": []}
             for text, expect in zip(talk["messages"], talk["expect"]):
@@ -1430,14 +1430,16 @@ class ApprovedTests(Runs):
     def test_the_trial_plays_its_messages_clicks_and_checkouts(self):
         self.assertEqual(self.run_it(*self.TRIAL), 0, self.said)
         self.assertEqual(self.texts(), [text for talk in self.TALKS for text in talk["messages"]])
-        self.assertEqual(len(self.texts()), 36)
+        self.assertEqual(len(self.texts()), 45)
         self.assertEqual([c[1:] for c in self.shop.clicked if c[0] == self.shop.sent[0][0]], [
             *(("add", product, 1) for product in self.TALKS[0]["products"]), *[("checkout", None, None)] * 3])
         order = [r["event"] for r in map(json.loads, (self.out / "run_log.jsonl").read_text().splitlines())]
         self.assertEqual(order[1:19], ["action"] * 3 + ["message"] * 6 + ["opener", "message", "message"] * 3)
-        self.assertEqual(order[-5:], ["action", "opener", "message", "message", "conversation_end"])
+        self.assertEqual(order[-1], "conversation_end")
+        self.assertNotIn("action", order[-9:])                      # the last questions: no click, no order
+        self.assertEqual(len({c[0] for c in self.shop.sent[-9:]}), 9)      # each in a conversation of its own
         conversations = self.load()
-        self.assertEqual([c.counts for c in conversations], [True] * 6)
+        self.assertEqual([c.counts for c in conversations], [True] * 15)
         self.assertEqual(agent_run.faults(conversations, HAIKU), [])
         self.assertNotIn("INCOMPLETE", "\n".join(self.said))
         for name in ("en-order", "es-order"):
@@ -1457,7 +1459,7 @@ class ApprovedTests(Runs):
         self.shop.record.write_text("")
         self.shop.start()                               # a server with a new turn record
         self.assertEqual(self.run_it(*self.TRIAL, approval=self.WORD), 0, self.said)
-        self.assertEqual(len(self.texts()), 72)
+        self.assertEqual(len(self.texts()), 90)
         self.assertRefused_after(*self.TRIAL, approval=self.WORD, said="was used for an earlier start")
 
     def test_after_a_kill_only_the_same_folder_goes_on(self):
@@ -1472,7 +1474,7 @@ class ApprovedTests(Runs):
         self.out = first
         self.assertRefused_after(*self.TRIAL, said="--resume")
         self.assertEqual(self.run_it(*self.TRIAL, resume=True), 0, self.said)
-        self.assertEqual(len(self.texts()), 36)
+        self.assertEqual(len(self.texts()), 45)
 
     def test_a_kill_around_the_note_of_the_start_neither_loses_nor_doubles_it(self):
         for event in ("approved", "plan"):
@@ -1489,7 +1491,7 @@ class ApprovedTests(Runs):
                     self.run_it(*self.TRIAL)
                 self.assertEqual(self.texts(), [])
                 self.assertEqual(self.run_it(*self.TRIAL), 0, self.said)
-                self.assertEqual(len(self.texts()), 36)
+                self.assertEqual(len(self.texts()), 45)
                 self.another_folder()
                 self.assertRefused_after(*self.TRIAL, said="was started already")
 
@@ -1541,19 +1543,19 @@ class ApprovedTests(Runs):
         self.assertEqual(len(self.texts()), 8 + 4 + 2)
         self.assertIn("3 messages were broken off: en-order.2, en-questions.9, pt-BR-order.2", "\n".join(self.said))
         self.assertEqual(self.run_it(*self.TRIAL, resume=True, cause="he said: go on"), 0, self.said)
-        self.assertEqual(len(self.texts()), 36)
+        self.assertEqual(len(self.texts()), 45)
 
     def test_a_conversation_that_ends_early_is_not_played_again(self):
         self.shop.special[self.TALKS[0]["messages"][1]] = fake.other_model
         self.assertEqual(self.run_it(*self.TRIAL), 5, self.said)
         self.assertEqual(self.run_it(*self.TRIAL, resume=True, cause="seen"), 0, self.said)
-        self.assertEqual(len(self.texts()), 36 - 5)
-        self.assertIn("trial1-en-order is not played again: 31 of the 36 messages", "\n".join(self.said))
+        self.assertEqual(len(self.texts()), 45 - 5)
+        self.assertIn("trial1-en-order is not played again: 40 of the 45 messages", "\n".join(self.said))
         self.assertIn("en-order.6: not sent; here the order was to be placed", "\n".join(self.said))
 
     def test_no_message_is_sent_beyond_the_limit(self):
-        for limit, code in ((35, 4), (36, 0)):
-            with self.subTest(limit=limit), mock.patch.dict(agent_run.APPROVED, {agent_run.SHOP_ALONE: 36}):
+        for limit, code in ((44, 4), (45, 0)):
+            with self.subTest(limit=limit), mock.patch.dict(agent_run.APPROVED, {agent_run.SHOP_ALONE: 45}):
                 self.new_folder()
                 self.right()
                 play = agent_run.Runner.play
@@ -1573,7 +1575,7 @@ class ApprovedTests(Runs):
         path = self.folder / "more.json"
         path.write_text(json.dumps(trials))
         self.assertRefused_after("trials", path, said="nobody approved trials")
-        self.assertRefused_after("trials", path, approval=self.WORD, said="37 more: over 36")
+        self.assertRefused_after("trials", path, approval=self.WORD, said="46 more: over 45")
         self.assertEqual(self.texts(), [])
 
     def test_a_file_that_only_says_it_is_the_approved_trial_is_not(self):
@@ -1634,7 +1636,7 @@ class ApprovedTests(Runs):
         self.assertIn("en-order.6: about shop (not planned)", said)
         self.assertIn("en-order.5: about none (none, planned cart_order_address), ask none (none, planned which)", said)
         self.assertRegex(said, r"words not shown +\d+ replies whole, 1 from a sentence on")
-        self.assertRegex(said, r"shop alone +9 acted, 0 declared, 0 looked, 0 nothing left, of 36 replies")
+        self.assertRegex(said, r"shop alone +9 acted, 0 declared, 0 looked, 0 nothing left, of 45 replies")
 
     BATCH = ("batch", "--batches", 6, "--batch")
 
@@ -1763,7 +1765,7 @@ class ApprovedTests(Runs):
         self.assertEqual(len(self.texts()), 8 + 4 + 2)
         self.assertIn("3 messages were broken off: en-order.2, en-questions.9, pt-BR-order.2", "\n".join(self.said))
         self.assertEqual(self.run_it(*self.TRIAL, resume=True, cause="he said: go on"), 0, self.said)
-        self.assertEqual(len(self.texts()), 36)
+        self.assertEqual(len(self.texts()), 45)
 
     def test_the_transcript_says_whose_words_they_are_and_what_is_right(self):
         messages = self.TALKS[0]["messages"]

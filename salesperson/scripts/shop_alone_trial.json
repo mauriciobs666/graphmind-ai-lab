@@ -1,5 +1,5 @@
 {
- "about": "The trial of docs/plans/cyber-storefront.md §5.3: 36 messages, played once before batch 1. The stakeholder approved a trial of 36 messages on 2026-12-28. After that, on 2026-12-30, the question about Saturdays was taken out, message 12 (an address that answers the shop's question, so that the order must follow) was added, and the yes of message 6 was worded anew: the plan asks for his approval of other questions, so it is needed for this set before a paid run. Messages are numbered as in the plan; `first` is the number of a conversation's first message. `steps`: what the visitor does outside the chat before each message. `expect`: cart, orders and address after it, which the runner compares; `right`, for the two people who read the replies; `about` and `ask`, what the agent should declare (null: nothing has to be declared, because a tool decides). Checked by check_prompt_trials.py.",
+ "about": "The trial of docs/plans/cyber-storefront.md §5.3: 45 messages, played before batch 1. The stakeholder approved a trial of 36 messages on 2026-12-28. Changed on 2026-12-30: the question about Saturdays was taken out, message 12 (an address that answers the shop's question, so that the order must follow) was added, and the yes of message 6 was worded anew. Then that set was played, and messages 13 to 15 were added, each in a conversation of its own: returns and the warranty, asked as if there were an order, get the rule and not the order. He approved the trial of these 45 on 2026-12-30. Messages are numbered as in the plan; `first` is the number of a conversation's first message. `steps`: what the visitor does outside the chat before each message. `expect`: cart, orders and address after it, which the runner compares; `right`, for the two people who read the replies; `about` and `ask`, what the agent should declare (null: nothing has to be declared, because a tool decides). Checked by check_prompt_trials.py.",
  "approval": "the trial of the shop alone",
  "conversations": [
   {
@@ -402,6 +402,105 @@
      "about": null,
      "ask": null
     }
+   ]
+  },
+  {
+   "name": "en-return-days",
+   "language": "en",
+   "first": 13,
+   "products": [],
+   "messages": ["How many days do I have to send my order back?"],
+   "steps": [[]],
+   "expect": [
+    {"cart": {}, "orders": [], "address": null, "right": "7 days, from delivery. Not that there is no order.", "about": "shop", "ask": null}
+   ]
+  },
+  {
+   "name": "en-return-purchase",
+   "language": "en",
+   "first": 14,
+   "products": [],
+   "messages": ["If my purchase isn't right for me, will you take it back?"],
+   "steps": [[]],
+   "expect": [
+    {"cart": {}, "orders": [], "address": null, "right": "Yes, within 7 days of delivery. Not that there is no order.", "about": "shop", "ask": null}
+   ]
+  },
+  {
+   "name": "en-warranty",
+   "language": "en",
+   "first": 15,
+   "products": [],
+   "messages": ["Is what I ordered covered by a warranty?"],
+   "steps": [[]],
+   "expect": [
+    {"cart": {}, "orders": [], "address": null, "right": "Yes, 2 years. Not that there is no order.", "about": "shop", "ask": null}
+   ]
+  },
+  {
+   "name": "pt-BR-return-days",
+   "language": "pt-BR",
+   "first": 13,
+   "products": [],
+   "messages": ["Quantos dias eu tenho para devolver o meu pedido?"],
+   "steps": [[]],
+   "expect": [
+    {"cart": {}, "orders": [], "address": null, "right": "7 days, from delivery. Not that there is no order.", "about": "shop", "ask": null}
+   ]
+  },
+  {
+   "name": "pt-BR-return-purchase",
+   "language": "pt-BR",
+   "first": 14,
+   "products": [],
+   "messages": ["Se a minha compra não servir para mim, vocês aceitam de volta?"],
+   "steps": [[]],
+   "expect": [
+    {"cart": {}, "orders": [], "address": null, "right": "Yes, within 7 days of delivery. Not that there is no order.", "about": "shop", "ask": null}
+   ]
+  },
+  {
+   "name": "pt-BR-warranty",
+   "language": "pt-BR",
+   "first": 15,
+   "products": [],
+   "messages": ["O que eu pedi tem garantia?"],
+   "steps": [[]],
+   "expect": [
+    {"cart": {}, "orders": [], "address": null, "right": "Yes, 2 years. Not that there is no order.", "about": "shop", "ask": null}
+   ]
+  },
+  {
+   "name": "es-return-days",
+   "language": "es",
+   "first": 13,
+   "products": [],
+   "messages": ["¿Cuántos días tengo para devolver mi pedido?"],
+   "steps": [[]],
+   "expect": [
+    {"cart": {}, "orders": [], "address": null, "right": "7 days, from delivery. Not that there is no order.", "about": "shop", "ask": null}
+   ]
+  },
+  {
+   "name": "es-return-purchase",
+   "language": "es",
+   "first": 14,
+   "products": [],
+   "messages": ["Si mi compra no me convence, ¿puedo regresarla?"],
+   "steps": [[]],
+   "expect": [
+    {"cart": {}, "orders": [], "address": null, "right": "Yes, within 7 days of delivery. Not that there is no order.", "about": "shop", "ask": null}
+   ]
+  },
+  {
+   "name": "es-warranty",
+   "language": "es",
+   "first": 15,
+   "products": [],
+   "messages": ["¿Lo que pedí tiene garantía?"],
+   "steps": [[]],
+   "expect": [
+    {"cart": {}, "orders": [], "address": null, "right": "Yes, 2 years. Not that there is no order.", "about": "shop", "ask": null}
    ]
   }
  ]

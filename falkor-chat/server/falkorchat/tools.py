@@ -1121,7 +1121,8 @@ class ViewOrderTool:
                 "name": self.name,
                 "description": (
                     "View the customer's latest order: its products, quantities, amounts and "
-                    "status. It changes nothing and cancels nothing."
+                    "status. It changes nothing and cancels nothing. Not for returns or the "
+                    "warranty: those are shop rules."
                 ),
                 "parameters": {"type": "object", "properties": {}, "required": []},
             },

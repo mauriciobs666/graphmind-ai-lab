@@ -96,7 +96,47 @@ _NO_RULE = _any(
     r"\$|\b(?:cart|basket|address|carrinho|sacola|carrito|cesta|enderecos?|direccion)\b",
     r"\b(?:was|were|has been|have been|already|foi|foram|ja|fue|fueron|ya)\b"
     r"(?! deliver| entreg)",
+    r"\bhas shipped\b|\bon (?:its|the) way\b|\ba caminho\b|\ben camino\b",
     r"\b(?!(?:7|2)\b)\d+\b")
+# The same rule in words of giving back. "You" give it and "we" take it, never the other way round,
+# and where "we take" may also be read as "we took", only with a limit.
+_ORDER = (r"(?:(?:your|the|o seu|a sua|seu|sua|o|a|tu|su|el|la)"
+          r" (?:order|purchase|pedido|compra|orden))")
+_7_DAYS = r"(?:(?:up to|ate|hasta) )?(?:7|seven|sete|siete) (?:days|dias)\b"
+_GIVE = rf"(?:give|send|bring) (?:(?:it|{_ORDER}) back|back {_ORDER})\b"
+_TAKE = rf"(?:take|accept) (?:(?:it|{_ORDER}) back|back {_ORDER})\b"
+_MANDAR = (rf"(?:(?:mandar|enviar|trazer) (?:{_ORDER} de volta|de volta {_ORDER})"
+           r"|(?:manda|envia|traze)-l[oa] de volta)\b")
+_REGRESAR = (rf"(?:regresar(?:l[oa]| {_ORDER})"
+             rf"|(?:mandar|enviar|traer) (?:{_ORDER} de vuelta|de vuelta {_ORDER}))\b")
+_GIVES_BACK = _any(
+    rf"\byou (?:can|may) {_GIVE}",
+    rf"\bwe can {_TAKE}",
+    r"\b(?:can|may) be (?:given|taken|brought) back\b",
+    rf"\bwe {_TAKE}",
+    rf"\bwe(?:'ll| will) {_TAKE}[^.;]*\b{_7_DAYS}",
+    rf"\byou(?: have|'ve got) {_7_DAYS}[^.;]* to {_GIVE}",
+    rf"\bpode {_MANDAR}",
+    rf"\bpodemos (?:aceitar|receber) (?:{_ORDER} de volta|de volta {_ORDER})\b",
+    r"\bpode ser (?:mandad|enviad|trazid|aceit)[oa]? de volta\b",
+    rf"\baceita(?:mos)? (?:{_ORDER} de volta|de volta {_ORDER}) (?:(?:em |por )?ate|dentro de) {_7_DAYS}",
+    rf"\btem {_7_DAYS}[^.;]* para {_MANDAR}",
+    rf"\bpuedes? {_REGRESAR}",
+    r"\bse puede regresar\b(?! al?\b)|\bpuede ser regresad[oa]\b",
+    rf"\bpodemos (?:aceptar|recibir) (?:{_ORDER} de vuelta|de vuelta {_ORDER})\b",
+    rf"\bacepta(?:mos)? (?:{_ORDER} de vuelta|de vuelta {_ORDER}) (?:dentro de los|hasta) {_7_DAYS}",
+    rf"\btienes? {_7_DAYS}[^.;]* para {_REGRESAR}")
+# The time from which the 7 days count, unless it is dated: then it is news of this order.
+_DATED = r"(?! (?:tomorrow|today|on|in|amanha|hoje|em|na|no|manana|hoy|en|el)\b)"
+_AFTER = _any(
+    r"\b(?:after|once) (?:it|your order|your purchase)(?: arrives|(?: is|'s) delivered)\b" + _DATED,
+    r"\bdepois que (?:o (?:seu )?pedido|a (?:sua )?compra|ele|ela) (?:chegar|for entregue)\b" + _DATED,
+    rf"\bdespues de que llegue\b(?: (?:tu|el|la) (?:pedido|compra)\b{_DATED}|(?! (?:tu|la) ){_DATED})",
+    rf"\bdesde que te llega\b(?: tu (?:pedido|compra)\b{_DATED}|(?! tu ){_DATED})")
+# Beside such words also nothing of where this order is or what is in it.
+_ITS_STATE = _any(
+    r"\b(?:delivered|arriv\w+|entregue|entregad[oa]|cheg\w+|lleg\w+)\b",
+    r"\b(?:contains?|includes?|contem|inclui|contiene|incluye)\b")
 
 # ── what a sentence can say of the visitor's ─────────────────────────────────
 
@@ -126,6 +166,11 @@ _THING = _any(
     r"\b(?:order|ordered|ordering|you bought|(?:your|this|the) purchases?)\b",
     r"\b(?:pedido|pediu|pediste|pidio|pedir|comprou|compraste|encomenda|orden)\b",
     r"\b(?:sua|esta|essa|a sua|tu|su) compra\b")
+_RETURN_UNDER_WAY = _any(
+    # a return under way, and not "your return window"
+    r"\byour (?:return|refund) (?:is|was|has|will)\b"
+    r"|\b(?:sua devolucao|seu reembolso) (?:esta|foi|sera|vai|ja)\b"
+    r"|\b(?:tu|su) (?:devolucion|reembolso) (?:esta|fue|sera|va|ya)\b")
 _TOTAL = _any(
     r"\b(?:the|your|new|a|o|seu|novo|el|tu|su|nuevo) total\b"
     r"|\btotal (?:is|e|es|fica|comes|now|agora|ahora|with|com|con)\b|\bin total\b",
@@ -145,6 +190,7 @@ _CHANGE = _any(
     rf" (?:{_MAKE}|{_MADE}|adding|removing|placing|saving)\b",
     rf"\b(?:me|us) to (?:{_MAKE})\b|\b(?:shall|should|may|can) (?:i|we) (?:{_MAKE})\b"
     rf"|\b(?:been|is now|are now|was|were|got) (?:{_MADE})\b|\blike to (?:{_MAKE})\b",
+    r"\bwe(?:'ve| have)? refunded\b|\bgave back \$|\bdevolvemos \$|\bdevolvimos \$",
     r"\b(?:it|they)(?:'ll| will) be (?:sent|shipped|delivered)\b"
     r"|\b(?:vai|vao) ser (?:entregue|enviad)|\bsera[on]? (?:entreg|enviad)"
     r"|\bse (?:entregara|enviara)n?\b|\bte l[oa]s? (?:agrego|anado|pongo|quito|saco|sumo)\b",
@@ -192,7 +238,8 @@ def speaks(sentence: str) -> frozenset[str]:
     names one), `total`, `ship`, `change` (one made or offered), `has`. Empty if it does not."""
     text = _OTHER_SENSE.sub(" ", _IF_ORDER.sub("if_order", _plain(sentence)))
     found = {
-        "thing": _THING.search(_SHIPPING_RULE.sub(" ", text)),
+        "thing": _THING.search(_SHIPPING_RULE.sub(" ", text))
+        or (_RETURN_UNDER_WAY.search(text) and not _UNKNOWN.search(text)),
         "total": _TOTAL.search(text),
         "ship": _SHIPPING.search(text) and not _is_rule_on_shipping(text),
         "change": _CHANGE.search(text),
@@ -221,6 +268,8 @@ def _only_says_where(sentence: str) -> bool:
 def _is_rule_on_returns(text: str) -> bool:
     says_it = _MAY_RETURN.search(text) or (
         _RETURN_OR_WARRANTY.search(text) and _PERIOD.search(text))
+    if not says_it:
+        says_it = _GIVES_BACK.search(text) and not _ITS_STATE.search(_AFTER.sub(" ", text))
     return bool(says_it) and not _NO_RULE.search(text)
 
 
