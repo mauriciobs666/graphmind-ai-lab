@@ -131,3 +131,5 @@ None.
 2026-12-31 — If batch 1 has exactly one wrong cart change, run batches 2 to 6 without asking? → No, stop and ask with the case shown (AC-18).
 2026-12-31 — Batch 2 used up the limit of 2 wrong cart changes (the shop asked to add 1 when 2 were asked for): how to go on? → The shop's question names the number asked for, and all six batches run again from zero; batches 1 and 2 stay in the report and do not count (AC-18).
 2026-12-31 — After a clean batch 1 of that run, do batches 2 to 6 follow without asking? → Yes; exactly one wrong cart change in batch 1 still stops and asks (AC-18).
+2026-12-31 — Batch 1 of the new run had one wrong cart change (a yes answered with the same question): how to go on? → Correct it and the offer to add more of what was just added, then all six batches again from zero (AC-18).
+2026-12-31 — May the paid total cross the US$5 stop, and up to what? → Yes, up to US$6.
