@@ -189,7 +189,7 @@ Five runs, each with a server, a workspace and a test spending record of its own
 
 Who reads, what nobody may see, the reader test and the judges' prompt: note §10. What is a fault, and who decides: note §3. The commands with all their options, in order: `salesperson/README.md`, "Reading the agent's replies". Per batch and attempt:
 
-1. **Sheets** (`reading_sheets.py`). One seed for the whole run, chosen by whoever runs it, not told to the readers; a repeated batch 1 gets a new one. `--incomplete` only for the cases of note §10.
+1. **Sheets** (`reading_sheets.py`). One seed for the whole run, chosen by whoever runs it, not told to the readers; a run from zero gets a new one. `--incomplete` only for the cases of note §10.
 2. **Readers.** The coordinator gives each one a folder of its own with one language: sheet, marks file, `rules.md`. First and second read `SHEETS/first` and `/second`, the third `KEYS/chats` (conversations only). When the marks of part 1 are in, a *fresh* run of the same role gets `KEYS/part-2`, with the real replies that planted ones displaced. Each reader ends with `reading_compare.py check`.
 3. **The coordinator checks each transcript,** agent type and start prompt before the marks are used. If one fails, a new reader reads, and the old marks go to `compare` as `--replaced`; so does every other replaced reading.
 4. **Comparison** (`reading_compare.py compare`, with the third reader), then `readers --batches 1 … B` for the reader test. What it asks to be read again is read before the list is closed. A batch of questions only is left out of `--batches`.

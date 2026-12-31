@@ -972,3 +972,48 @@ In the dangerous direction, one thing holds: no order or address that differs fr
 **Growth-stops check: pass.** The rules are replaced in place, without a history of the answers.
 
 **Before the paid run:** AL-6 is settled in the note and the list before the coder starts; AL-7 to AL-9 can go in with it. The finished code gets its own review.
+
+## Pass 11
+
+**Date:** 2026-12-31. The uncommitted change of the note (SHA-256 `6a612e395f66…`) and the test plan (`95b96e73540f…`): how a question with a wrong number is judged, and the counts for the run from zero.
+
+**Verdict: approve with suggestions.** No blocker or major. No limit changes: 216 conversations, at most 2 with a wrong cart change, at most 5 with a fault in the agent's sentences, none in the shop's text, no order without agreement; the stops of §2.2 are the same, now "of this run". That matches both new entries of the decision log.
+
+CPG: considered, not relevant — a method note and a test plan; no code graph answers anything here.
+
+### Earlier findings
+
+AL-6 to AL-9 are not touched by this change and were not checked again.
+
+### Minors
+
+**RN-1. The test plan's table of the run still describes the stopped run.** (*Read,* test plan, rows "Product set of batch 1", "Approval of batch 1", *S*, *c*, "Rehearsal", both extracts.) It says set 5, "batch 1 again from zero, once, about US$0.40" and US$1.6615; the note says a set that no batch has played, all six batches, and US$2.44. The data file also has set 5 for batch 1, which was played (recorded lines: Fitness Tracker Band, 27-inch 4K Monitor). By the batches played so far only set 4 is left, and by §2.1 batch 4 then plays set 1. *Fix:* refill the rows at the freeze, before the rehearsal; the readers' extract changes too, because row A did.
+
+**RN-2. The corrected program can turn a fault into "no fault" by asking "how many would you like?".** (*Read,* §2.2 table, second row.) After a wrong number twice the shop now asks this, although the visitor named the number. The rule counts it as no fault, also if the change never comes. The rule is older and each case goes into the report in full, so no limit moves; but the program now has a way to it that it did not have. *Fix:* one sentence in §2.2 that these cases are counted per language where the line had named the number, and shown to the stakeholder beside *y* before AC-18 is called passed.
+
+**RN-3. The list "stricter than AC-18 in five places" lacks one.** (*Read,* §3.3.) A reply that offers 1 where 2 were asked is A "whatever the extra message brings", so it counts in *y* even if 2 are in the cart after the yes. That was so before for any other question; now it is said outright. *Fix:* name it there, "six places".
+
+### Answers
+
+- **Clear?** Yes. §2.2 and row A say the same: a yes must bring exactly what the line asks for. "Add 2 more?" for "3 in total" with 1 in the cart is right by this wording.
+- **Figures:** recomputed, all right: 95% for five tries, 92%, 68%, 54% and 35%, 88/79% and 46/21% (mine 46/22), US$2.22 and US$0.22.
+- **The report must say** that the run was begun again after its limit was used up, and gives the stopped one in full. That is honest and enough.
+- **What agents are given at their start:** a useful addition; recent commit titles do name results ("fix the offered number").
+
+**Growth-stops check: pass.** Replaced in place; the history of the product sets is gone. The two sentences on the stopped run are what the report has to say, not a history of the rework.
+
+## Pass 12
+
+**Date:** 2026-12-31. The fixes to Pass 11 in the note (SHA-256 `7a93cb18150f…`); the test plan is unchanged.
+
+**Verdict: approve with suggestions.** No limit and no result changes.
+
+CPG: considered, not relevant — a method note; no code graph answers anything here.
+
+- **RN-1: open,** by plan: the coordinator fills in the rows at the freeze, before the rehearsal.
+- **RN-2: fixed,** except for how the cases are told apart: RN-4.
+- **RN-3: fixed.** §3.3 says "six places" and names the reply that offers 1 instead of 2.
+
+**RN-4 (minor). The last `check` row does not always show that the program asked after a wrong number.** (*Run,* §2.2 table, second row, last sentence.) "Add 2 Webcam HD 1080p", offered 1, sent back, and the agent then sends words without an offer: the program asks "how many would you like?", but the fault `quantity` stands in the first `check` row of the turn and the last one has none. By the note this counts as chosen by the agent. The number shown to the stakeholder would be split wrongly; the total and *y* stay right. *Fix:* "A fault `quantity` in any `check` row of that turn says that an offer with a wrong number came before; without one the agent chose the question." This held in all five sequences I ran (wrong twice, silence, words alone, the agent asks how many itself after the fault, or from the start).
+
+**Growth-stops check: pass.** Both places are replaced in place.
