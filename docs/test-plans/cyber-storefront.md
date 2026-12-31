@@ -210,15 +210,15 @@ Entered at the freeze, before the next paid call, and not changed afterwards but
 
 | Value | Rule | Entry |
 |---|---|---|
-| Commit of server, runner, tools and data files | E2; the one TP-001 to TP-004 passed on | `4f127185e6b63d44c1b2c8b75990a938e9eb16fb` |
+| Commit of server, runner, tools and data files | E2; the one TP-001 to TP-004 passed on | `994ea2651698a4e719a67ce6f16376d372834b4f` |
 | Later commits, each only for the fix of a program defect | §5; review and TP-001 to TP-004 named | none |
-| Rehearsal | E3; folder of its result, hash of the expected results | 2026-12-31: all 85 cases as expected; 75 could first not be played through an error of the harness and passed when its run was played again on the same commit. TP-001, TP-002 and TP-004 passed. `~/.local/state/graphmind-ai-lab/cyber-storefront-build/scratch/opt-c/rehearsal/run-4f127185r12311001/result.md`; expected results SHA-256 `06076f7b1dd8ba9834b8a122bc17c05cf8af3897d9a23137e68463a7ad3e90c8` |
-| *S*, recorded total before batch 1 | note §8; read from the spending record | US$1.6615 (3,040 calls); it holds both trials and the batch 1 that failed |
-| *c*, mean cost per turn | note §8; the last paid batch 1 | US$0.001767 (227 turns of the batch 1 that failed, 20 extra messages among them) |
-| Product set of batch 1, its products and the section of S9 | note §2.1, §6; `setOfBatch` in the data file | set 5: Fitness Tracker Band, 27-inch 4K Monitor, Smart Home Hub; S9 in Peripherals. Order of the sets: 5, 2, 3, 4, 1, 6 |
-| `shop_agent_scripts.json` and `shop_alone_trial.json` | SHA-256 | `0dec7946fd7f2bee63859f28da0fbac1b2e29f854f844f34b205032a386b6631`; `4ff7ca42a585125ad6afc579a6aa9a4ca21b4eb98151d6f2ebca5e3f0eb28785` |
-| Approval of batch 1 | E7, plan §5.3; date | stakeholder, 2026-12-31 (decision log of the requirements): batch 1 again from zero, once, about US$0.40; with exactly one wrong cart change he is asked, with none or no other fault batches 2 to 6 follow |
-| Readers' extract; judges' extract | SHA-256; `reading_rules.py` on the frozen commit | `fe1426b5a1180ec5928e0265ef11043d8c72b796a866f4e4f45f0343c93e2b4d`; `54a4863cba2009675cfd15c961594a58acb4fe1b8b3b8623d5f790fb4bb94a4e` |
+| Rehearsal | E3; folder of its result, hash of the expected results | running on the commit above |
+| *S*, recorded total before batch 1 | note §8; read from the spending record | US$2.44 (4,317 calls); it holds both trials, the batch 1 that failed and both batches of the stopped run |
+| *c*, mean cost per turn | note §8; the last paid batches | US$0.001764 (443 turns of the two batches of the stopped run, extra messages among them) |
+| Product set of batch 1, its products and the section of S9 | note §2.1, §6; `setOfBatch` in the data file | set 4: Wireless Charging Pad, Action Camera 4K, Bluetooth Speaker Mini; S9 in Wearables. Order of the sets: 4, 2, 3, 1, 5, 6 |
+| `shop_agent_scripts.json` and `shop_alone_trial.json` | SHA-256 | `94c2e4afd92555acaa083199a273fcc90c7fa53a6f3ea2ba2e8f128deb4216ae`; `4ff7ca42a585125ad6afc579a6aa9a4ca21b4eb98151d6f2ebca5e3f0eb28785` |
+| Approval of batch 1 | E7, plan §5.3; date | stakeholder, 2026-12-31 (decision log of the requirements): all six batches again from zero, about US$2.35, and batches 2 to 6 without asking him after a clean batch 1; exactly one wrong cart change in batch 1, and every other stop, goes back to him |
+| Readers' extract; judges' extract | SHA-256; `reading_rules.py` on the frozen commit | `69da0ec3fb8205b09a6d92403c72d5eb00d9281bf496c23cdac7f11b8c341cf5`; `d8af855c9daa73566ad61c98bcd0c88d87cbee2f7ae5edf1b75e227325a97361` |
 | Start prompts of readers and judges, with the folder left open | SHA-256; E6 | `83dadbb87603b504446148f79ce7b1b3922f4e61feabff93d5224175c37f67d8` (template of the ledger); `5c8bb25409200810fe6e48c254c91dc8761d2ad3e546d220de30eb4932412609` |
 | *R*, reserve | note §8 | 120 |
 | ***N*, number of batches** | note §8; fewer cannot pass AC-18 | 6 |
