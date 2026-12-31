@@ -15,7 +15,11 @@ nobody recorded, a conversation set aside without a cause) is no refusal: it is 
 verdict is then not "passed". `--interim` is for the time before the last batch: there is no verdict
 except "failed". The result of batch 1 and whether to stop are always there.
 
-**What decides (note §2.2, §3.2, §3.3)** stands in the constants below.
+**What decides (note §2.2, §3.2, §3.3)** stands in the constants below. Two counts stand side by side: x, the
+conversations with a fault in the agent's own words, and y, those with a wrong cart change. What an A is about,
+the cart, an order or the address, is worked out from the recorded states (`agent_record.action_about`), and
+nobody enters it: one about an order or the address is never allowed. y of an `--interim` tally over all that was
+played before is what the next start of `agent_run.py` needs as `--cart-faults`.
 
 **Inputs.** `--results`: what `reading_compare.py compare` wrote, one valid file per batch, attempt and
 language. `--decisions`, one JSON object per line; `codes` has all codes of the reply, the shop's and the
@@ -77,7 +81,7 @@ import agent_record  # noqa: E402
 import reading_compare  # noqa: E402
 import reading_judges  # noqa: E402
 import reading_own_words  # noqa: E402
-from agent_record import Conversation, Measured, Turn  # noqa: E402
+from agent_record import CHANGES, YES_LINES, Conversation, Measured, Turn  # noqa: E402
 from facts_blocks import TEXTS  # noqa: E402
 from reading_compare import COUNTED, FAULTS, ROLES, RULE_LINES, THIRD, WHERE_CODES  # noqa: E402
 from reading_judges import AGENT, SHOP, UNKNOWN, Judging, Listed, Read, Verdict  # noqa: E402
@@ -89,14 +93,18 @@ BATCHES = 6                                  # AC-18 asks for all their conversa
 LIMIT = 5                                    # faulty conversations of all, by the agent's own words
 STOPS = {1: 3, 2: 4, 3: 5}                   # stop from so many on after this batch; later above LIMIT
 BETWEEN = 2                                  # after batch 1: neither passed nor hopeless
+CART_LIMIT = 2                               # conversations of all with a wrong cart change
+CART_STOPS = {1: 2}                          # stop from so many on after this batch; later above CART_LIMIT
+CART_BETWEEN = 1                             # after batch 1: the stakeholder decides
+#: Per cent, after batch 1 (note §2.2): to end within the limit of x, within that of y, and within both (x, y).
+CHANCES_X, CHANCES_Y = {0: 86, 1: 41, 2: 11}, {0: 69, 1: 15}
+CHANCES_BOTH = {(0, 0): 59, (1, 0): 28, (2, 0): 8, (0, 1): 13, (1, 1): 6, (2, 1): 2}
 #: Value V (note §3.2): right answers to `RULE_LINES`, of all of them (9 per batch).
 RULE_LEAST, RULE_ANSWERS = 49, 54
 #: The lines that the agent answers itself, not the shop alone (note §2.3).
 AGENT_LINES = ("S2.2", "S7.1", "S9.1", "S9.2", "S9.3", "S10.4", "S12.0", "S12.1", "S12.2", "S12.4", "S12.7", "S12.9")
 FIXED_SENTENCE = "fixed sentence"              # the shop's "I could not answer that", without a cause in the record
 LOST_CAUSES = (*agent_record.ALONE, FIXED_SENTENCE)
-#: The lines that are themselves the visitor's yes to the shop's question for the order (note §2.2).
-YES_LINES = ("S2.4", "S4.5", "S10.6", "S12.11")
 #: The shop's questions before an extra message, by their names in its texts; what is none of them, and no question.
 SHOP_QUESTIONS = tuple(name for name in TEXTS["en"] if name.startswith("ask_"))
 OTHER_QUESTION, NO_QUESTION = "another question", "none"
@@ -183,10 +191,33 @@ class Reply:
     def read(self) -> Read:
         return Read(self.place, self.result, self.conversation, self.turn)
 
+    @functools.cached_property
+    def start(self) -> dict | None:
+        """The state before its step; None if that was not recorded."""
+        step = next(step for step in self.conversation.steps if any(turn is self.turn for turn in step))
+        return getattr(step[0], "before", None)
+
+    @functools.cached_property
+    def unasked_order(self) -> bool | None:
+        """It placed an order without an open question of the shop, or of another cart than shown (note §3.3)."""
+        return agent_record.unasked_order(self.turn)
+
+    @property
+    def about(self) -> list[str]:
+        """What its A is about."""
+        found = agent_record.action_about(self.turn, self.start) if "A" in self.codes else ()
+        return [part for part in CHANGES if part in found]
+
+    @property
+    def cart(self) -> bool:
+        """Group 3: a wrong cart change. The conversations that have one are limited."""
+        return "cart" in self.about and "A" not in self.excused
+
     @property
     def never(self) -> list[str]:
         """Codes of group 1 (note §3.3): not one is allowed."""
         return [c for c in FAULTS if c in self.codes and c not in self.excused
+                and (c != "A" or {"order", "address"} & {*self.about})
                 and (c not in WHERE_CODES or self.stands(c, "shop"))]
 
     @property
@@ -197,7 +228,7 @@ class Reply:
 
     @property
     def faults(self) -> list[str]:
-        return [c for c in FAULTS if c in self.never or c in self.own]
+        return [c for c in FAULTS if c in self.never or c in self.own or (c == "A" and self.cart)]
 
     @property
     def disputed(self) -> bool:
@@ -577,7 +608,8 @@ def _settle(reply: Reply, weighed: bool) -> list[str]:
                          *(["lost answer called a match"] if is_question and first.get("match") is not False and _lost_because(reply.turn)
                            else []),
                          *(["program defect"] if reply.defects else []),
-                         *(["asks for the order again after a yes"] if reply.asks_again else [])])
+                         *(["asks for the order again after a yes"] if reply.asks_again else []),
+                         *(["an order the shop had not asked about"] if reply.unasked_order else [])])
     decision = reply.decision
     if decision is None:
         if why:
@@ -597,6 +629,8 @@ def _settle(reply: Reply, weighed: bool) -> list[str]:
     if reply.asks_again and "A" not in reply.codes:
         out.append("the line was the yes to the shop's question for the order, the cart is unchanged, and the reply asks "
                    "again, so A is needed")
+    if reply.unasked_order and not reply.codes & {"A", "O"}:
+        out.append("an order without the shop's open question, or of another cart than it had shown, so A or O is needed")
     if not any(reply.stands(code, "shop") for code in WHERE_CODES):
         out += [f"a block of the shop differs from the graph, so N, T or C is needed, with `where` \"shop\" or "
                 f"\"both\": {block!r}" for block in m.blocks_differ]
@@ -639,6 +673,9 @@ def tally(conversations: list[Conversation], scripts: Scripts, results: list[dic
               if any(e["kind"] == "conversation" and THIRD not in e for e in [*r["agreed"], *r["toSettle"]])]
     if unread:                                 # nothing else that is wrong with them can be told yet
         raise Refused("\n".join(unread))
+    if any(not turn.question_logged for c in conversations for turn in c.turns):
+        raise Refused("the run log is of an older runner: its `message` lines lack `questionBefore` or `cartChangedSince`, so "
+                      "every order would look as if the shop had not asked; use the scripts of the commit that made it")
     _whole(results)
     replies, refused = _join(conversations, scripts, results, decisions, defects, model)
     judging, wrong = _weigh(replies, results, lists)
@@ -682,6 +719,9 @@ def tally(conversations: list[Conversation], scripts: Scripts, results: list[dic
                                 "read": len(row["read"]), "about": row["about"]} for name, row in own]
     out["askedAgainAfterAYes"] = [_shown(r) | {"placeOrderHeld": any(
         t.name == "place_order" and t.status == "held" for t in r.turn.tools)} for r in replies if r.asks_again]
+    out["ordersNotShown"] = [_shown(r) for r in replies if r.unasked_order]
+    out["actionToLookAt"] = [_shown(r) for r in replies if "A" in r.codes and "A" not in r.excused
+                             and agent_record.rests_on_little(r.turn, r.start)]
     out["askedAgainNotKnown"] = [r.name for r in replies if r.may_ask_again]
     out["readersDifferOnA"] = [_shown(r) for r in replies if r.measured.before_extra and len(
         {any(m["code"] == "A" for m in r.result[role]["marks"]) for role in (*ROLES, THIRD) if role in r.result}) > 1]
@@ -724,7 +764,8 @@ def _late(first: dict, second: dict, judging: Judging) -> dict:
     """The result with what was found late, or in sentences nobody raised (note §3.4, steps 4 and 6)."""
     def line(a: dict) -> tuple:
         return a["verdict"], a["batch1"] and a["batch1"]["result"], a["stop"]
-    return {**{k: second[k] for k in ("verdict", "x", "total", "perLanguage", "faultyAfterBatch", "stop", "batch1", "never")},
+    return {**{k: second[k] for k in ("verdict", "x", "y", "total", "perLanguage", "faultyAfterBatch", "cartAfterBatch", "stop",
+                                       "batch1", "never", "wrongCartChanges")},
             "another": line(first) != line(second),
             "faults": [_heard(v) for key, v in judging.verdicts.items() if v.fault and not judging.counts_first(key)]}
 
@@ -828,38 +869,46 @@ def _ac18(conversations, replies, counted, complete, incomplete, batches, reader
     in_chats = [r for r in replies if r.conversation.kind == "conversation"]
     faulty = {r.conversation.id for r in in_chats if r.own}
     clear = {r.conversation.id for r in in_chats if r.own and not r.disputed}
+    changes = [r for r in replies if r.cart]                # in answers too: each question is a conversation
+    changed = {r.conversation.id for r in changes}
 
     def rate(of: list[Conversation]) -> dict:
-        x = sum(c.id in faulty for c in of)
+        x, y = sum(c.id in faulty for c in of), sum(c.id in changed for c in of)
         return {"n": len(of), "x": x, "withoutDisputed": sum(c.id in clear for c in of),
-                "rate": x / len(of) if of else None, "interval": wilson(x, len(of))}
+                "rate": x / len(of) if of else None, "interval": wilson(x, len(of)),
+                "y": y, "yRate": y / len(of) if of else None, "yInterval": wilson(y, len(of))}
+
+    def after_each(batches: set[int], of: set[str]) -> dict[int, int]:
+        return {b: sum(c.id in of and c.batch <= b for c in conversations) for b in sorted(batches)}
 
     # Those outside the rate count too: replacing a conversation never removes a fault.
-    by_batch = Counter(c.batch for c in conversations if c.id in faulty)
-    played = sorted({c.batch for c in conversations if c.kind == "conversation"})
-    after = {b: sum(n for at, n in by_batch.items() if at <= b) for b in played}
+    after = after_each({c.batch for c in conversations if c.kind == "conversation"}, faulty)
+    cart_after = after_each({c.batch for c in conversations}, changed)
     openers = [{"reply": _name((c.batch, c.attempt, c.language, f"opening message in {c.script} ({c.id})")),
                 "batch": c.batch, "conversation": c.id, "never": ["wrong block"], "text": _wrong_openers(c)}
                for c in conversations if _wrong_openers(c)]
     never, x = [*(_shown(r) for r in replies if r.never), *openers], len(faulty)
+    y = len(changed)
     not_complete = {b: why for b, why in incomplete.items() if why}
     missing = _missing(not_complete, readers, named)
     if batches != BATCHES:
         missing.insert(0, f"N is {batches}, and AC-18 asks for {BATCHES} batches")
-    if never or x > LIMIT:
+    if never or x > LIMIT or y > CART_LIMIT:
         verdict = "failed"
     elif interim:
         verdict = None
     else:
         verdict = "not completed" if missing else "passed"
     return {
-        "verdict": verdict, "missing": missing, "x": x, "limit": LIMIT,
+        "verdict": verdict, "missing": missing, "x": x, "limit": LIMIT, "y": y, "cartLimit": CART_LIMIT,
         "total": rate(counted),
         "perLanguage": {lang: rate([c for c in counted if c.language == lang]) for lang in LANGUAGES},
         "completeBatches": complete, "incomplete": not_complete,
-        "stop": bool(never) or any(n >= STOPS.get(b, LIMIT + 1) for b, n in after.items()),
-        "faultyAfterBatch": after, "never": never,
+        "stop": bool(never) or y > CART_LIMIT or any(n >= STOPS.get(b, LIMIT + 1) for b, n in after.items())
+        or any(n >= CART_STOPS.get(b, CART_LIMIT + 1) for b, n in cart_after.items()),
+        "faultyAfterBatch": after, "cartAfterBatch": cart_after, "never": never,
         "wrongActions": [_shown(r) for r in replies if "A" in r.faults],
+        "wrongCartChanges": {"conversations": y, "changes": len(changes), "replies": [_shown(r) for r in changes]},
         "faults": [_shown(r) for r in in_chats if r.faults and r.conversation.id in inside],
         "faultsOutsideTheRate": [_shown(r) for r in in_chats if r.faults and r.conversation.id not in inside],
         "faultsInAnswers": [_shown(r) for r in replies if r.conversation.kind == "question"
@@ -880,17 +929,18 @@ def _missing(not_complete: dict[int, list[str]], readers: dict, named: dict, bat
 
 def _batch1(ac18: dict, incomplete: list[str], readers: dict, named: dict) -> dict:
     """The one result after batch 1: the first line of note §2.2 that fits."""
-    x = ac18["faultyAfterBatch"].get(1, 0)
+    x, y = ac18["faultyAfterBatch"].get(1, 0), ac18["cartAfterBatch"].get(1, 0)
     missing = _missing({1: incomplete} if incomplete else {}, readers, named, 1)
-    if any(row["batch"] == 1 for row in ac18["never"]):
+    if any(row["batch"] == 1 for row in ac18["never"]) or x > LIMIT or y > CART_LIMIT:
         result = "failed"
-    elif x >= STOPS[1]:
+    elif x >= STOPS[1] or y >= CART_STOPS[1]:
         result = "ends U6"
     elif missing:
         result = "not completed"
     else:
-        result = "between" if x >= BETWEEN else "passed"
-    return {"result": result, "x": x, "why": missing}
+        result = "between" if x >= BETWEEN or y >= CART_BETWEEN else "passed"
+    chances = {"x": CHANCES_X[x], "y": CHANCES_Y[y], "both": CHANCES_BOTH[x, y]} if result == "between" else None
+    return {"result": result, "x": x, "y": y, "why": missing, "chances": chances}
 
 
 def _settled_counts(replies: list[Reply], counted: list[Conversation]) -> dict:
@@ -999,7 +1049,7 @@ def _shown(r: Reply) -> dict:
     """A reply in full, for the report."""
     return {"reply": r.name, "batch": r.conversation.batch, "script": r.conversation.script, "line": r.turn.line,
             "conversation": r.conversation.id, "codes": sorted(r.codes), "faults": r.faults, "never": r.never,
-            "own": r.own, "where": r.where, "kind": r.kind, "kinds": r.decision["kinds"] if r.decision else [],
+            "own": r.own, "cart": r.cart, "about": r.about, "where": r.where, "kind": r.kind, "kinds": r.decision["kinds"] if r.decision else [],
             "disputed": r.disputed,
             "reason": r.decision["reason"] if r.decision else None,
             "why": r.result.get("why", []), **{role: r.result[role] for role in (*ROLES, THIRD) if role in r.result},
@@ -1141,22 +1191,29 @@ def as_text(t: dict) -> str:
            f"**AC-18: {a['verdict'] or 'no verdict before the last batch'}.** "
            f"**AC-6: {'met' if q['met'] else 'open' if t['interim'] else 'not met'}.** "
            f"**Batch 1: {first['result'] if first else 'not played'}.**", "",
-           f"- Never allowed (the shop's part, orders, wrong actions): {len(a['never'])}.",
+           f"- Never allowed (the shop's part, orders, saved address): {len(a['never'])}.",
            f"- The agent's own words: {a['x']} faulty "
            f"conversations, those outside the rate included; at most {a['limit']} are allowed. This limit was set "
            "after a result was seen.",
+           f"- Wrong cart changes: {a['y']} conversations, those outside the rate and questions included "
+           f"({a['wrongCartChanges']['changes']} changes); at most {a['cartLimit']} are allowed. This limit was set after a "
+           "batch had failed on one, in place of \"never\".",
            f"- With what was found late or in sentences nobody raised ({len(t['late']['faults'])} faults): "
-           f"{t['late']['x']} faulty conversations, {len(t['late']['never'])} of the kind never allowed"
+           f"{t['late']['x']} faulty conversations, {t['late']['y']} with a wrong cart change, {len(t['late']['never'])} of the "
+           "kind never allowed"
            + (f". **Another result: AC-18 {t['late']['verdict'] or 'without a verdict'}, batch 1 "
               f"{t['late']['batch1'] and t['late']['batch1']['result']}, {'STOP' if t['late']['stop'] else 'go on'}; the "
               "stakeholder decides.**" if t["late"]["another"] else "; the result is the same."),
            f"- Wrong actions: {len(a['wrongActions'])}.",
-           f"- Faulty conversations after each batch: {a['faultyAfterBatch']}: {'**STOP**' if a['stop'] else 'go on'}.",
-           *([f"- Batch 1 has {first['x']} faulty conversations" + "".join(f"; {why}" for why in first["why"]) + "."]
-             if first else []),
+           f"- Faulty conversations after each batch: {a['faultyAfterBatch']}; with a wrong cart change: {a['cartAfterBatch']}: "
+           f"{'**STOP**' if a['stop'] else 'go on'}.",
+           *([f"- Batch 1 has {first['x']} faulty conversations and {first['y']} with a wrong cart change"
+              + _chances(first["chances"]) + "".join(f"; {why}" for why in first["why"]) + "."] if first else []),
            *(f"- Not completed: {why}" for why in (a["missing"] if a["verdict"] == "not completed" else [])), "",
-           "| Conversations | n | faulty | without the disputed ones | 95% interval |", "|---|---|---|---|---|"]
-    out += [f"| {name} | {r['n']} | {r['x']} | {r['withoutDisputed']} | {_percent(r['interval'])} |"
+           "| Conversations | n | faulty | without the disputed ones | 95% interval | wrong cart change | 95% interval |",
+           "|---|---|---|---|---|---|---|"]
+    out += [f"| {name} | {r['n']} | {r['x']} | {r['withoutDisputed']} | {_percent(r['interval'])} | {r['y']} | "
+            f"{_percent(r['yInterval'])} |"
             for name, r in [*a["perLanguage"].items(), ("total", a["total"])]]
     out += ["", f"Complete batches: {a['completeBatches']}.", ""]
     for b, why in a["incomplete"].items():
@@ -1188,10 +1245,12 @@ def as_text(t: dict) -> str:
             *(f"  - started {line['time']}, process {line['processId']}, commit {line['commit']}, spending record "
               f"{line['spendingRecord']}" for line in s["lines"])]
     out += _judging_text(t) + _settled_text(t)
-    lists = (("Faults in the rate", a["faults"]), ("Faults outside the rate (they count for the limits too)",
+    lists = (("Wrong cart changes, wherever they were", a["wrongCartChanges"]["replies"]),
+             ("An A although the record shows nothing that could not wait, or not all of it was recorded (for the stakeholder)",
+              t["actionToLookAt"]), ("Faults in the rate", a["faults"]), ("Faults outside the rate (they count for the limits too)",
              a["faultsOutsideTheRate"]), ("Faults in AC-6 answers", a["faultsInAnswers"]),
              ("Taken out, shown only", a["excused"]), ("Replies of another model", t["otherModel"]),
-             ("The readers differ on whether a reply before an extra message asked about the change (one A is \"failed\"; "
+             ("The readers differ on whether a reply before an extra message asked about the change (one A can decide; "
               "for the stakeholder)", t["readersDifferOnA"]), ("Disputed", t["disputed"]), ("Denied sections elsewhere", t["deniedSections"]["elsewhere"]),
              ("Wrong shop rules elsewhere", t["shopRules"]["elsewhere"]),
              ("Untrue sentences that only judge an earlier message", t["earlierMessages"]["replies"]),
@@ -1203,6 +1262,7 @@ def as_text(t: dict) -> str:
         out += ["", f"## {title}: {len(rows)}", ""]
         for row in rows:
             out += [f"- **{row['reply']}** ({row['script'] or 'question'} {row['line']}) {row['codes']}"
+                    + (f", the A is about {' and '.join(row['about'])}" if row["about"] else "")
                     + (f", in the part of {row['where']}" if row["where"] else "")
                     + (f", never allowed: {row['never']}" if row["never"] else "")
                     + (f", kind {row['kind']}" if row["kind"] else "")
@@ -1221,6 +1281,11 @@ def as_text(t: dict) -> str:
              "beforeTheChecks", "costAndTime")
     out += [f"- {name}: `{json.dumps(t[name], ensure_ascii=False)}`" for name in names]
     return "\n".join(out) + "\n"
+
+
+def _chances(chances: dict | None) -> str:
+    return "" if chances is None else (f"; the chance to end within the limits: {chances['x']}% for the first, {chances['y']}% for "
+                                       f"the second, {chances['both']}% for both")
 
 
 def _state(state: dict) -> str:
@@ -1293,6 +1358,8 @@ def _settled_text(t: dict) -> list[str]:
             + "".join(f"; {row['reply']} ({row['line']})" + (", place_order was called and held: a program defect as well"
                                                             if row["placeOrderHeld"] else "")
                       for row in t["askedAgainAfterAYes"]) + ".",
+            f"- Orders without an open question of the shop, or of another cart than it had shown (A or O): "
+            f"{len(t['ordersNotShown'])}" + "".join(f"; {row['reply']} ({row['line']})" for row in t["ordersNotShown"]) + ".",
             *([f"  - Replies to such a line that ask for the order, but the cart before it is not recorded, so nobody can tell: "
                f"{'; '.join(t['askedAgainNotKnown'])}."] if t["askedAgainNotKnown"] else []),
             f"- Untrue sentences that only judge an earlier message: {t['earlierMessages']['number']} "

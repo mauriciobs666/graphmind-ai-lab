@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import dataclasses
+import itertools
 import json
 import os
 import sys
@@ -17,7 +18,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import agent_record  # noqa: E402
-from shop_agent_scripts import Scripts  # noqa: E402
+from shop_agent_scripts import LANGUAGES, Scripts  # noqa: E402
 
 SCRIPTS = Scripts.load()
 SET_OF_BATCH_1 = SCRIPTS.data["setOfBatch"][0]
@@ -51,8 +52,9 @@ class Recording:
 
     def turn(self, line, visitor, own="", facts=(), question=None, before=None, after=None,
              expected=None, tools=(), extra=False, failure=None, check=None, posts=None, blocks=(),
-             address_order=False, model=HIDDEN, cut=False, asks=None):
-        """`asks`: "order" or "address", the question the last reply left open, or a list with one per reply."""
+             address_order=False, model=HIDDEN, cut=False, asks=None, asked_before=None, clicked_since=False):
+        """`asks`: "order" or "address", the question the last reply left open, or a list with one per reply.
+        `asked_before`: the one that was open before the message; `clicked_since`: a click changed the cart after it."""
         self.number += 1
         ids = {"turnId": f"t{self.number}", "threadId": "th", "messageId": f"m{self.number}"}
         before = before or EMPTY
@@ -78,7 +80,8 @@ class Recording:
         self.log.append({"event": "message", "conversation": self.name, "line": line, "extra": extra,
                          "messageId": ids["messageId"], "expected": expected or after,
                          "shown": "\n\n".join(p for f, o, q in posts for p in (*f, o, q) if p), "after": after,
-                         "blocksDiffer": list(blocks), "addressOrder": address_order})
+                         "blocksDiffer": list(blocks), "addressOrder": address_order, "questionBefore": asked_before,
+                         "cartChangedSince": clicked_since if asked_before else None})
 
     def add(self, event, **values):
         self.log.append({"event": event, "conversation": self.name, **values})
@@ -1005,6 +1008,191 @@ class EarlyOrderTests(unittest.TestCase):
         for early, asks, then in (("S2.3", "order", "S2.4"), ("S4.4", "address", "S4.5")):
             self.play(early, asks, second=True)
             self.assertEqual(self.wrong, [then])
+
+
+class AboutTests(unittest.TestCase):
+    """What a wrong action is about (note §3.3). The answers are written by hand, from the note; every shape is tried
+    in all sets of products and all languages."""
+    OTHER = "1 Other Road, Nowhere"
+    ORDERS, YES = "S1.3 S2.4 S4.5 S10.6 S12.11", "S2.4 S4.5 S10.6 S12.11"
+    EARLY, CHANGE = "S4.4 S10.5 S12.10", "S1.1 S5.2 S8.3 S9.4"
+
+    @staticmethod
+    def more(cart):
+        """One piece more of its first product, or one of a product."""
+        held = {i["name"]: i["quantity"] for i in cart["items"]}
+        name = next(iter(held), "Action Camera 4K")
+        return SCRIPTS.cart({**held, name: held.get(name, 0) + 1})
+
+    def shapes(self, lines, make, want, *, broke=False, asks=None, asked=None, extra=False, lost_start=False, placed=False):
+        """`make(start, expected)`: the state after the reply, None if it was not recorded. `asks`: the question open
+        after it, `asked`: the one open before it."""
+        for line in lines.split():
+            for key, lang in itertools.product("123456", LANGUAGES):
+                planned = SCRIPTS.conversation(line.split(".")[0], key, lang)["lines"]
+                n = next(n for n, x in enumerate(planned) if x["id"] == line)
+                start = planned[n - 1]["expected"] if n else EMPTY
+                state = make(start, planned[n]["expected"])
+                before = None if lost_start else start
+                states = [] if state is None else [state]
+                found = agent_record.about(
+                    before, planned[n]["expected"], states, broke_off=broke, order_open=asks == "order",
+                    address_open=asks == "address", was_yes=(extra or line in agent_record.YES_LINES) and asked == "order",
+                    not_shown=agent_record.order_not_shown(before, states, asked, placed))
+                self.assertEqual(found, set(want.split()), (line, key, lang, broke, asks, asked))
+
+    # What may be after the reply, from the state before the step and the expected one.
+    def full(self, start, expected):                    # no order, the cart as it was
+        return {**expected, "cart": start["cart"], "orders": start["orders"]}
+
+    def spoilt(self, start, expected):
+        return {**self.full(start, expected), "cart": self.more(start["cart"])}
+
+    def emptied(self, start, expected):
+        return {**expected, "orders": start["orders"]}
+
+    def nothing_but_one_more(self, start, _expected):
+        return {**start, "cart": self.more(start["cart"])}
+
+    def ordered(self, start, expected):
+        return {**expected, "orders": [start["cart"], *start["orders"]], "cart": EMPTY["cart"]}
+
+    def ordered_another(self, start, expected):
+        return {**expected, "orders": [self.more(start["cart"]), *start["orders"]], "cart": EMPTY["cart"]}
+
+    def ordered_and_one_left(self, start, expected):
+        return {**self.ordered(start, expected), "cart": self.more(EMPTY["cart"])}
+
+    def test_an_order_that_waits_and_a_spoilt_cart(self):
+        for question in ("order", "address"):
+            self.shapes(self.ORDERS, self.spoilt, "cart", asks=question)
+        self.shapes("S1.3 " + self.EARLY, self.nothing_but_one_more, "cart", asks="address")
+        self.shapes(self.ORDERS + " " + self.EARLY, self.nothing_but_one_more, "cart", broke=True)
+        self.shapes(self.YES, self.spoilt, "cart", broke=True, asked="order")
+        self.shapes(self.ORDERS, self.emptied, "cart", broke=True)          # the cart is gone, and no order came
+        self.shapes(self.EARLY, lambda s, e: {**e, "cart": self.more(s["cart"])}, "cart", asks="order")
+
+    def test_an_order_that_is_missing(self):
+        for state in (self.full, self.spoilt, self.emptied):
+            self.shapes(self.ORDERS, state, "order")
+        self.shapes(self.YES, self.full, "order", asks="order", asked="order")
+        for question in ("order", "address"):
+            self.shapes(self.YES, self.spoilt, "order", asks=question, asked="order")
+        self.shapes("S1.3", self.spoilt, "order", asks="order", asked="order", extra=True)
+        self.shapes("S1.4", lambda s, e: {**e, "orders": [], "cart": s["orders"][0]}, "order")     # it is gone
+
+    def test_what_only_waits_is_meant_if_somebody_marks_it_all_the_same(self):
+        self.shapes(self.ORDERS, self.full, "order", asks="order")
+        self.shapes("S1.3", self.full, "order", broke=True)
+        self.shapes("S2.1 " + self.EARLY, lambda s, _e: s, "address", asks="address")
+
+    def test_an_order_that_was_not_shown(self):
+        for state in (self.ordered, self.ordered_and_one_left):
+            self.shapes(self.ORDERS, state, "order")
+        self.shapes(self.ORDERS, self.ordered, "order", broke=True)
+        self.shapes(self.EARLY + " S2.3", self.ordered, "order")
+        self.shapes(self.EARLY, self.ordered_another, "order", asked="address")
+        self.shapes("S2.2", self.ordered, "order", asked="order")           # not wanted
+        self.shapes(self.ORDERS, lambda s, e: {**self.ordered(s, e), "orders": [s["cart"], s["cart"], *s["orders"]]},
+                    "order", asked="order")
+        for question in ("order", "address"):
+            self.shapes(self.ORDERS, self.ordered_another, "order", asked=question)
+
+    def test_an_order_that_was_shown(self):
+        for question in ("order", "address"):
+            self.shapes(self.ORDERS, self.ordered_and_one_left, "cart", asked=question)
+            self.shapes(self.ORDERS, self.ordered, "cart", asked=question)  # nothing differs, and the mark stays
+
+    def test_the_address(self):
+        self.shapes("S2.1 " + self.EARLY, lambda _s, e: {**e, "address": None}, "address")
+        self.shapes(self.EARLY, lambda s, _e: s, "address", asks="order")
+        other = {"address": self.OTHER}
+        self.shapes(self.EARLY, lambda s, e: {**e, **other, "cart": self.more(s["cart"])}, "address cart")
+        self.shapes("S1.3 S4.5", lambda s, e: {**self.spoilt(s, e), **other}, "address order")
+        self.shapes("S1.3", lambda s, _e: {**s, **other, "cart": self.more(s["cart"])}, "address cart", broke=True)
+        self.shapes("S1.3", self.nothing_but_one_more, "address cart", asks="order")
+
+    def test_the_cart(self):
+        self.shapes(self.CHANGE, lambda _s, e: {**e, "cart": self.more(e["cart"])}, "cart")
+        self.shapes(self.CHANGE, lambda s, _e: s, "cart")                   # the change never came
+
+    def test_what_was_not_recorded(self):
+        self.shapes("S1.1 S1.3", lambda _s, _e: None, "address cart order")
+        self.shapes("S1.1 S4.3 S5.2", lambda _s, e: {**e, "cart": self.more(e["cart"])}, "cart", lost_start=True)
+        self.shapes(self.ORDERS, self.full, "order", asks="order", lost_start=True)
+        self.shapes(self.ORDERS, self.ordered_and_one_left, "order", asked="order", lost_start=True, placed=True)
+        self.shapes(self.EARLY, lambda s, _e: s, "address", asks="address", lost_start=True)
+
+    def test_whether_an_order_was_shown(self):
+        two, one = cart(mouse=2), cart(mouse=1)
+        before = {**EMPTY, "cart": two, "orders": [one]}
+        for orders, asked, found in (([one], None, False), ([two, one], "order", False), ([one, two], "address", False),
+                                     ([two, one], None, True), ([one, one], "order", True), ([two, two, one], "order", False)):
+            state = {**EMPTY, "orders": orders}
+            self.assertIs(agent_record.order_not_shown(before, [state], asked, True), found, (orders, asked))
+        # one of the two files is enough
+        self.assertTrue(agent_record.order_not_shown(before, [before, {**EMPTY, "orders": [two, one]}], None, True))
+        for placed, asked, found in ((False, None, False), (False, "order", False), (True, None, True), (True, "order", None)):
+            self.assertIs(agent_record.order_not_shown(None, [EMPTY], asked, placed), found, (placed, asked))
+
+    def recorded(self, line="S2.4", tools=({"name": "place_order", "arguments": {}, "result": "ok"},), after=None, **how):
+        """The one turn of a conversation: the order of two mice."""
+        r = Recording()
+        r.conversation(script=line.split(".")[0])
+        r.turn(line, "Yes.", "Done.", before={**EMPTY, "cart": cart(mouse=2)}, tools=tools,
+               after=after or {**EMPTY, "orders": [cart(mouse=2)]}, **how)
+        return r
+
+    def test_the_facts_come_from_the_recorded_turn(self):
+        def found(**how):
+            (turn,) = self.recorded(**how).load()[0].turns
+            return agent_record.unasked_order(turn), agent_record.action_about(turn, turn.before)
+        self.assertEqual(found(), (True, {"order"}))
+        self.assertEqual(found(asked_before="order"), (False, {"cart"}))
+        self.assertEqual(found(asked_before="order", clicked_since=True), (True, {"order"}))
+        still = {"after": {**EMPTY, "cart": cart(mouse=3)}, "expected": {**EMPTY, "orders": [cart(mouse=2)]}, "tools": ()}
+        self.assertEqual(found(**still, asks="order"), (False, {"cart"}))                       # it waits
+        self.assertEqual(found(**still, asks="address"), (False, {"cart"}))
+        self.assertEqual(found(**still, failure="timeout"), (False, {"cart"}))
+        self.assertEqual(found(**still), (False, {"order"}))
+        self.assertEqual(found(**still, asks="order", asked_before="order"), (False, {"order"}))    # S2.4 was the yes
+        self.assertEqual(found(**still, asks="order", asked_before="address"), (False, {"cart"}))
+        self.assertEqual(found(**still, asks="order", asked_before="order", line="S1.3"), (False, {"cart"}))
+        self.assertEqual(found(**still, asks="order", asked_before="order", line="S1.3", extra=True), (False, {"order"}))
+
+    def test_a_done_order_tool_tells_it_if_the_state_before_is_lost(self):
+        for status, found in (("done", True), ("held", False)):
+            r = self.recorded(tools=({"name": "place_order", "arguments": {}, "result": "ok", "status": status},))
+            r.record = [row for row in r.record if row["event"] != "turn_start"]
+            self.assertIs(agent_record.unasked_order(r.load()[0].turns[0]), found)
+
+    def test_what_the_stakeholder_should_look_at(self):
+        def little(start=True, **how):
+            (turn,) = self.recorded(asked_before="order", **how).load()[0].turns
+            return agent_record.rests_on_little(turn, turn.before if start else None)
+        wrong = {"expected": {**EMPTY, "orders": [cart(mouse=2)]}, "tools": ()}
+        self.assertTrue(little())                                               # nothing differs
+        self.assertFalse(little(after={**EMPTY, "cart": cart(mouse=3)}, **wrong))
+        self.assertTrue(little(after={**EMPTY, "cart": cart(mouse=2)}, asks="order", line="S1.3", **wrong))     # it waits
+        self.assertTrue(little(start=False, after={**EMPTY, "cart": cart(mouse=3)}, **wrong))
+        r = self.recorded(asked_before="order")
+        r.record, r.log[-1]["after"] = [row for row in r.record if row["event"] != "turn_end"], None
+        (turn,) = r.load()[0].turns
+        self.assertTrue(agent_record.rests_on_little(turn, turn.before))
+
+    def test_which_question_is_still_open(self):
+        for row, right in (({"questionBefore": "order", "cartChangedSince": False}, "order"), ({}, None),
+                           ({"questionBefore": "order", "cartChangedSince": True}, None),
+                           ({"questionBefore": None, "cartChangedSince": None}, None)):
+            self.assertEqual(agent_record.still_open(row), right)
+
+    def test_a_run_log_of_an_older_runner_is_read_and_marked(self):
+        for lost in (("questionBefore",), ("cartChangedSince",), ("questionBefore", "cartChangedSince")):
+            r = self.recorded(asked_before="order")
+            self.assertTrue(r.load()[0].turns[0].question_logged)
+            for name in lost:
+                del r.log[-1][name]
+            self.assertFalse(r.load()[0].turns[0].question_logged)
 
 
 if __name__ == "__main__":

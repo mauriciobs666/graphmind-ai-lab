@@ -34,7 +34,8 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import paid_run  # noqa: E402
-from facts_blocks import TEXTS, owed, still_open  # noqa: E402
+from agent_record import still_open  # noqa: E402
+from facts_blocks import TEXTS, owed  # noqa: E402
 from shop_agent_scripts import Scripts, differences  # noqa: E402
 from shop_client import http_request  # noqa: E402
 

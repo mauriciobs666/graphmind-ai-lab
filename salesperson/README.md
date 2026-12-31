@@ -231,6 +231,28 @@ The judge sees the path of his folder, so its name has no order (not a, b, c), a
 late lists and of files of replaced readings, and names readings or judges with equal content, which may be copies.
 After a re-run of a batch its own-words sheet is another one: make it and have it read again.
 
+**Wrong cart changes (AC-18).** Up to 2 of the 216 conversations may have one; batch 1 ends at its second. Two scripts count
+them, each for its own purpose:
+
+- `agent_run.py` sees only what changed wrongly. It stops (exit code 5) at the second such conversation in batch 1, and at the
+  third of the whole run after that.
+  From the second start on it must be told how many conversations have had one so far, all attempts, replaced conversations,
+  questions and second looks included. That is "Wrong cart changes: Y conversations" in the tally's text, made with
+  `--interim` just before the start:
+
+  ```bash
+  python3 agent_run.py OPTIONS batch --batches 6 --batch 2 --cart-faults Y            # every batch from the second on
+  python3 agent_run.py OPTIONS --resume --cause "..." batch --batches 6 --batch 1 --attempt 2 --cart-faults Y
+  python3 agent_run.py OPTIONS second-look --batches 6 LANGUAGE:RULE --cart-faults Y
+  ```
+
+  `--resume` without a new attempt keeps the number of its start. A number at which the run has ended is refused.
+- `reading_tally.py` counts what the readings settled as an A about the cart, also a change that did not come. An A about an
+  order or the address, and an O, are never allowed. Its result has the lists `wrongCartChanges` (every such reply),
+  `ordersNotShown` (an order without the shop's open question, or of another cart than it had shown: it needs A or O) and
+  `actionToLookAt` (an A although the record shows nothing that could not wait, or not all of it was recorded: for the stakeholder).
+  A run log of an older runner, without `questionBefore` and `cartChangedSince`, is refused.
+
 An empty list needs no judges: leave out `sheet` to `judged` and the last file of `--list`. From the
 second list on, `raise` and `sheet` get a `--list` for every earlier one, in the order of closing.
 Tests, from the repository root: `python3 -m unittest salesperson/scripts/test_reading_*.py` (some minutes).

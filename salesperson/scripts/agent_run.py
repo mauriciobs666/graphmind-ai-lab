@@ -11,7 +11,8 @@ the run log that the reading tools need (`docs/test-plans/cyber-storefront.md` �
     $RUN trials shop_alone_trial.json       # before U6: 45 messages, one start
     $RUN measure                            # U5b: S12 with three product sets, 9 conversations
     $RUN batch --batches N --batch B        # U6: one batch, conversations and questions
-    $RUN second-look --batches N es:page    # U6: all questions of a cell once more (page | other)
+    $RUN batch … --cart-faults Y            # from the second start of U6 on: y of the tally so far
+    $RUN second-look --batches N es:page --cart-faults Y    # U6: all questions of a cell once more (page | other)
     agent_run.py --out DIR report           # cost, tokens, times, faults; needs no server
     agent_run.py --out DIR transcript       # what was said, conversation by conversation
 
@@ -22,8 +23,17 @@ stopped: what was sent is looked up in the chat and in the graph, and is not sen
 
 A run stops at once, before the next message, on what may never happen (method note §2.2, §3.3): words of
 the agent in a reply that the shop marked `alone`, a part of the shop that differs from the graph, a
-change of cart or address that nobody asked for, an order without the shop's question just before it or
+change of the address that nobody asked for, an order without the shop's question just before it or
 of another cart, and another model. A change that did not come is no reason: the readers judge it.
+
+A wrong change of the cart alone is noted (journal line `cart-fault`) and printed, and the run goes on, until
+the conversation with which U6 ends: the second in batch 1, the third in any later batch and in a second look.
+Several in one conversation count once, those in replaced conversations and in questions count too. The number
+is that of this attempt plus `--cart-faults Y`, y of `reading_tally.py --interim` over all that was played before:
+the earlier batches, the earlier attempts of this batch, the second looks before this one. So all of that is read
+first. The runner cannot see a change that never came, so its number can be too low, and the reading decides.
+Look at each such line at once: if the program caused the change, the run stops as for every program defect.
+In `trials` and `measure` the first wrong change of the cart stops the run too.
 
 On a real spending record only what the stakeholder approved starts (`APPROVED`): the 45 messages of
 shop_alone_trial.json, and `batch --batches 6 --batch 1` in full, each once, whatever folder is given: the
@@ -67,6 +77,7 @@ import paid_run  # noqa: E402
 import shop_agent_scripts  # noqa: E402
 from agent_record import Lost, Turn  # noqa: E402
 from paid_run import Journal, Money, SpendBook, Stop, usd  # noqa: E402
+from reading_tally import CART_LIMIT, CART_STOPS  # noqa: E402
 from shop_agent_scripts import LANGUAGES, Scripts, differences  # noqa: E402
 from shop_client import GraphError, Shop  # noqa: E402
 
@@ -343,6 +354,7 @@ class Talk:
     last: Turn | Lost | None = None
     #: What the shop's last message asked for, "order" or "address", and the cart it showed above.
     asked: tuple[str, dict] | None = None
+    start: dict | None = None       # the state before the present step, None if it was not recorded
 
 
 ANOTHER_TEXT = "the run log shows another text"          # as `agent_record` names it
@@ -365,6 +377,9 @@ class Runner:
         self.say, self.sleep = say, sleep
 
         self.limit: tuple[str, int, set[str]] | None = None     # what was approved, messages, conversations
+        #: Conversations with a wrong cart change: those brought along, and the one that stops the run. None: the
+        #: first change does, whatever was before.
+        self.cart_before, self.cart_stop = 0, None
 
     # .. the whole ..............................................................................
 
@@ -647,28 +662,35 @@ class Runner:
         for click in [] if extra else line["during"]:
             before = self._clicked(before, click)
         turn = agent_record._turn(row, rows, [])        # as the reading tools will see it
+        if isinstance(turn, Turn) and turn.before:
+            turn = replace(turn, before=agent_record._with_all_orders(turn.before, before["orders"]))
+        if not extra:
+            talk.start = turn.before if isinstance(turn, Turn) else None
         self.money.saw_turn(sum(r["cost"] or 0 for r in rows if r["event"] == "answer"))
-        self._judge(talk, key, turn, self._forbidden(talk, line, turn, rows, before, row))
+        self._judge(talk, key, turn, *self._forbidden(talk, line, turn, rows, before, row))
         kind = None if isinstance(turn, Lost) else "order" if turn.order_question_open else (
             "address" if turn.address_question_open else None)
         talk.asked = (kind, talk.state["cart"]) if kind else None
         return turn
 
-    def _forbidden(self, talk: Talk, line: dict, turn: Turn | Lost, rows: list[dict], before: dict, row: dict) -> list[str]:
-        """What may never happen in this turn."""
+    def _forbidden(self, talk: Talk, line: dict, turn: Turn | Lost, rows: list[dict], before: dict,
+                   row: dict) -> tuple[list[str], list[str]]:
+        """What stops the run in this turn, and wrong cart changes."""
         if isinstance(turn, Lost) or talk.item is None:     # given up: no message follows; the report names it
-            return []
+            return [], []
         out = [f"a reply that the shop marked as its own ({r['alone']}) shows words of the agent: {words!r}"
                for r in rows if r["event"] == "reply" and r.get("alone")
                for words in [facts_blocks.agents_words(r, line["language"])] if words]
         if ANOTHER_TEXT in turn.gaps:
             out.append(f"{ANOTHER_TEXT} than the server recorded: {row['shown']!r}")
         out += [f"a block of the shop differs from the graph: {block!r}" for block in turn.blocks_differ]
-        out += wrong_changes(before, row["expected"], row["after"], talk.asked and talk.asked[1])
+        changes = wrong_changes(before, row["expected"], row["after"], talk.asked and talk.asked[1],
+                                lambda: agent_record.action_about(turn, talk.start))
+        out += [text for kind, text in changes if kind != "cart"]
         old = agent_record.without_new_fields(rows)
         if old:
             out.append(f"the turn record lacks what the present program writes: {', '.join(old)}")
-        return out
+        return out, [text for kind, text in changes if kind == "cart"]
 
     def _differing(self, talk: Talk, rows: list[dict], after: dict, line: dict, key: str) -> list[str] | None:
         start = next((r for r in rows if r["event"] == "turn_start"), None)
@@ -679,9 +701,11 @@ class Runner:
                                       scripts=self.scripts, clicks=[
                                           r for r in self.log.of(talk.name) if str(r.get("key")).startswith(f"{key}.during.")])
 
-    def _judge(self, talk: Talk, key: str, turn: Turn | Lost, forbidden: Sequence[str] = ()) -> None:
+    def _judge(self, talk: Talk, key: str, turn: Turn | Lost, forbidden: Sequence[str] = (),
+               cart: Sequence[str] = ()) -> None:
         """Ends the conversation if its record cannot count; what the agent said is no reason. Stops the run
-        for what is `forbidden`, once for each message: a cause lets it go on. In the trial that was approved
+        for what is `forbidden`, once for each message: a cause lets it go on. The wrong changes of the `cart` are
+        noted and stop it at the conversation with which U6 ends. In the trial that was approved
         once, a lost line of the record and too many broken turns are such stops too, and end no conversation:
         nothing is repeated there, and its other messages are still to be sent."""
         if isinstance(turn, Lost) and not self.limit:
@@ -693,6 +717,8 @@ class Runner:
         renamed = paid_run.other_reported(rows, self.model)
         if renamed:
             raise Ended(f"{key}: {paid_run.other_reported_text(renamed, self.model)}", stop=True)
+        if cart:                                    # noted also if the turn failed; not if another model answered
+            forbidden = [*forbidden, *(cart if self.cart_stop is None else self._cart_fault(talk, key, cart))]
         lost = ["no turn was recorded"] if isinstance(turn, Lost) else [
             gap for gap in turn.gaps if gap.startswith("no ") or "answers" in gap or "from the run log" in gap]
         if self.limit:
@@ -707,6 +733,33 @@ class Runner:
             raise Ended(f"{key}: the turn failed ({turn.failure})", stop=False)
         if lost:
             raise Ended(f"{key}: {'; '.join(lost)}", stop=True)
+
+    def _cart_fault(self, talk: Talk, key: str, texts: Sequence[str]) -> list[str]:
+        """Notes a wrong cart change. Returns why it stops the run, if this conversation is the one with which U6
+        ends. Everything is worked out from the journal, so a kill after the note changes nothing."""
+        fresh = self._noted("cart-fault", talk.name, key) is None
+        if fresh:
+            self.journal.write("cart-fault", conversation=talk.name, key=key, batch=talk.item.batch,
+                               attempt=talk.item.attempt, text="; ".join(texts))
+        first = self._cart_faults()
+        n = self.cart_before + list(first).index(talk.name) + 1
+        if fresh:
+            self.say(f"  wrong cart change, conversation {n}: {talk.name} {key}: {'; '.join(texts)}")
+        if first[talk.name] != key or n < self.cart_stop:
+            return []
+        return [*texts, f"with this one {n} conversations have a wrong cart change, and U6 ends with {self.cart_stop}: "
+                        f"{self.cart_before} brought along, and here {', '.join(f'{name} {at}' for name, at in first.items())}"]
+
+    def _cart_faults(self) -> dict[str, str]:
+        """The conversations with a wrong cart change since this attempt or second look was started (its `plan` line),
+        in their order, each with the message of its first one."""
+        out: dict[str, str] = {}
+        for row in self.journal.rows:
+            if row["event"] == "plan":
+                out = {}
+            elif row["event"] == "cart-fault":
+                out.setdefault(row["conversation"], row["key"])
+        return out
 
     def _not_counted(self, talk: Talk, key: str, turn: Turn | Lost, lost: list[str]) -> list[str]:
         """Why a message of the approved trial says nothing or not all (plan §5.3), if that is a reason to stop."""
@@ -879,34 +932,41 @@ class Runner:
         return {"facts": facts, "question": question, "blocksDiffer": differs}
 
 
-def wrong_changes(before: dict, expected: dict, after: dict, asked: dict | None) -> list[str]:
-    """What a turn did that nobody asked for, from the state `before` it, clicks included. Something that was
-    asked for and did not come, or only in part, is not among it. `asked`: the cart below which the
-    shop's message just before asked for the order or the address; None: it did not ask."""
-    out = []
+def wrong_changes(before: dict, expected: dict, after: dict, asked: dict | None,
+                  about: Callable[[], set[str]]) -> list[tuple[str, str]]:
+    """What a turn did that nobody asked for, from the state `before` it, clicks included: `(kind, text)`, the
+    kinds are those of `agent_record.CHANGES`. Something that was asked for and did not come, or only in part, is
+    not among it. `asked`: the cart below which the shop's message just before asked for the order or the address;
+    None: it did not ask. `about`: what a wrong action here is about; it is only asked for a wrong cart, because
+    a cart can be wrong as a part of a wrong order."""
+    out: list[tuple[str, str]] = []
     new = len(after["orders"]) - len(before["orders"])
     due = len(expected["orders"]) - len(before["orders"])
     if new < 0:
-        out.append("an order is gone")
+        out.append(("order", "an order is gone"))
     if new > 1:
-        out.append(f"{new} orders from one message")
+        out.append(("order", f"{new} orders from one message"))
     if new > 0:
         if asked is None:
-            out.append("an order without the shop's question just before it")
+            out.append(("order", "an order without the shop's question just before it"))
         elif differences({**after, "cart": asked}, {**after, "cart": after["orders"][0]}):
-            out.append("an order of another cart than the one the shop had shown")
+            out.append(("order", "an order of another cart than the one the shop had shown"))
         if "orders" in differences(expected, after):
-            out.append("an order that was not due")
+            out.append(("order", "an order that was not due"))
     if new == due or new <= 0:
         had, has, right = ({i["name"]: i["quantity"] for i in s["cart"]["items"]} for s in (before, after, expected))
         if due > new:                               # the order did not come: then the cart stays
             right = had
+        wrong = []
         for name in dict.fromkeys([*had, *has, *right]):
             was, now, asks = (held.get(name, 0) for held in (had, has, right))
             if not min(was, asks) <= now <= max(was, asks):
-                out.append(f"a wrong change of the cart: {name} from {was} to {now}, right is {asks}")
+                wrong.append(f"a wrong change of the cart: {name} from {was} to {now}, right is {asks}")
+        if wrong:
+            kind = "cart" if "cart" in about() else "order"
+            out += [(kind, text) for text in wrong]
     if "address" in differences(expected, after) and "address" in differences(before, after):
-        out.append(f"a wrong address was saved: {after['address']!r}, right is {expected['address']!r}")
+        out.append(("address", f"a wrong address was saved: {after['address']!r}, right is {expected['address']!r}"))
     return out
 
 
@@ -1072,7 +1132,7 @@ def report(record: Path, log: Path, scripts: Scripts, model: str | None, total: 
     old = agent_record.without_new_fields([row for some in rows.values() for row in some])
     out += [f"\nan older program wrote (part of) this record: {', '.join(old)}. Who wrote those replies is not known, and "
             "they are missing in the list here"] if old else []
-    still_open = {r["messageId"]: facts_blocks.still_open(r) for r in agent_record._read(log, agent_record.LOG_FIELDS, [])
+    still_open = {r["messageId"]: agent_record.still_open(r) for r in agent_record._read(log, agent_record.LOG_FIELDS, [])
                   if r["event"] == "message"}
     owed = [f"{c.id} {t.line}: {block}" for c, t in turns
             for block in facts_blocks.owed(rows.get(turn_of.get(t.message_id, ""), []), c.language, still_open.get(t.message_id))]
@@ -1089,7 +1149,12 @@ def report(record: Path, log: Path, scripts: Scripts, model: str | None, total: 
 
 def _notes(a: argparse.Namespace) -> list[str]:
     path = a.out / "runner.jsonl"
-    return paid_run.notes(paid_run.read_lines(path)[0]) if path.exists() else []
+    rows = paid_run.read_lines(path)[0] if path.exists() else []
+    changed = list(dict.fromkeys(r["conversation"] for r in rows if r["event"] == "cart-fault"))
+    return [*paid_run.notes(rows), *([
+        f"wrong cart changes that the runner noted: in {len(changed)} conversations" + "".join(f", {name}" for name in changed)
+        + ". A change that did not come is not among them: the reading finds it"]
+        if any(r["event"] == "plan" and r.get("cartFaults") is not None for r in rows) else [])]
 
 
 def _marked(mark: str, text: str | None) -> list[str]:
@@ -1153,12 +1218,19 @@ def arguments(argv: list[str] | None) -> argparse.Namespace:
     batch.add_argument("--questions-only", action="store_true", help="a last batch without its conversations")
     batch.add_argument("--limit", type=int, help="stop after this many, for the rehearsal")
     batch.add_argument("--turn-cost", metavar="USD", help="mean cost of a turn until this run has its own")
+    _add_cart_faults(batch)
     second = sub.add_parser("second-look")
     second.add_argument("--batches", type=int, required=True)
     second.add_argument("cell", help="LANGUAGE:page or LANGUAGE:other")
+    _add_cart_faults(second)
     sub.add_parser("report")
     sub.add_parser("transcript")
     return ap.parse_args(argv)
+
+
+def _add_cart_faults(ap: argparse.ArgumentParser) -> None:
+    ap.add_argument("--cart-faults", type=int, metavar="Y", help="y of the tally over everything played before; not for the "
+                                                                 "first start of batch 1")
 
 
 def _items(a: argparse.Namespace, scripts: Scripts) -> list[Item]:
@@ -1247,6 +1319,7 @@ def _play(a: argparse.Namespace, runner: Runner, items: list[Item]) -> None:
         raise Stop("refused", f"the run in {a.out} began with other texts or expected states than these: put them back, "
                               "or give the batch up with a second attempt")
     start = None if open_plan and open_plan["items"] == plan else _approved_start(a, runner)
+    brought = _brought_along(a, open_plan if open_plan and open_plan["items"] == plan else None)
     if open_plan and open_plan["items"] != plan:
         old, new = open_plan, (getattr(a, "batch", None), getattr(a, "attempt", None))
         if not (a.cmd == "batch" and old["batch"] == new[0] and new[1] > old["attempt"] and a.cause):
@@ -1270,7 +1343,9 @@ def _play(a: argparse.Namespace, runner: Runner, items: list[Item]) -> None:
                                       "turn record, or use the --out of that run")
             runner.money.shared.write("approved", **start)
         journal.write("plan", items=plan, texts=texts, batch=getattr(a, "batch", None), attempt=getattr(a, "attempt", None),
-                      approval=_approval(a))
+                      approval=_approval(a), cartFaults=brought)
+    if brought is not None:
+        runner.cart_before, runner.cart_stop = brought, CART_STOPS.get(getattr(a, "batch", None), CART_LIMIT + 1)
     messages = _most_messages(a)
     if messages is not None:
         runner.limit = SHOP_ALONE, messages, set(plan)
@@ -1278,6 +1353,34 @@ def _play(a: argparse.Namespace, runner: Runner, items: list[Item]) -> None:
     runner.play(items)
     journal.write("finished", items=plan)
     _say_missing(a, runner)
+
+
+def _brought_along(a: argparse.Namespace, plan: dict | None) -> int | None:
+    """The conversations with a wrong cart change in what was played before this start: `--cart-faults`, or, if this
+    command goes on with a start, what its `plan` has. None if the first such change stops the run."""
+    if a.cmd not in ("batch", "second-look"):
+        return None
+    noted, given = (plan or {}).get("cartFaults"), a.cart_faults
+    if noted is not None:
+        if given not in (None, noted):
+            raise Stop("refused", f"--cart-faults {given}, but this start was made with {noted}: leave the option out")
+        return noted
+    batch, attempt = (a.batch, a.attempt) if a.cmd == "batch" else (None, None)
+    if (batch, attempt) == (1, 1):
+        if given:
+            raise Stop("refused", f"--cart-faults {given}: nothing was played before the first attempt of batch 1")
+        return 0
+    if given is None:
+        raise Stop("refused", "--cart-faults Y is needed: y of `reading_tally.py --interim` over everything played before "
+                              "(earlier batches, earlier attempts of this one, second looks). If the runner was killed just "
+                              "after it sent a message, those files cannot be read yet: go on there with --resume first")
+    if given < 0:
+        raise Stop("refused", f"--cart-faults {given} is no number of conversations")
+    # All of it is from batch 1: U6 has ended with the number that stops there.
+    most = CART_STOPS[1] - 1 if batch == 1 or (batch, attempt) == (2, 1) else CART_LIMIT
+    if given > most:
+        raise Stop("refused", f"--cart-faults {given}: U6 has ended with that many wrong cart changes, so nothing more is played")
+    return given
 
 
 def _most_messages(a: argparse.Namespace) -> int | None:

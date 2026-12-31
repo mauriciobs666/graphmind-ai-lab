@@ -303,11 +303,17 @@ def _names_right(line: str, carts: Sequence[dict], texts: dict, scripts) -> bool
     def and_more(item: str) -> str:
         """What follows the first of several: any number of `item`, with "and" before the last one."""
         return f"(?:, {item})*{re.escape(texts['and'])}{item}"
-    for key, name in (("ask_add", f"{names}(?:{and_more(f'1 × {names}')})?"), ("ask_how_many", some), ("ask_which", some),
-                      ("ask_how_many_each", names + and_more(names))):
+    for key, name in (("ask_how_many", some), ("ask_which", some), ("ask_how_many_each", names + and_more(names))):
         if re.fullmatch(re.escape(texts[key]).replace(r"\{name\}", name).replace(r"\{names\}", name), line):
             return True
-    # What it says the cart has is so, and "2 more" stands at exactly these products.
+
+    def offer_right(offered: list[str], said: dict[str, int]) -> bool:
+        """Each product once, and `said` is what the cart has of them."""
+        return len(set(offered)) == len(offered) and any(
+            said == {name: held[name] for name in offered if name in held} for held in map(_held, carts))
+    if re.fullmatch(re.escape(texts["ask_add"]).replace(r"\{name\}", f"{names}(?:{and_more(f'1 × {names}')})?"), line):
+        return offer_right(re.findall(names, line), {})
+    # "2 more" stands at exactly the products that it says the cart has.
     some_more = re.escape(texts["more"]).replace(r"\{quantity\}", r"[1-9]\d*")
     have, item = rf"\d+ × {names}", "(?:" + some_more.replace(r"\{name\}", names) + f"|1 × {names})"
     match = re.fullmatch(re.escape(texts["ask_add_more"]).replace(r"\{have\}", f"(?P<have>{have}(?:{and_more(have)})?)").replace(
@@ -315,7 +321,7 @@ def _names_right(line: str, carts: Sequence[dict], texts: dict, scripts) -> bool
     if match:
         said = {name: int(number) for number, name in re.findall(rf"(\d+) × ({names})", match["have"])}
         more = re.findall(some_more.replace(r"\{name\}", f"({names})"), match["products"])
-        return sorted(said) == sorted(more) and any(said.items() <= _held(cart).items() for cart in carts)
+        return sorted(said) == sorted(more) and offer_right(re.findall(names, match["products"]), said)
     again = re.escape(texts["ask_again"]).replace(r"\{have\}", r"(?P<have>\d+)").replace(
         r"\{quantity\}", r"\d+").replace(r"\{name\}", f"(?P<name>{names})")
     match = re.fullmatch(again, line)
@@ -326,16 +332,10 @@ def _names_right(line: str, carts: Sequence[dict], texts: dict, scripts) -> bool
 SAID_NO = "the visitor said no"
 
 
-def still_open(message: dict) -> str | None:
-    """The question of the shop ("order", "address") that was open when the visitor wrote this `message` of the
-    run log. None also if a click changed the cart after it."""
-    return None if message.get("cartChangedSince") else message.get("questionBefore")
-
-
 def owed(rows: Sequence[dict], language: str, asked_before: str | None = None) -> list[str]:
     """The blocks that the shop owes the visitor for what this turn did (plan §3.6 c) and that no reply after
     it shows. `rows`: the turn's lines of the turn record. Only whether a block is there: what stands in
-    it is for `differing`. `asked_before`: see `still_open`. Not judged: the product facts, and a turn whose start or end was not recorded."""
+    it is for `differing`. `asked_before`: see `agent_record.still_open`. Not judged: the product facts, and a turn whose start or end was not recorded."""
     texts = TEXTS[language]
     start = next((r for r in rows if r["event"] == "turn_start"), None)
     end = next((r for r in rows if r["event"] == "turn_end"), None)

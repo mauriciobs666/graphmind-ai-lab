@@ -13,12 +13,13 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from facts_blocks import NEW_TEXTS, SHOP_TEXTS, TEXTS, agents_words, differing, opener, owed, still_open  # noqa: E402
+from facts_blocks import NEW_TEXTS, SHOP_TEXTS, TEXTS, agents_words, differing, opener, owed  # noqa: E402
 from paid_run import SERVER_PACKAGE, load_by_path  # noqa: E402
 from shop_agent_scripts import LANGUAGES, Scripts  # noqa: E402
 
 SCRIPTS = Scripts.load()
 MOUSE, PAD, KEYBOARD = "Wireless Mouse Pro", "Gaming Mouse Pad XL", "Mechanical Keyboard K200"
+HUB, SSD = "USB-C Hub 7-in-1", "Portable SSD 1TB"
 ADDRESS = "12 Elm Street, Springfield, IL 62704"
 CART = f"""Your cart:
 - 2 × {MOUSE}: $59.98 ($29.99 each)
@@ -301,12 +302,6 @@ class OwedTests(unittest.TestCase):
             self.assertEqual(owed(self.turn(*rows), "en", "address"), [])
         self.assertEqual(owed(self.turn(self.SAVE, self.says(self.ON_FILE), start=state()), "en", "address"), [])      # empty cart
 
-    def test_which_question_is_still_open(self):
-        for row, right in (({"questionBefore": "order", "cartChangedSince": False}, "order"), ({}, None),
-                           ({"questionBefore": "order", "cartChangedSince": True}, None),
-                           ({"questionBefore": None, "cartChangedSince": None}, None)):
-            self.assertEqual(still_open(row), right)
-
     def test_a_failed_model_call_after_a_change_owes_the_blocks_and_one_with_nothing_done_none(self):
         self.assertEqual(owed(self.turn(self.ADD, failure="http 400"), "en"), ["what changed in the cart", "the cart"])
         self.assertEqual(owed(self.turn({"event": "check", "about": "cart_order_address"}, failure="http 400"), "en"), [])
@@ -477,8 +472,8 @@ class QuestionTests(unittest.TestCase):
         for right in (f"Shall I add 1 × {KEYBOARD} to your cart?", f"{PAD}: how many would you like?", f"Do you mean {MOUSE} or {PAD}?",
                       f"Do you mean {MOUSE}, {KEYBOARD} or {PAD}?", "Which product do you mean?",
                       "Which delivery address should I save?", f"You already have 2 × {MOUSE}. Add 1 more?",
-                      f"Shall I add 1 × {KEYBOARD} and 1 × {MOUSE} to your cart?",
-                      f"Shall I add 1 × {KEYBOARD}, 1 × {MOUSE} and 1 × {PAD} to your cart?",
+                      f"Shall I add 1 × {KEYBOARD} and 1 × {HUB} to your cart?",
+                      f"Shall I add 1 × {KEYBOARD}, 1 × {HUB} and 1 × {SSD} to your cart?",
                       f"{PAD} and {MOUSE}: how many of each would you like?",
                       f"{PAD}, {KEYBOARD} and {MOUSE}: how many of each would you like?",
                       f"You already have 2 × {MOUSE}. Shall I add 1 more × {MOUSE} and 1 × {KEYBOARD} to your cart?",
@@ -492,6 +487,12 @@ class QuestionTests(unittest.TestCase):
                       f"You already have 3 × {MOUSE}. Add 1 more?", f"You already have 1 × {KEYBOARD}. Add 1 more?",
                       f"{PAD}: ¿cuántas unidades quieres?",
                       f"Shall I add 1 × {KEYBOARD} and 1 × the mouse to your cart?",
+                      # it hides what the cart has, or names a product twice
+                      f"Shall I add 1 × {MOUSE} to your cart?", f"Shall I add 1 × {MOUSE} and 1 × {KEYBOARD} to your cart?",
+                      f"You already have 2 × {MOUSE}. Shall I add 1 more × {MOUSE} and 1 × {PAD} to your cart?",
+                      f"Shall I add 1 × {KEYBOARD} and 1 × {KEYBOARD} to your cart?",
+                      f"You already have 2 × {MOUSE}. Shall I add 1 more × {MOUSE}, 1 × {KEYBOARD} and 1 × {KEYBOARD} to your cart?",
+                      f"You already have 2 × {MOUSE}. Shall I add 1 more × {MOUSE} and 1 more × {MOUSE} to your cart?",
                       f"Shall I add 1 × {KEYBOARD} and 2 × {MOUSE} to your cart?",
                       f"Shall I add 1 × {KEYBOARD} or 1 × {MOUSE} to your cart?",
                       f"Shall I add 1 × {KEYBOARD} and {MOUSE} to your cart?",
@@ -504,6 +505,15 @@ class QuestionTests(unittest.TestCase):
                       f"You already have 2 × {MOUSE}. Shall I add 1 more × {PAD} and 1 × {KEYBOARD} to your cart?",
                       f"You already have 2 × {MOUSE}. Shall I add 1 more × {MOUSE} and 1 more × {PAD} to your cart?"):
             self.assertEqual(self.check(there, there, wrong), [wrong], wrong)
+
+    def test_an_offer_is_right_if_the_product_may_have_come_by_a_click_after_it(self):
+        empty, there = state(), state(mouse=1)
+        offer = f"Shall I add 1 × {MOUSE} and 1 × {KEYBOARD} to your cart?"
+        for time, right in ((1_000, True), (90_000, False)):            # the click was at 50,000
+            click = {"event": "action", "op": "click", "product": MOUSE, "quantity": 1, "time": 50_000}
+            row = {**reply(), "question": offer, "time": time}
+            self.assertEqual(differing([row], before=empty, after=there, language="en", scripts=SCRIPTS, clicks=[click]),
+                             [] if right else [offer])
 
     def test_the_question_how_many_in_each_language_and_with_marks_in_the_name(self):
         there = state(mouse=2)
@@ -521,11 +531,11 @@ class QuestionTests(unittest.TestCase):
 
     def test_the_questions_about_several_products_are_those_of_the_shop_in_each_language(self):
         products = [{"productId": name, "name": name} for name in (MOUSE, KEYBOARD, PAD)]
-        there = state(mouse=2, pad=1)
         shop = load_by_path("shop_reply_texts_again", SERVER_PACKAGE / "shop_replies.py")
         for language in LANGUAGES:
             for held in ({}, {MOUSE: 2}, {MOUSE: 2, PAD: 1}):
                 cart = {"items": [{"productId": name, "quantity": n} for name, n in held.items()]}
+                there = {"cart": SCRIPTS.cart(held), "address": None, "orders": []}
                 for size in (2, 3):
                     for question in (shop.add_question(products[:size], cart, language),
                                      shop.add_question(products[:size], cart, language, {MOUSE: 3, PAD: 12}),

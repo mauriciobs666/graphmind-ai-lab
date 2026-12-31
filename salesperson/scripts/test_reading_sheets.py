@@ -63,7 +63,8 @@ def whole_batch(batch=1, attempt=1, batches=6, into=None, name="{}-{}") -> Recor
             own = OWN[c["language"]][at % 2].format(f"${item['price']}" if at % 2 else item["name"])
             facts = [f"FACTS {c['script']} {at}: ${line['expected']['cart']['total']:.2f}"] if items else []
             cut = cut or line["id"] == SCRIPTS.data["scripts"]["S12"]["windowCutFrom"]
-            r.turn(line["id"], line["text"], own, facts, before=before, after=line["expected"], cut=cut)
+            r.turn(line["id"], line["text"], own, facts, before=before, after=line["expected"], cut=cut,
+                   asked_before="order" if len(line["expected"]["orders"]) > len(before["orders"]) else None)
             for step in line["during"]:                      # its product is in the cart already
                 outside(step)
             held = {i["name"]: i["quantity"] for i in items}

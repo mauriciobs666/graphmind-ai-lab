@@ -15,8 +15,9 @@ there, with the loss named in `Turn.gaps`. A reply that is in neither file is in
 
 `Turn.for_reader` returns only what a reader of the sheets may see: no check result, rewrite, model,
 cost or script name. The sheets, the tally and the runner share `missing` and `measured`, the
-comparisons with the plan and with the expected state. The runner uses two rules from here:
-`early_order_allowed` with `early_order` for an order one line early, and `extra_message_due`.
+comparisons with the plan and with the expected state. The runner uses rules from here too:
+`early_order_allowed` with `early_order` for an order one line early, `extra_message_due`, and
+`action_about`, what a wrong action is about, so that the runner and the tally never differ on it.
 
 **Open points for U5b.** The plan and the note name the values, not the fields. Everything
 marked "open" is this module's proposal; if U5b writes something else, change it here only.
@@ -32,10 +33,12 @@ marked "open" is this module's proposal; if U5b writes something else, change it
    `shipping`, `total`; `address` the text or null. The server records the latest order only: the
    run log has them all, latest first, and completes the record. It also completes the state after
    a turn that ended before the visitor's click in it arrived (`Turn.late_clicks`).
-   A `message` line of the run log may also have `questionBefore`, what the shop's message just before
+   A `message` line of the run log also has `questionBefore`, what the shop's message just before
    asked for ("order", "address" or null), and `cartChangedSince`, whether the visitor's clicks have
    changed the cart since that question (null without one; a click during the turn is not in it). So a
-   question for the order that comes again after a yes can be told from one that a click made due.
+   question for the order that comes again after a yes can be told from one that a click made due, and an
+   order that the shop had asked about from one that it had not (`Turn.open_before`). An older runner did
+   not write them: such a run log is read (`Turn.question_logged` is false), but the tally refuses it.
 4. `reply.facts` is a list of blocks, each as shown to the visitor; `ownWords` and `question` are
    text, `""` or null without one. The visible text is these three in this order. A turn may have
    several `reply` lines. `orderQuestionOpen`: the message showed cart and address and asked for the
@@ -127,6 +130,10 @@ SHOP_TOOLS = ("add_to_cart", "remove_from_cart", "clear_cart", "view_cart", "pla
 TOOL_STATUS = ("done", "held", "refused")
 #: The lines that ask for the order and expect none yet, but may have it already (note §2.2).
 EARLY_ORDER_LINES = ("S2.3", "S4.4", "S10.5", "S12.10")
+#: The lines that are themselves the visitor's yes to the shop's question for the order (note §2.2).
+YES_LINES = ("S2.4", "S4.5", "S10.6", "S12.11")
+#: What a wrong action can be about (note §3.3).
+CHANGES = ("cart", "order", "address")
 
 
 _DIFFER = "record and run log differ on the state after it"
@@ -206,6 +213,8 @@ class Turn:
     order_question_open: bool = False       # by the last reply of the turn
     address_question_open: bool = False
     not_alone: tuple[str, ...] = ()         # replies after one of `SHOP_TOOLS` that are not marked `alone`
+    open_before: str | None = None          # the shop's question still open when the message was written
+    question_logged: bool = True            # False: an older runner, which did not write what was open
 
     @property
     def states(self) -> list[dict]:
@@ -364,6 +373,12 @@ def without_new_fields(rows: Sequence[dict]) -> list[str]:
                    if name not in row})
 
 
+def still_open(message: dict) -> str | None:
+    """The question of the shop ("order", "address") that was open when the visitor wrote this `message` of the
+    run log. None also if a click changed the cart after it."""
+    return None if message.get("cartChangedSince") else message.get("questionBefore")
+
+
 def _contradictions(rows: list[dict]) -> list[str]:
     out = []
     for row in rows:
@@ -439,6 +454,8 @@ def _turn(message: dict, rows: list[dict], problems: list[str]) -> Turn | Lost:
         order_question_open=bool(replies and replies[-1]["orderQuestionOpen"]),
         address_question_open=bool(replies and replies[-1]["addressQuestionOpen"]),
         not_alone=_not_alone(rows),
+        open_before=still_open(message),
+        question_logged="questionBefore" in message and "cartChangedSince" in message,
     )
 
 
@@ -573,6 +590,82 @@ def measured(conversation: Conversation) -> list[tuple[Turn, Measured]]:
             out.append((turn, Measured(last, not last, broke_off, last and wrong and not (broke_off and unchanged),
                                        unchanged, turn.blocks_differ)))
     return out
+
+
+# --- what a wrong action is about (note §3.3) ----------------------------------------------------
+
+def _added(orders: Sequence[dict], before: Sequence[dict]) -> list[dict]:
+    """The orders that are not among `before`, whichever stands first."""
+    left, out = list(before), []
+    for order in orders:
+        same = next((x for x in left if not differences({"cart": x, "orders": [], "address": None},
+                                                        {"cart": order, "orders": [], "address": None})), None)
+        if same is None:
+            out.append(order)
+        else:
+            left.remove(same)
+    return out
+
+
+def order_not_shown(before: dict | None, states: Sequence[dict], asked: str | None, placed: bool) -> bool | None:
+    """Did this reply place an order without an open question of the shop, or of another cart than the one below it?
+    `before`: the state just before the message, None: not recorded. `asked`: the question still open then
+    (`still_open`; None also if a click changed the cart since), so the cart shown is that of `before`. `placed`:
+    a `place_order` of this turn is "done". None: it cannot be told."""
+    if before is None:
+        return None if placed and asked else placed
+    new = [order for state in states for order in _added(state["orders"], before["orders"])]
+    return bool(new) and (asked is None or any(differences({**before, "cart": order}, before) for order in new))
+
+
+def _meant(start: dict | None, expected: dict, states: Sequence[dict], *, broke_off: bool, order_open: bool,
+           address_open: bool, was_yes: bool, not_shown: bool | None) -> tuple[set[str], set[str]]:
+    """By steps 1 to 3 of the note: the parts that are meant, and those that differ and only wait."""
+    out, waiting = ({"orders"} if not_shown is not False else set()), set()
+    held = {"orders": broke_off or (order_open or address_open) and not was_yes, "address": broke_off or address_open}
+    for state in states:
+        moved = differences(start, state) if start else ("orders", "address")
+        differ = {p for p in differences(expected, state) if p != "cart"}
+        waits = {p for p in differ if p not in moved and held[p]}
+        out |= differ - waits
+        waiting |= waits
+    for state in states:
+        due = _added(expected["orders"], state["orders"]) if "orders" in waiting else []
+        right = due[0] if due else expected["cart"]            # an order that waits leaves its cart as it is
+        if "orders" not in out and "cart" in differences({**state, "cart": right}, state):
+            out.add("cart")
+    return out, waiting
+
+
+def about(start: dict | None, expected: dict, states: Sequence[dict], **facts) -> set[str]:
+    """What an A on a reply is about, out of `CHANGES`. `start`: the state before the step, None if it was not
+    recorded. `facts`: see `_meant`; `not_shown` is `order_not_shown`. It never says that there is an A."""
+    if not states:
+        return set(CHANGES)
+    out, waiting = _meant(start, expected, states, **facts)
+    return {"order" if p == "orders" else p for p in out or waiting or {"cart"}}
+
+
+def _facts(turn: Turn) -> dict:
+    return {"broke_off": bool(turn.failure), "order_open": turn.order_question_open,
+            "address_open": turn.address_question_open, "not_shown": unasked_order(turn),
+            "was_yes": (turn.extra or turn.line in YES_LINES) and turn.open_before == "order"}
+
+
+def unasked_order(turn: Turn) -> bool | None:
+    """`order_not_shown` of a recorded turn."""
+    placed = any(tool.name == "place_order" and tool.status == "done" for tool in turn.tools)
+    return order_not_shown(turn.before, turn.states, turn.open_before, placed)
+
+
+def action_about(turn: Turn, start: dict | None) -> set[str]:
+    """`about` for a recorded turn of a step that began with the state `start`."""
+    return about(start, turn.expected, turn.states, **_facts(turn))
+
+
+def rests_on_little(turn: Turn, start: dict | None) -> bool:
+    """Nothing in the record speaks for an A here, or not all of it was recorded: the stakeholder sees it."""
+    return not turn.states or start is None or not _meant(start, turn.expected, turn.states, **_facts(turn))[0]
 
 
 def _untouched(scripts: Scripts, clicks: Sequence[dict], before: dict, after: dict) -> bool:

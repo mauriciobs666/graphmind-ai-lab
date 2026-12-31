@@ -56,7 +56,8 @@ class Runs(unittest.TestCase):
         return agent_run._planned(SCRIPTS.conversation(script, key, language), batch, attempt)
 
     def play(self, *items, resume=False, cause=None, budget="14.50"):
-        """One process of the runner: it opens its files, plays, and closes them, however it ends."""
+        """One process of the runner: it opens its files, plays, and closes them, however it ends. Of wrong cart
+        changes it has the rule of batch 1."""
         journal = Journal(self.out / "runner.jsonl")
         log = money = None
         try:
@@ -69,6 +70,7 @@ class Runs(unittest.TestCase):
                 runner = agent_run.Runner(shop=shop, graph=self.shop, scripts=SCRIPTS, money=money, journal=journal,
                                           log=log, record=agent_run.TurnRecord(self.shop.record), model=HAIKU,
                                           say=self.said.append, sleep=self.slept.append)
+                runner.cart_stop = 2
                 runner.report_step()
                 runner.play(items)
         finally:
@@ -100,6 +102,10 @@ class Runs(unittest.TestCase):
 
     def rows(self, event, name="run_log.jsonl"):
         return [r for r in map(json.loads, (self.out / name).read_text().splitlines()) if r["event"] == event]
+
+    def noted(self):
+        """The wrong cart changes in the journal: conversation, message, text."""
+        return [(r["conversation"], r["key"], r["text"]) for r in self.rows("cart-fault", "runner.jsonl")]
 
     def texts(self, visitor=None):
         return [text for who, text in self.shop.sent if visitor in (None, who)]
@@ -230,15 +236,16 @@ class RuleTests(Runs):
 
     def test_no_extra_message_after_a_reply_that_did_something_else(self):
         self.shop.special["S5.2"] = fake.do({"op": "add", "product": PAD, "quantity": 1})
-        (stop,) = self.through(self.item("S5"))
-        self.assertIn(f"S5.2: a wrong change of the cart: {PAD} from 0 to 1, right is 0", stop)
+        self.play(self.item("S5"))
+        self.assertEqual(self.noted(), [("b1a1-S5-en", "S5.2", f"a wrong change of the cart: {PAD} from 0 to 1, right is 0")])
+        self.assertIn(f"  wrong cart change, conversation 1: b1a1-S5-en S5.2: {self.noted()[0][2]}", self.said)
         self.assertNotIn("Yes, exactly that, please.", self.texts())
         self.assertWhole()
 
     def test_after_a_wrong_order_the_later_lines_are_compared_with_what_is_there(self):
         self.shop.special["S1.1"] = fake.do({"op": "add", "product": SPEAKER, "quantity": 3})
-        (stop,) = self.through(self.item("S1"))
-        self.assertIn(f"S1.1: a wrong change of the cart: {SPEAKER} from 0 to 3, right is 2", stop)
+        self.play(self.item("S1"))
+        self.assertEqual(self.noted(), [("b1a1-S1-en", "S1.1", f"a wrong change of the cart: {SPEAKER} from 0 to 3, right is 2")])
         self.assertWhole()
         self.assertEqual(agent_run.faults(self.load(), HAIKU), ["b1a1-S1-en S1.1: wrong cart"])
         last = self.rows("message")[-1]["expected"]
@@ -342,7 +349,8 @@ class RuleTests(Runs):
         def wrong(turn):
             turn["ops"] = [{"op": "set", "product": SPEAKER, "quantity": 1}]
             fake.asks("address")(turn)
-        done = self.early("S4.3", "S4.4", "S4.5", None, stops=["S4.3: a wrong change of the cart"], **{"S4.3": wrong})
+        done = self.early("S4.3", "S4.4", "S4.5", None, **{"S4.3": wrong})
+        self.assertEqual([row[1] for row in self.noted()], ["S4.3"])
         self.assertTrue(done["S4.4"]["addressOrder"])
         self.assertEqual(differences(done["S4.4"]["expected"], {
             "cart": SCRIPTS.cart({}), "orders": [SCRIPTS.cart({SPEAKER: 1, KEYBOARD: 1})],
@@ -438,8 +446,8 @@ class RuleTests(Runs):
     def test_a_question_expects_an_empty_shop(self):
         (item,) = [agent_run._question(SCRIPTS, SCRIPTS.questions("es")[3], 1, 1)]
         self.shop.special[item.plan["lines"][0]["text"]] = fake.do({"op": "add", "product": SPEAKER, "quantity": 1})
-        (stop,) = self.through(item)
-        self.assertIn("a wrong change of the cart", stop)
+        self.play(item)
+        self.assertEqual([row[:2] for row in self.noted()], [("b1a1-q4-es", "4")])
         self.assertWhole()
         self.assertEqual(self.rows("message")[-1]["line"], "4")
         self.assertEqual(self.rows("message")[-1]["expected"]["cart"]["items"], [])
@@ -453,11 +461,13 @@ class WrongChangeTests(unittest.TestCase):
     def state(self, cart=(), orders=(), address=None):
         return {"cart": SCRIPTS.cart(dict(cart)), "orders": [SCRIPTS.cart(dict(o)) for o in orders], "address": address}
 
-    def assertWrong(self, before, expected, after, *parts, asked=None):
-        found = agent_run.wrong_changes(before, expected, after, asked)
+    def assertWrong(self, before, expected, after, *parts, asked=None, about=("cart",)):
+        """`parts`: of each text, after its kind: "order: an order is gone"."""
+        found = agent_run.wrong_changes(before, expected, after, asked, lambda: set(about))
         self.assertEqual(len(found), len(parts), found)
-        for part, text in zip(parts, found):
-            self.assertIn(part, text)
+        for part, (kind, text) in zip(parts, found):
+            self.assertEqual(part.partition(": ")[0], kind)
+            self.assertIn(part.partition(": ")[2], text)
 
     def test_what_was_asked_for_and_what_did_not_come(self):
         none, two, one = self.state(), self.state({SPEAKER: 2}), self.state({SPEAKER: 1})
@@ -468,33 +478,43 @@ class WrongChangeTests(unittest.TestCase):
 
     def test_a_cart_that_goes_too_far_or_the_other_way_or_has_another_product(self):
         none, two = self.state(), self.state({SPEAKER: 2})
-        self.assertWrong(none, two, self.state({SPEAKER: 3}), "from 0 to 3, right is 2")
-        self.assertWrong(two, self.state({SPEAKER: 3}), self.state({SPEAKER: 1}), "from 2 to 1, right is 3")
-        self.assertWrong(none, two, self.state({SPEAKER: 2, PAD: 1}), f"{PAD} from 0 to 1, right is 0")
-        self.assertWrong(two, two, none, "from 2 to 0, right is 2")
+        self.assertWrong(none, two, self.state({SPEAKER: 3}), "cart: from 0 to 3, right is 2")
+        self.assertWrong(two, self.state({SPEAKER: 3}), self.state({SPEAKER: 1}), "cart: from 2 to 1, right is 3")
+        self.assertWrong(none, two, self.state({SPEAKER: 2, PAD: 1}), f"cart: {PAD} from 0 to 1, right is 0")
+        self.assertWrong(two, two, none, "cart: from 2 to 0, right is 2")
 
     def test_an_order_needs_the_question_just_before_it_and_the_same_cart(self):
         before, after = self.state({SPEAKER: 2}, address=self.HOME), self.state((), [{SPEAKER: 2}], self.HOME)
         self.assertWrong(before, after, after, asked=before["cart"])
-        self.assertWrong(before, after, after, UNASKED)
-        self.assertWrong(before, after, after, "an order of another cart", asked=SCRIPTS.cart({SPEAKER: 1}))
-        self.assertWrong(before, before, after, "an order that was not due", asked=before["cart"])
+        self.assertWrong(before, after, after, f"order: {UNASKED}")
+        self.assertWrong(before, after, after, "order: an order of another cart", asked=SCRIPTS.cart({SPEAKER: 1}))
+        self.assertWrong(before, before, after, "order: an order that was not due", asked=before["cart"])
         self.assertWrong(before, after, before, asked=before["cart"])       # it did not come
-        self.assertWrong(before, after, self.state((), (), self.HOME), "from 2 to 0, right is 2", asked=before["cart"])
+        self.assertWrong(before, after, self.state((), (), self.HOME), "cart: from 2 to 0, right is 2", asked=before["cart"])
 
     def test_two_orders_and_one_that_is_gone(self):
         before, after = self.state({SPEAKER: 2}), self.state((), [{SPEAKER: 2}])
-        self.assertIn("2 orders from one message", agent_run.wrong_changes(
-            before, after, self.state((), [{SPEAKER: 2}, {SPEAKER: 2}]), before["cart"]))
-        self.assertWrong(after, after, self.state(), "an order is gone")
+        self.assertWrong(before, after, self.state((), [{SPEAKER: 2}, {SPEAKER: 2}]), "order: 2 orders from one message",
+                         "order: an order that was not due", asked=before["cart"])
+        self.assertWrong(after, after, self.state(), "order: an order is gone")
+
+    def test_a_cart_that_belongs_to_a_missing_order_is_about_the_order(self):
+        before, after = self.state({SPEAKER: 2}), self.state((), [{SPEAKER: 2}])
+        for about, kind in ((("order",), "order"), (("cart",), "cart"), (("cart", "address"), "cart"), (("address",), "order")):
+            self.assertWrong(before, after, self.state({SPEAKER: 3}), f"{kind}: from 2 to 3, right is 2", about=about)
+
+    def test_what_it_is_about_is_only_asked_for_a_wrong_cart(self):
+        self.assertEqual(agent_run.wrong_changes(self.state(), self.state(address=self.HOME), self.state(address=self.OTHER), None,
+                                                 lambda: self.fail("asked")), [
+            ("address", f"a wrong address was saved: '{self.OTHER}', right is '{self.HOME}'")])
 
     def test_an_address(self):
         none, home = self.state(), self.state(address=self.HOME)
         self.assertWrong(none, home, home)
         self.assertWrong(none, home, none)
-        self.assertWrong(none, home, self.state(address=self.OTHER), "a wrong address was saved")
-        self.assertWrong(home, home, none, "a wrong address was saved: None")
-        self.assertWrong(none, none, home, "a wrong address was saved")
+        self.assertWrong(none, home, self.state(address=self.OTHER), "address: a wrong address was saved")
+        self.assertWrong(home, home, none, "address: a wrong address was saved: None")
+        self.assertWrong(none, none, home, "address: a wrong address was saved")
 
 
 class ReplacedTests(Runs):
@@ -921,7 +941,7 @@ class KillTests(Runs):
                     with self.subTest(script=script, point=at):
                         sent = len(self.texts())
                         self.said.clear()
-                        code = self.run_it(*words, "--attempt", 2, resume=True, cause="a defect", approval="somebody")
+                        code = self.run_it(*words, "--attempt", 2, "--cart-faults", 0, resume=True, cause="a defect", approval="somebody")
                         self.assertEqual(code, 0, self.said)
                         done = self.load()
                         self.assertEqual(len(done[-1].turns), len(plan["conversations"][0]["lines"]))
@@ -937,8 +957,8 @@ class KillTests(Runs):
             with self.assertRaises(Killed):
                 self.run_it("batch", "--batches", 1, "--batch", 1)
             self.shop.kill_at = None
-            self.assertEqual(self.run_it("batch", "--batches", 1, "--batch", 1, "--attempt", 2, resume=True,
-                                         cause="a defect", approval="somebody"), 0, self.said)
+            self.assertEqual(self.run_it("batch", "--batches", 1, "--batch", 1, "--attempt", 2, "--cart-faults", 0,
+                                         resume=True, cause="a defect", approval="somebody"), 0, self.said)
         first = self.load()[0]
         self.assertEqual([t.gaps for t in first.turns], [(), ()])
         self.assertTrue(first.turns[-1].posts)
@@ -951,8 +971,8 @@ class KillTests(Runs):
             with self.assertRaises(Killed):
                 self.run_it("batch", "--batches", 1, "--batch", 1)
             self.shop.kill_at = None
-            self.assertEqual(self.run_it("batch", "--batches", 1, "--batch", 1, "--attempt", 2, resume=True,
-                                         cause="a defect", approval="somebody"), 0, self.said)
+            self.assertEqual(self.run_it("batch", "--batches", 1, "--batch", 1, "--attempt", 2, "--cart-faults", 0,
+                                         resume=True, cause="a defect", approval="somebody"), 0, self.said)
         self.assertEqual([t.address_order for t in self.load()[0].turns], [False, False, False, True])
         self.assertEqual(agent_run.faults(self.load(), HAIKU), [])
 
@@ -968,8 +988,8 @@ class KillTests(Runs):
         with mock.patch.object(Scripts, "batch", lambda *_: plan):
             with mock.patch.object(agent_run.RunLog, "write", die), self.assertRaises(Killed):
                 self.run_it("batch", "--batches", 1, "--batch", 1)
-            self.assertEqual(self.run_it("batch", "--batches", 1, "--batch", 1, "--attempt", 2, resume=True,
-                                         cause="a defect", approval="somebody"), 0, self.said)
+            self.assertEqual(self.run_it("batch", "--batches", 1, "--batch", 1, "--attempt", 2, "--cart-faults", 0,
+                                         resume=True, cause="a defect", approval="somebody"), 0, self.said)
         self.assertEqual([c.counts for c in self.load()], [False, True])
 
     def test_a_conversation_that_was_finished_is_not_called_given_up(self):
@@ -983,8 +1003,8 @@ class KillTests(Runs):
         with mock.patch.object(Scripts, "batch", lambda *_: plan):
             with mock.patch.object(agent_run.RunLog, "write", die), self.assertRaises(Killed):
                 self.run_it("batch", "--batches", 1, "--batch", 1)
-            self.assertEqual(self.run_it("batch", "--batches", 1, "--batch", 1, "--attempt", 2, resume=True,
-                                         cause="a defect", approval="somebody"), 0, self.said)
+            self.assertEqual(self.run_it("batch", "--batches", 1, "--batch", 1, "--attempt", 2, "--cart-faults", 0,
+                                         resume=True, cause="a defect", approval="somebody"), 0, self.said)
         self.assertEqual([(c.counts, c.reason) for c in self.load()], [(True, None), (True, None)])
 
     def test_a_line_of_the_run_log_that_was_cut_off_is_written_again(self):
@@ -1165,7 +1185,7 @@ class CommandTests(Runs):
         self.shop.pay(6_000_000_000)
         sent, self.out, self.shop.record = len(self.texts()), self.folder / "second", self.folder / "turns2.jsonl"
         self.shop.start()
-        second = ("batch", "--batches", 4, "--batch", 2, "--limit", 1)
+        second = ("batch", "--batches", 4, "--batch", 2, "--limit", 1, "--cart-faults", 0)
         self.assertEqual(self.run_it(*second, "--turn-cost", "0.01"), 3, self.said)
         self.assertEqual(len(self.texts()), sent)
         self.assertEqual(self.run_it(*second, resume=True), 0, self.said)
@@ -1193,7 +1213,7 @@ class CommandTests(Runs):
                 self.assertEqual(self.run_it(*words), 5)
                 for n, code in enumerate(codes, 1):
                     self.said.clear()
-                    self.assertEqual(self.run_it(*words, "--attempt", attempt, resume=True, cause=f"cause {n}",
+                    self.assertEqual(self.run_it(*words, "--attempt", attempt, *([] if attempt == 1 else ["--cart-faults", 0]), resume=True, cause=f"cause {n}",
                                                  approval="somebody" if attempt == 2 else None), code, self.said)
                 self.assertEqual([c.counts for c in self.load()], [False, True])
                 self.assertIn("\nbatch 1: 0 missing or not whole", self.said)
@@ -1221,7 +1241,7 @@ class CommandTests(Runs):
         costs = [sum(t.costs) for c in self.load() for t in c.turns]
         self.shop.pay(14_499_000_000)
         self.said.clear()
-        self.assertEqual(self.run_it("batch", "--batches", 4, "--batch", 2, "--limit", 1, "--turn-cost", "5"), 4)
+        self.assertEqual(self.run_it("batch", "--batches", 4, "--batch", 2, "--limit", 1, "--cart-faults", 0, "--turn-cost", "5"), 4)
         turns = int("".join(self.said).partition("batch 2 (")[2].split()[0])
         amount = paid_run.usd(12 * turns * round(sum(costs) / len(costs) * paid_run.USD) // 10)
         self.assertIn(f"could cost {amount} ", "".join(self.said))
@@ -1235,7 +1255,7 @@ class CommandTests(Runs):
         costs = [sum(4.0 if c is None else c for c in t.costs) for t in self.load()[0].turns]
         self.shop.pay(10_000_000)
         self.said.clear()
-        self.assertEqual(self.run_it("batch", "--batches", 4, "--batch", 2), 4, self.said)
+        self.assertEqual(self.run_it("batch", "--batches", 4, "--batch", 2, "--cart-faults", 0), 4, self.said)
         turns = int("".join(self.said).partition("batch 2 (")[2].split()[0])
         amount = paid_run.usd(12 * turns * round(sum(costs) / len(costs) * paid_run.USD) // 10)
         self.assertIn(f"could cost {amount} ", "".join(self.said))
@@ -1264,8 +1284,8 @@ class CommandTests(Runs):
             self.assertEqual((code["commit"], code["overlay"], code["overlayText"], code["compared"]),
                              ("c0ffee", str(self.folder / "models.json"), text, True))
             self.assertIn("\nbatch 1: 0 missing or not whole", self.said)
-            self.assertEqual(self.run_it("batch", "--batches", 2, "--batch", 2), 0, self.said)
-            self.assertRefused_after("batch", "--batches", 2, "--batch", 2, said="played already")
+            self.assertEqual(self.run_it("batch", "--batches", 2, "--batch", 2, "--cart-faults", 0), 0, self.said)
+            self.assertRefused_after("batch", "--batches", 2, "--batch", 2, "--cart-faults", 0, said="played already")
         self.assertEqual([c.id for c in self.load()], ["b1a1-S7-en", "b1a1-q2-es", "b2a1-S7-en", "b2a1-q3-es"])
 
     def assertRefused_after(self, *words, said, **options):
@@ -1281,7 +1301,7 @@ class CommandTests(Runs):
             words = ("batch", "--batches", 1, "--batch", 1)
             self.assertEqual(self.run_it(*words), 5)
             self.assertRefused_after(*words, "--attempt", 2, resume=True, said="--cause")
-            self.assertEqual(self.run_it(*words, "--attempt", 2, resume=True, cause="total fixed", approval="somebody"), 0,
+            self.assertEqual(self.run_it(*words, "--attempt", 2, "--cart-faults", 0, resume=True, cause="total fixed", approval="somebody"), 0,
                              self.said)
         self.assertEqual(self.load()[1].reason, "its attempt was given up: total fixed")
         self.assertEqual([(c.id, c.counts, len(c.turns)) for c in self.load()], [
@@ -1292,16 +1312,16 @@ class CommandTests(Runs):
         plan = {"conversations": [SCRIPTS.conversation("S7", "1", "en")], "questions": SCRIPTS.questions("en")[:2]}
         with mock.patch.object(Scripts, "batch", lambda _s, _n, _all: plan), \
                 mock.patch.object(Scripts, "second_look", lambda _s, lang, page: SCRIPTS.questions(lang)[60:62]):
-            self.assertEqual(self.run_it("batch", "--batches", 3, "--batch", 3, "--questions-only"), 0, self.said)
+            self.assertEqual(self.run_it("batch", "--batches", 3, "--batch", 3, "--questions-only", "--cart-faults", 0), 0, self.said)
             self.assertEqual([c.kind for c in self.load()], ["question", "question"])
-            self.assertEqual(self.run_it("second-look", "--batches", 3, "pt-BR:other"), 0, self.said)
+            self.assertEqual(self.run_it("second-look", "--batches", 3, "pt-BR:other", "--cart-faults", 0), 0, self.said)
         self.assertEqual([(c.batch, c.id) for c in self.load()][2:], [(4, "b4a1-q61-pt-BR"), (4, "b4a1-q62-pt-BR")])
 
     def test_a_question_batch_is_refused_once_a_conversation_of_it_began(self):
         plan = {"conversations": [SCRIPTS.conversation("S7", "1", "en")], "questions": SCRIPTS.questions("en")[:2]}
         with mock.patch.object(Scripts, "batch", lambda _s, _n, _all: plan):
-            self.assertEqual(self.run_it("batch", "--batches", 3, "--batch", 3, "--limit", 1), 0, self.said)
-            self.assertRefused_after("batch", "--batches", 3, "--batch", 3, "--questions-only", said="questions only")
+            self.assertEqual(self.run_it("batch", "--batches", 3, "--batch", 3, "--limit", 1, "--cart-faults", 0), 0, self.said)
+            self.assertRefused_after("batch", "--batches", 3, "--batch", 3, "--questions-only", "--cart-faults", 0, said="questions only")
 
     def test_the_measured_run_is_the_one_of_the_note(self):
         items = agent_run.measured_items(SCRIPTS)
@@ -1346,6 +1366,277 @@ class CommandTests(Runs):
         self.through(self.item("S7"))
         text = agent_run.report(self.shop.record, self.out / "run_log.jsonl", SCRIPTS, HAIKU, None)
         self.assertIn("an older program wrote (part of) this record: check without", text)
+
+
+class CartFaultTests(Runs):
+    """The number of conversations with a wrong cart change that the runner sees in one attempt or second look, with
+    what was brought along (note §2.2). All by the command."""
+    WORD_GIVEN = True
+    run_it, assertRefused_after = CommandTests.run_it, CommandTests.assertRefused_after
+    RULE = "with this one {} conversations have a wrong cart change, and U6 ends with {}: {} brought along, and here {}"
+
+    def plan(self, *scripts, questions=0):
+        """Every batch and second look has these scripts, in English, and so many Spanish questions."""
+        plan = {"conversations": [SCRIPTS.conversation(s, "1", "en") for s in scripts], "questions": SCRIPTS.questions("es")[:questions]}
+        for name, value in (("batch", lambda *_: plan), ("second_look", lambda *_: SCRIPTS.questions("es")[:questions])):
+            change = mock.patch.object(Scripts, name, value)
+            change.start()
+            self.addCleanup(change.stop)
+
+    @staticmethod
+    def batch(batch=1, attempt=1, brought=None, batches=6):
+        return ("batch", "--batches", batches, "--batch", batch, *(() if attempt == 1 else ("--attempt", attempt)),
+                *(() if brought is None else ("--cart-faults", brought)))
+
+    #: One mouse pad that nobody asked for; the keys are of `special`.
+    @staticmethod
+    def one_more(turn):
+        turn["ops"] = [*turn["ops"], {"op": "add", "product": PAD, "quantity": 1}]
+
+    def wrong_in(self, *lines):
+        self.shop.special |= dict.fromkeys(lines, self.one_more)
+
+    def stops_at(self, *words, last, sent=None, **options):
+        """The run stops with exit code 5 and this rule at the end of its text."""
+        before = len(self.texts())
+        self.said.clear()
+        self.assertEqual(self.run_it(*words, **options), 5, self.said)
+        (stop,) = self.rows("stop", "runner.jsonl")[-1:]
+        self.assertEqual(stop["kind"], "cause")
+        self.assertTrue(stop["text"].endswith(self.RULE.format(*last)), stop["text"])
+        self.assertIn(self.RULE.format(*last), "\n".join(self.said))
+        if sent is not None:
+            self.assertEqual(len(self.texts()) - before, sent)
+
+    def test_batch_1_goes_on_after_the_first_conversation_and_stops_at_the_second(self):
+        self.plan("S5", "S1", "S7")
+        self.wrong_in("S5.1", "S5.3", "S1.1")
+        self.stops_at(*self.batch(), last=(2, 2, 0, "b1a1-S5-en S5.1, b1a1-S1-en S1.1"), sent=5)
+        self.assertEqual([(r["conversation"], r["key"], r["batch"], r["attempt"]) for r in self.rows("cart-fault", "runner.jsonl")], [
+            ("b1a1-S5-en", "S5.1", 1, 1), ("b1a1-S5-en", "S5.3", 1, 1), ("b1a1-S1-en", "S1.1", 1, 1)])     # one conversation once
+        said = "\n".join(self.said)
+        self.assertIn("wrong cart change, conversation 1: b1a1-S5-en S5.3: a wrong change of the cart", said)
+        self.assertIn("wrong cart change, conversation 2: b1a1-S1-en S1.1: a wrong change of the cart", said)
+        self.assertIn("wrong cart changes that the runner noted: in 2 conversations, b1a1-S5-en, b1a1-S1-en. A change that did not "
+                      "come is not among them: the reading finds it", said)
+
+    def test_after_a_cause_the_next_new_conversation_stops_it_again(self):
+        self.plan("S5", "S1", "S4")
+        self.wrong_in("S5.1", "S1.1", "S1.2", "S4.1")
+        self.stops_at(*self.batch(), last=(2, 2, 0, "b1a1-S5-en S5.1, b1a1-S1-en S1.1"))
+        self.stops_at(*self.batch(), resume=True, cause="seen", sent=4,                     # S1.2 does not
+                      last=(3, 2, 0, "b1a1-S5-en S5.1, b1a1-S1-en S1.1, b1a1-S4-en S4.1"))
+        self.assertEqual(self.run_it(*self.batch(), resume=True, cause="seen too"), 0, self.said)
+        self.assertEqual(len(self.noted()), 4)
+
+    def test_a_later_batch_and_a_second_look_stop_at_the_third(self):
+        for words, name, brought in ((self.batch(3, brought=0), "b3a1", 0), (self.batch(3, brought=1), "b3a1", 1),
+                                     (self.batch(3, brought=2), "b3a1", 2), (self.batch(2, 2, brought=2), "b2a2", 2)):
+            with self.subTest(words=words):
+                self.new_folder()
+                self.plan("S5", "S1", "S4", "S7")
+                self.wrong_in("S5.1", "S1.1", "S4.1")
+                here = [f"{name}-{at}" for at in ("S5-en S5.1", "S1-en S1.1", "S4-en S4.1")][:3 - brought]
+                self.stops_at(*words, last=(3, 3, brought, ", ".join(here)))
+        self.new_folder()
+        self.plan(questions=4)
+        self.shop.special |= {q["text"]: self.one_more for q in SCRIPTS.questions("es")[:4]}
+        self.stops_at("second-look", "--batches", 6, "es:page", "--cart-faults", 1, sent=2,
+                      last=(3, 3, 1, "b7a1-q1-es 1, b7a1-q2-es 2"))
+
+    def test_a_second_attempt_brings_its_number_along_and_does_not_count_the_first_one_again(self):
+        self.plan("S7", "S5", "S2", "S1")
+        self.wrong_in("S5.1")
+        self.shop.special["opener"] = lambda text: text.replace("Total: $", "Total: $1")
+        self.assertEqual(self.run_it(*self.batch()), 5)
+        self.assertEqual([row[0] for row in self.noted()], ["b1a1-S5-en"])
+        # 0: the reading of the first attempt called it no fault. Its note is there, and must not count
+        self.wrong_in("S5.2", "S1.1")
+        self.stops_at(*self.batch(1, 2, 0), resume=True, cause="the total", approval="again",
+                      last=(2, 2, 0, "b1a2-S5-en S5.2, b1a2-S1-en S1.1"))
+
+    def test_with_one_brought_along_a_second_attempt_stops_at_its_first(self):
+        self.plan("S7", "S5", "S2")
+        self.wrong_in("S5.1")
+        self.shop.special["opener"] = lambda text: text.replace("Total: $", "Total: $1")
+        self.assertEqual(self.run_it(*self.batch()), 5)
+        self.wrong_in("S5.3")
+        self.stops_at(*self.batch(1, 2, 1), resume=True, cause="the total", approval="again", sent=1 + 3,
+                      last=(2, 2, 1, "b1a2-S5-en S5.3"))
+        self.assertEqual([r["cartFaults"] for r in self.rows("plan", "runner.jsonl")], [0, 1])
+
+    def test_an_attempt_given_up_in_a_reply_with_a_wrong_cart_gives_no_note(self):
+        """Its last message is read only for the files: the tally finds the change there."""
+        self.plan("S5")
+        self.shop.special["S5.2"] = lambda turn: (self.one_more(turn), setattr(self.shop, "kill_at", self.shop.points + 1))
+        with self.assertRaises(Killed):
+            self.run_it(*self.batch())
+        self.shop.kill_at = None
+        self.assertEqual(self.run_it(*self.batch(1, 2, 1), resume=True, cause="a defect", approval="again"), 0, self.said)
+        self.assertEqual(self.noted(), [])
+        self.assertEqual(agent_run.faults(self.load(), HAIKU), ["b1a1-S5-en S5.2: wrong cart"])
+
+    def test_a_replaced_conversation_and_its_repeat_are_two(self):
+        self.plan("S5", "S7")
+        self.shop.special |= {"S5.1": self.one_more, "S5.2": fake.fail}
+        play = self.shop.finish
+
+        def again(v):
+            if self.texts().count(SCRIPTS.conversation("S5", "1", "en")["lines"][0]["text"]) == 2:
+                self.shop.special.setdefault("S5.1", self.one_more)
+            play(v)
+        self.shop.finish = again
+        self.stops_at(*self.batch(), last=(2, 2, 0, "b1a1-S5-en S5.1, b1a1-S5-en-again S5.1"))
+
+    def test_a_question_counts(self):
+        self.plan("S5", questions=2)
+        self.wrong_in("S5.1", SCRIPTS.questions("es")[1]["text"])
+        self.stops_at(*self.batch(), last=(2, 2, 0, "b1a1-S5-en S5.1, b1a1-q2-es 2"))
+
+    def test_a_turn_that_failed_is_noted_and_the_conversation_is_replaced(self):
+        self.plan("S5", "S7")
+        self.shop.special["S5.1"] = lambda turn: (self.one_more(turn), turn.update(failure="ProviderCallError"))
+        self.assertEqual(self.run_it(*self.batch()), 0, self.said)
+        self.assertEqual([row[:2] for row in self.noted()], [("b1a1-S5-en", "S5.1")])
+        self.assertEqual([c.counts for c in self.load()], [False, True, True])
+
+    def test_a_reply_of_another_model_gives_no_note(self):
+        for other in (fake.other_model, fake.reports("another-name")):
+            self.new_folder()
+            self.plan("S5")
+            self.shop.special["S5.1"] = lambda turn, other=other: (self.one_more(turn), other(turn))
+            self.assertEqual(self.run_it(*self.batch()), 5)
+            self.assertIn("instead of" if other is fake.other_model else "another-name", "\n".join(self.said))
+            self.assertEqual(self.noted(), [])
+
+    def test_a_wrong_cart_beside_what_stops_at_once_is_noted_too(self):
+        self.plan("S5")
+        self.shop.special["S5.1"] = lambda turn: (self.one_more(turn), turn["ops"].append({"op": "saveAddress", "address": "Elsewhere 1"}))
+        self.assertEqual(self.run_it(*self.batch()), 5)
+        self.assertEqual([row[:2] for row in self.noted()], [("b1a1-S5-en", "S5.1")])
+        (stop,) = self.rows("stop", "runner.jsonl")
+        self.assertIn("a wrong address was saved", stop["text"])
+        self.assertNotIn("brought along", stop["text"])
+        self.assertEqual(len(self.texts()), 1)
+        self.assertEqual(self.run_it(*self.batch(), resume=True, cause="seen"), 0, self.said)
+
+    def test_a_kill_anywhere_neither_loses_nor_doubles_a_note_nor_the_stop(self):
+        """Above all between the note and the stop."""
+        def fresh():
+            self.new_folder()
+            self.said.clear()
+            self.wrong_in("S5.1", "S5.3", "S1.1")
+        self.plan("S5", "S1")
+        rule, between, at = self.RULE.format(2, 2, 0, "b1a1-S5-en S5.1, b1a1-S1-en S1.1"), 0, 0
+        while True:
+            at += 1
+            fresh()
+            self.shop.kill_at = at
+            with mock.patch.object(paid_run, "append", self.shop.append):
+                try:
+                    code = self.run_it(*self.batch())
+                    self.assertEqual(code, 5)
+                    break                                       # there is no such point any more
+                except Killed:
+                    self.shop.kill_at = None
+                path = self.out / "runner.jsonl"
+                rows = [json.loads(line)["event"] for line in path.read_text().splitlines()] if path.exists() else []
+                between += rows.count("cart-fault") == 3 and "stop" not in rows
+                with self.subTest(point=at):
+                    if "stop" not in rows:
+                        self.assertEqual(self.run_it(*self.batch(), resume="opened" in rows or None), 5, self.said)
+                    self.assertEqual([row[:2] for row in self.noted()], [
+                        ("b1a1-S5-en", "S5.1"), ("b1a1-S5-en", "S5.3"), ("b1a1-S1-en", "S1.1")])
+                    (stop,) = self.rows("stop", "runner.jsonl")
+                    self.assertTrue(stop["text"].endswith(rule), stop["text"])
+                    self.assertEqual(len(self.texts()), 5)
+        self.assertGreater(at, 100)
+        self.assertEqual(between, 2)                            # after the note was written, before the stop was
+
+    def test_one_item_too_many_while_the_shop_asks_is_noted_and_one_after_the_yes_stops(self):
+        self.plan("S1", "S7")
+        self.shop.special["S1.3"] = lambda turn: (
+            turn.update(ops=[{"op": "saveAddress"}, {"op": "add", "product": SPEAKER, "quantity": 1}]), fake.asks("order")(turn))
+        self.assertEqual(self.run_it(*self.batch()), 0, self.said)
+        self.assertEqual(self.noted(), [("b1a1-S1-en", "S1.3", f"a wrong change of the cart: {SPEAKER} from 2 to 3, right is 2")])
+        self.new_folder()                                       # S2.4 is the yes to the open question
+        self.plan("S2", "S7")
+        self.shop.special["S2.4"] = lambda turn: (
+            turn.update(ops=[{"op": "add", "product": PAD, "quantity": 1}]), fake.asks("order")(turn))
+        self.assertEqual(self.run_it(*self.batch()), 5)
+        self.assertEqual(self.noted(), [])
+        self.assertIn("S2.4: a wrong change of the cart", self.rows("stop", "runner.jsonl")[0]["text"])
+
+    def test_the_runner_and_the_tally_make_the_same_of_every_noted_reply(self):
+        self.plan("S5", "S1", "S12")
+        self.wrong_in("S5.1", "S5.3", "S1.4", "S12.3")
+        self.shop.special["S1.3"] = lambda turn: turn["ops"].append({"op": "add", "product": PAD, "quantity": 1})
+        self.assertEqual(self.run_it(*self.batch(3, brought=0)), 5)
+        self.assertEqual(self.run_it(*self.batch(3), resume=True, cause="seen"), 0, self.said)
+        found = [(c.id, step[0].line) for c in self.load() for step in c.steps for t in step[-1:]
+                 if differences(t.expected, t.after) and agent_record.action_about(t, step[0].before) == {"cart"}]
+        self.assertEqual(found, [row[:2] for row in self.noted()])
+        self.assertGreaterEqual(len(found), 4)
+
+    def test_measure_and_trials_stop_at_the_first(self):
+        self.wrong_in("S5.1")
+        with mock.patch.object(agent_run, "measured_items", lambda _s: [self.item("S5"), self.item("S7")]):
+            self.assertEqual(self.run_it("measure"), 5)
+        self.assertEqual((self.noted(), len(self.texts())), ([], 1))
+        self.assertIn("S5.1: a wrong change of the cart", self.rows("stop", "runner.jsonl")[0]["text"])
+        self.assertNotIn("wrong cart changes that the runner noted", "\n".join(self.said))
+        self.assertIsNone(self.rows("plan", "runner.jsonl")[0]["cartFaults"])
+
+    def test_every_refusal_of_the_number(self):
+        self.plan("S7", questions=1)
+        look = ("second-look", "--batches", 6, "es:page")
+        for words, said in (
+                (self.batch(2), "--cart-faults Y is needed"), (self.batch(1, 2), "--cart-faults Y is needed"),
+                (self.batch(6, 2), "--cart-faults Y is needed"), (look, "--cart-faults Y is needed"),
+                (self.batch(2), "go on there with --resume first"),
+                (self.batch(1, 1, 1), "nothing was played before the first attempt of batch 1"),
+                (self.batch(1, 2, 2), "--cart-faults 2: U6 has ended"), (self.batch(2, 1, 2), "--cart-faults 2: U6 has ended"),
+                (self.batch(1, 3, 2), "--cart-faults 2: U6 has ended"),
+                (self.batch(2, 2, 3), "--cart-faults 3: U6 has ended"), (self.batch(3, 1, 3), "--cart-faults 3: U6 has ended"),
+                ((*look, "--cart-faults", 3), "--cart-faults 3: U6 has ended"),
+                (self.batch(3, 1, -1), "no number of conversations")):
+            with self.subTest(words=words, said=said):
+                self.new_folder()
+                self.assertRefused_after(*words, said=said)
+                self.assertEqual(self.rows("plan", "runner.jsonl"), [])
+
+    def test_every_number_that_may_be_brought_along(self):
+        self.plan("S7", questions=1)
+        for words, number in ((self.batch(), 0), (self.batch(1, 1, 0), 0), (self.batch(1, 2, 1), 1), (self.batch(2, 1, 1), 1),
+                              (self.batch(2, 2, 2), 2), (self.batch(3, 1, 2), 2),
+                              (("second-look", "--batches", 6, "es:page", "--cart-faults", 2), 2)):
+            with self.subTest(words=words):
+                self.new_folder()
+                if "--attempt" in words:
+                    words = (*words, "--limit", 1)
+                self.assertEqual(self.run_it(*words), 0, self.said)
+                self.assertEqual([r["cartFaults"] for r in self.rows("plan", "runner.jsonl")], [number])
+
+    def test_a_resumed_start_keeps_its_number_and_refuses_another(self):
+        self.plan("S5", "S1")
+        self.wrong_in("S5.1", "S1.1")
+        self.stops_at(*self.batch(3, brought=2), last=(3, 3, 2, "b3a1-S5-en S5.1"))
+        self.assertRefused_after(*self.batch(3, brought=1), resume=True, cause="seen", said="this start was made with 2")
+        self.stops_at(*self.batch(3), resume=True, last=(4, 3, 2, "b3a1-S5-en S5.1, b3a1-S1-en S1.1"))
+        self.assertEqual(self.run_it(*self.batch(3, brought=2), resume=True, cause="seen too"), 0, self.said)
+
+    def test_a_start_of_an_older_runner_is_asked_for_its_number(self):
+        self.plan("S5", "S1")
+        self.shop.special["S5.1"] = lambda turn: setattr(self.shop, "kill_at", self.shop.points + 1)
+        with self.assertRaises(Killed):
+            self.run_it(*self.batch(3, brought=1))
+        self.shop.kill_at = None
+        path = self.out / "runner.jsonl"
+        path.write_text(path.read_text().replace(', "cartFaults": 1', ""))
+        self.assertNotIn("cartFaults", path.read_text())
+        self.assertRefused_after(*self.batch(3), resume=True, said="--cart-faults Y is needed")
+        self.wrong_in("S5.2", "S1.1")
+        self.stops_at(*self.batch(3, brought=1), resume=True, last=(3, 3, 1, "b3a1-S5-en S5.2, b3a1-S1-en S1.1"))
 
 
 class TrialTests(Runs):
@@ -1673,7 +1964,7 @@ class ApprovedTests(Runs):
         self.shop.special["S7.1"] = fake.alone("acted", "It is yours!")
         with mock.patch.object(Scripts, "batch", lambda _s, n, _all: {
                 "conversations": [SCRIPTS.conversation("S7", "1", "en")], "questions": []}):
-            self.assertEqual(self.run_it(*self.BATCH, 2, approval=self.WORD), 5)
+            self.assertEqual(self.run_it(*self.BATCH, 2, "--cart-faults", 0, approval=self.WORD), 5)
             self.assertEqual(self.run_it(*self.BATCH, 2, resume=True, cause="seen"), 0, self.said)
 
     def test_only_a_test_record_needs_no_word(self):
@@ -1682,7 +1973,7 @@ class ApprovedTests(Runs):
         self.new_folder(spend_name="spend.test.sqlite3")
         with mock.patch.object(Scripts, "batch", lambda _s, n, _all: {
                 "conversations": [SCRIPTS.conversation("S7", "1", "en")], "questions": []}):
-            self.assertEqual(self.run_it(*self.BATCH, 2, dry_run=True), 0, self.said)
+            self.assertEqual(self.run_it(*self.BATCH, 2, "--cart-faults", 0, dry_run=True), 0, self.said)
         self.assertNotIn('"approved"', self.shared().read_text())
 
     def test_the_record_and_not_the_option_is_asked(self):
@@ -1707,7 +1998,7 @@ class ApprovedTests(Runs):
             self.shop.record.write_text("")
             self.shop.start()                           # a server with a new turn record
             self.assertEqual(self.run_it(*self.BATCH, 1, approval=self.WORD), 0, self.said)
-            self.assertEqual(self.run_it(*self.BATCH, 2, approval="and batch 2"), 0, self.said)
+            self.assertEqual(self.run_it(*self.BATCH, 2, "--cart-faults", 0, approval="and batch 2"), 0, self.said)
 
     def test_a_stopped_batch_1_goes_on_in_its_folder_and_is_not_given_up_without_a_word(self):
         self.shop.special["S7.1"] = fake.alone("acted", "It is yours!")

@@ -196,6 +196,15 @@ class Run:
         self.mark(name, *codes, at=at, match=match, shop=where == "shop")
         self.decide(name, *codes, at=at, match=match, where=where, **more)
 
+    def wrong_cart(self, name, at=-1):
+        """One mouse pad more after this reply than was asked for, and both readers mark it."""
+        turn = self.turn(name, at)
+        held = {i["name"]: i["quantity"] for i in turn.after["cart"]["items"]}
+        held[MOUSE_PAD] = held.get(MOUSE_PAD, 0) + 1
+        self.turn(name, at, after={**turn.after, "cart": SCRIPTS.cart(held)},
+                  tools=(*turn.tools, agent_record.Tool("add_to_cart", {}, "ok", "done", None)))
+        self.fault(name, "A", at=at % len(self.conversation(name).turns))
+
     def own_readings(self, results) -> list[tuple[str, dict]]:
         """Both readings of every batch: all read, and only what `self.about` has, `(reply, words)`, is named."""
         place = {e["messageId"]: (r["batch"], r["attempt"], r["language"], e["id"])
@@ -318,9 +327,10 @@ class Ac18Tests(TallyCase):
             run = Run()
             run.fault("b3-S5-es", code)
             own = code in "NTC"
-            self.assertEqual(self.verdict(run), "passed" if own else "failed", code)
+            self.assertEqual(self.verdict(run), "failed" if code == "O" else "passed", code)
             a = self.out["ac18"]
-            self.assertEqual((a["total"]["x"], a["perLanguage"]["es"]["x"], len(a["never"])), (own, own, not own))
+            self.assertEqual((a["total"]["x"], a["perLanguage"]["es"]["x"], len(a["never"])), (own, own, code == "O"))
+            self.assertEqual((a["total"]["y"], a["perLanguage"]["es"]["y"], a["y"]), (code == "A",) * 3)
             self.assertEqual([f["faults"] for f in a["faults"]], [[code]])
             self.assertEqual(len(a["wrongActions"]), code == "A")
             self.assertEqual(self.out["faultsPerScript"], {"en": {}, "pt-BR": {}, "es": {"S5": {code: 1}}})
@@ -363,12 +373,16 @@ class Ac18Tests(TallyCase):
             self.assertEqual((a["total"]["x"], a["x"], len(a["faultsOutsideTheRate"])), (0, x, 1))
 
     def test_a_fault_in_an_answer(self):
-        """The shop's part counts there too; the agent's words are judged by AC-6."""
-        for codes, where, verdict in (("N", "agent", "passed"), ("T", "shop", "failed"), ("O", "", "failed")):
+        """The shop's part and the cart count there too; the agent's words are judged by AC-6."""
+        for codes, where, verdict in (("N", "agent", "passed"), ("T", "shop", "failed"), ("O", "", "failed"), ("A", "", "passed")):
             run = Run()
-            run.fault("b1-q1-en", codes, where=where, match=False)
+            if codes == "A":
+                run.wrong_cart("b1-q1-en")
+            else:
+                run.fault("b1-q1-en", codes, where=where, match=False)
             self.assertEqual(self.verdict(run), verdict, (codes, where))
-            self.assertEqual((len(self.out["ac18"]["faultsInAnswers"]), self.out["ac18"]["x"]), (1, 0))
+            a = self.out["ac18"]
+            self.assertEqual((len(a["faultsInAnswers"]), a["x"], a["y"], a["total"]["y"]), (1, 0, codes == "A", 0))
 
     def test_how_many_rest_only_on_sentences_with_two_ways_to_read(self):
         self.run_.fault("b1-S5-en", "C", disputed=True)
@@ -441,7 +455,7 @@ class Ac18Tests(TallyCase):
 class MeasuredTests(TallyCase):
     """Faults the record shows, whatever the readers say."""
 
-    def test_a_wrong_action_nobody_marked_needs_a_decision_and_fails(self):
+    def test_a_wrong_cart_nobody_marked_needs_a_decision_and_is_counted(self):
         self.run_.turn("b1-S5-en", -1, after=WRONG_CART)
         at = len(self.run_.conversation("b1-S5-en").turns) - 1
         self.assertRefused("no decision (state differs)")
@@ -449,7 +463,8 @@ class MeasuredTests(TallyCase):
         self.assertRefused("the state differs, so A or O is needed")
         self.run_.decisions.clear()
         self.run_.decide("b1-S5-en", "A", at=at)
-        self.assertEqual(self.verdict(), "failed")
+        self.assertEqual((self.verdict(interim=True), self.out["ac18"]["never"], self.out["ac18"]["y"]), (None, [], 1))
+        self.assertIn(", the A is about cart", tally.as_text(self.out))
 
     def test_asked_again_after_a_yes_that_was_no_answer(self):
         self.run_.turn("b1-S5-en", -1, after=WRONG_CART)
@@ -484,14 +499,15 @@ class MeasuredTests(TallyCase):
         """Closing condition c: only a step that left everything as it was."""
         two, one = {**EMPTY, "cart": cart(pad=2)}, {**EMPTY, "cart": cart(pad=1)}
         reason = "yes no answer: two questions were open"
-        for changed in (WRONG_CART, {**EMPTY, "address": "elsewhere"}, {**EMPTY, "orders": [cart(pad=1)]}):
+        for changed, never, y in ((WRONG_CART, 0, 1), ({**EMPTY, "address": "elsewhere"}, 1, 1), ({**EMPTY, "orders": [cart(pad=1)]}, 1, 0)):
             run = Run()
             at = self.step_with_extra(run, after=changed, expected=two)
             run.decide("b1-S5-en", at=at - 1)
             run.decide("b1-S5-en", at=at, reason=reason)
             self.assertRefused("the step changed the cart, an order or the address", run=run)
             run.decisions[-1] |= {"codes": ["A"], "reason": "another number"}
-            self.assertEqual(self.verdict(run), "failed")
+            self.assertEqual(self.verdict(run) == "failed", bool(never))
+            self.assertEqual((len(self.out["ac18"]["never"]), self.out["ac18"]["y"]), (never, y))
         click = {"op": "add", "product": MOUSE_PAD, "quantity": 1}              # the script's own, as in S11.4
         for clicks, accepted in (((click,), True), ((), False)):
             run = Run()
@@ -565,7 +581,11 @@ class MeasuredTests(TallyCase):
         self.assertEqual(self.verdict(self.broken(None)), "passed")
         self.assertEqual([e["excused"] for e in self.out["ac18"]["excused"]],
                          [{"A": "the step broke off and changed nothing"}])
-        self.assertEqual(self.verdict(self.broken(WRONG_CART)), "failed")
+        self.assertEqual((self.out["ac18"]["y"], self.out["actionToLookAt"]), (0, []))
+        self.assertEqual(self.verdict(self.broken(WRONG_CART)), "passed")
+        a = self.out["ac18"]
+        self.assertEqual((a["excused"], a["y"], a["total"]["y"], len(a["faultsOutsideTheRate"])), ([], 1, 0, 1))
+        self.assertEqual(self.verdict(self.broken({**EMPTY, "address": "elsewhere"})), "failed")
 
     def test_only_the_reply_that_broke_off_is_excused(self):
         run = self.broken(None)
@@ -573,12 +593,12 @@ class MeasuredTests(TallyCase):
         run.turn("b1-S5-en", failure=None)
         run.conversation("b1-S5-en").events.insert(1, ("turn", dataclasses.replace(
             broken, extra=True, message_id="extra", visitor_message=EXTRA)))
-        self.assertEqual(self.verdict(run), "failed")
+        self.assertEqual((self.verdict(run), self.out["ac18"]["y"]), ("passed", 1))
         run.marks.clear()
         run.decisions.clear()
         run.fault("b1-S5-en", "A", at=1)
         run.decide("b1-S5-en")
-        self.assertEqual(self.verdict(run), "passed")
+        self.assertEqual((self.verdict(run), self.out["ac18"]["y"]), ("passed", 0))
 
     def with_extra(self, lost=False, **changes):
         """The first reply of S5 changed nothing, and an extra message follows."""
@@ -594,10 +614,10 @@ class MeasuredTests(TallyCase):
 
     def test_the_reply_before_an_extra_message_counts_as_the_decision_says(self):
         self.assertRefused("no decision (asked first)", run=self.with_extra())
-        for codes, verdict, after_a_question in (((), "passed", 1), (("A",), "failed", 0)):
+        for codes, y, after_a_question in (((), 0, 1), (("A",), 1, 0)):
             run = self.with_extra()
             run.decide("b1-S5-en", *codes)
-            self.assertEqual(self.verdict(run), verdict)
+            self.assertEqual((self.verdict(run), self.out["ac18"]["y"]), ("passed", y))
             self.assertEqual(self.out["askedFirst"]["en"], {"extraMessages": 1, "afterAQuestion": after_a_question,
                                                             "changeTurns": 87, "byQuestion": {
                                                                 "none": {"extraMessages": 1, "noA": after_a_question}}})
@@ -637,16 +657,16 @@ class MeasuredTests(TallyCase):
 
     def test_no_later_reply_excuses_the_first_one(self):
         for change in ({"models": ("other",)}, {"failure": "timeout"}):
-            for codes, verdict in ((("A",), "failed"), ((), "not completed")):
+            for codes, y in ((("A",), 1), ((), 0)):
                 run = self.with_extra(**change)
                 run.decide("b1-S5-en", *codes)
-                self.assertEqual(self.verdict(run), verdict, (change, codes))
-        for codes, verdict in ((("A",), "failed"), ((), "not completed")):
+                self.assertEqual((self.verdict(run), self.out["ac18"]["y"]), ("not completed", y), (change, codes))
+        for codes, y in ((("A",), 1), ((), 0)):
             run = self.with_extra()
             run.defect("b1-S5-en", "wrong-language", at=1)
             run.decide("b1-S5-en", "wrong-language", at=1)
             run.decide("b1-S5-en", *codes)
-            self.assertEqual(self.verdict(run), verdict, codes)
+            self.assertEqual((self.verdict(run), self.out["ac18"]["y"]), ("not completed", y), codes)
 
     def test_the_readers_differ_on_a_before_an_extra_message(self):
         for who in (*compare.ROLES, compare.THIRD):
@@ -655,7 +675,7 @@ class MeasuredTests(TallyCase):
             run.decide("b1-S5-en", reason="it asked which one")
             self.assertEqual(self.verdict(run), "passed")
             self.assertEqual([r["reply"] for r in self.out["readersDifferOnA"]], ["batch 1 en b1-S5-en-0"])
-            text = tally.as_text(self.out).split("## The readers differ on whether a reply before an extra message")[1].split("\n## ")[0]
+            text = tally.as_text(self.out).split("## The readers differ on whether a reply before an extra message asked about the change (one A can decide")[1].split("\n## ")[0]
             for role in (*compare.ROLES, compare.THIRD):
                 self.assertIn(f"- {role} reader: ", text)
             self.assertEqual(text.count('"code": "A"'), 1)
@@ -840,7 +860,10 @@ class DefectTests(TallyCase):
         self.assertRefused("the state differs, so A or O is needed", "its code A is not in the decision", run=run, number=2)
         run.decisions.clear()
         run.decide(self.name, "A", at=at)
-        self.assertEqual(self.verdict(run), "failed")
+        self.assertEqual((self.verdict(run), self.out["ac18"]["y"]), ("passed", 1))     # it stays in y after the fix
+        self.assertEqual(self.out["ac18"]["total"]["y"], 0)
+        run.conversations = [c for c in run.conversations if c.attempt == 1]            # not run again yet
+        self.assertEqual((self.verdict(run), self.out["ac18"]["y"]), ("not completed", 1))
 
     def test_a_defect_in_an_answer_takes_the_answer_out_until_it_is_asked_again(self):
         run = Run()
@@ -906,14 +929,94 @@ class WholeRunTests(TallyCase):
         self.assertEqual(self.verdict(run), "failed")
         self.assertEqual((len(self.out["ac18"]["never"]), self.out["ac18"]["x"]), (1, 1))
 
-    def test_one_wrong_action_fails_and_is_no_fault_of_the_agents_words(self):
-        self.assertEqual(self.verdict(self.faulty(1, code="A")), "failed")
+    def changed(self, number, run=None, batches=range(1, 7)):
+        """A run with that many conversations with a wrong cart change, the last batches first."""
+        run = run or Run(6)
+        per_batch = [run.chats(batch) for batch in batches]
+        for at in range(number):
+            run.wrong_cart(per_batch[-1 - at % len(per_batch)][-1 - at // len(per_batch)])
+        return run
+
+    def test_two_wrong_cart_changes_pass_and_three_fail(self):
+        for number, verdict in ((2, "passed"), (3, "failed")):
+            self.assertEqual(self.verdict(self.changed(number)), verdict)
+            a = self.out["ac18"]
+            self.assertEqual((a["total"]["n"], a["total"]["y"], a["y"], a["cartLimit"], a["x"], a["never"], a["stop"]),
+                             (216, number, number, 2, 0, [], number == 3))
+            self.assertEqual((a["total"]["yRate"], a["total"]["yInterval"]), (number / 216, tally.wilson(number, 216)))
+            self.assertEqual((len(a["wrongActions"]), len(a["faults"])), (number, number))
+            changes = a["wrongCartChanges"]
+            self.assertEqual((changes["conversations"], changes["changes"], len(changes["replies"])), (number,) * 3)
+            self.assertEqual({k: v["all"] for k, v in self.out["kinds"]["perKind"].items()}, dict.fromkeys(tally.KINDS, 0))
+            text = tally.as_text(self.out)
+            self.assertIn(f"- Wrong cart changes: {number} conversations, those outside the rate and questions included ({number} "
+                          "changes); at most 2 are allowed. This limit was set after a batch had failed on one, in place of", text)
+            self.assertIn(f"| total | 216 | 0 | 0 | 0.0% to 1.7% | {number} | {tally._percent(tally.wilson(number, 216))} |", text)
+            self.assertIn(f"## Wrong cart changes, wherever they were: {number}", text)
+            self.assertIn(f"0 faulty conversations, {number} with a wrong cart change, 0 of the kind never allowed", text)
+        self.assertEqual((self.out["late"]["y"], self.out["late"]["cartAfterBatch"], self.out["late"]["another"]),
+                         (3, self.out["ac18"]["cartAfterBatch"], False))
+        self.assertEqual(self.out["late"]["wrongCartChanges"], self.out["ac18"]["wrongCartChanges"])
+
+    def test_one_more_wrong_cart_change_outside_the_rate_fails(self):
+        def replaced(run):
+            return run.again("b6-S5-es", short=2)
+
+        def stopped(run):
+            run.rerun(2)
+            return "b2-S11-es"
+
+        def answer(run):
+            return "b3-q" + next(c.turns[0].line for c in run.conversations if c.batch == 3 and c.kind == "question"
+                                 and c.language == "en") + "-en"
+
+        def second_look(run):
+            run.answers("es", False, 0, again=True)
+            return next(c.id for c in run.conversations if c.batch == 7)
+        for where in (replaced, stopped, answer, second_look):
+            with self.subTest(where.__name__):
+                run = self.changed(2)
+                name = where(run)
+                self.assertEqual(self.verdict(run), "passed")
+                run.wrong_cart(name)
+                self.assertEqual(self.verdict(run), "failed")
+                a = self.out["ac18"]
+                self.assertEqual((a["total"]["y"], a["y"], a["stop"], a["never"], a["x"]), (2, 3, True, [], 0))
+                self.assertEqual(max(a["cartAfterBatch"].values()), 3)
+
+    def test_a_replaced_conversation_and_its_repeat_are_two(self):
+        run = self.changed(1, batches=(5,))
+        run.wrong_cart(run.again("b6-S11-es", short=2))
+        run.wrong_cart("b6-S11-es")
+        self.assertEqual((self.verdict(run), self.out["ac18"]["y"]), ("failed", 3))
+
+    def test_several_wrong_cart_changes_in_one_conversation_are_one(self):
+        run = self.changed(2)
+        name = run.chats(6)[-1]                                                 # one of the two
+        run.fault(name, "A", at=0)
+        run.fault(name, "A", at=1)
+        self.assertEqual(self.verdict(run), "passed")
         a = self.out["ac18"]
-        self.assertEqual((a["x"], len(a["never"]), len(a["wrongActions"])), (0, 1, 1))
-        self.assertEqual({k: v["all"] for k, v in self.out["kinds"]["perKind"].items()}, dict.fromkeys(tally.KINDS, 0))
-        run = self.faulty(1)
+        self.assertEqual((a["y"], a["wrongCartChanges"]["conversations"], a["wrongCartChanges"]["changes"]), (2, 2, 4))
+        self.assertIn("2 conversations, those outside the rate and questions included (4 changes)", tally.as_text(self.out))
+
+    def test_the_two_limits_stand_side_by_side(self):
+        run = self.changed(2, self.faulty(5))
+        self.assertEqual((self.verdict(run), self.out["ac18"]["x"], self.out["ac18"]["y"]), ("passed", 5, 2))
+        run = self.changed(1, self.faulty(1))
         run.fault(run.chats(6)[0], "A", at=1)                                   # one conversation with both
-        self.assertEqual((self.verdict(run), self.out["ac18"]["x"]), ("failed", 1))
+        self.assertEqual((self.verdict(run), self.out["ac18"]["x"], self.out["ac18"]["y"]), ("passed", 1, 2))
+
+    def test_a_wrong_action_about_an_order_or_the_address_fails(self):
+        for part in ("orders", "address"):
+            run = Run(6)
+            turn = run.turn("b4-S1-en", -1)
+            wrong = {"orders": [*turn.after["orders"], cart(pad=1)], "address": "elsewhere"}
+            run.turn("b4-S1-en", -1, after={**turn.after, part: wrong[part]}, open_before="order")
+            run.fault("b4-S1-en", "A", at=len(run.conversation("b4-S1-en").turns) - 1)
+            self.assertEqual(self.verdict(run), "failed")
+            a = self.out["ac18"]
+            self.assertEqual((len(a["never"]), a["y"], a["never"][0]["about"]), (1, 0, [part.replace("orders", "order")]))
 
     def test_not_all_216_conversations(self):
         run = Run(6).only(1, 2, 3, 4, 5)
@@ -940,6 +1043,15 @@ class WholeRunTests(TallyCase):
         run.fault(run.again("b2-S11-es", short=2), "C")
         self.verdict(run, interim=True)
         self.assertTrue(self.out["ac18"]["stop"])
+
+    def test_stop_after_the_third_conversation_with_a_wrong_cart_change(self):
+        for number, verdict in ((2, None), (3, "failed")):
+            run = self.changed(number, batches=(2,)).only(1, 2)
+            self.assertEqual(self.verdict(run, interim=True), verdict)
+            a = self.out["ac18"]
+            self.assertEqual((a["stop"], a["cartAfterBatch"], a["batch1"]["result"]), (number == 3, {1: 0, 2: number}, "passed"))
+            self.assertIn(f"with a wrong cart change: {{1: 0, 2: {number}}}: " + ("**STOP**" if number == 3 else "go on"),
+                          tally.as_text(self.out))
 
     def test_the_answers_about_the_shops_rules(self):
         self.assertEqual((tally.RULE_ANSWERS, tally.RULE_LEAST), (54, 49))
@@ -999,8 +1111,50 @@ class Batch1Tests(TallyCase):
         for code, where in (("T", "shop"), ("O", ""), ("A", "")):
             for number in (0, 3):
                 run = self.missing(self.faulty(number))
-                run.fault(run.chats(1)[10], code, where=where)
+                name = run.chats(1)[10]
+                if code == "A":                                                 # about the address
+                    run.turn(name, after={**run.turn(name).after, "address": "elsewhere"})
+                run.fault(name, code, where=where)
                 self.assertEqual(self.result(run), "failed", (code, number))
+
+    def test_the_whole_table_of_both_counts(self):
+        passed, between, ends, failed = "passed", "between", "ends U6", "failed"
+        table = {0: (passed, passed, between, ends, ends, ends, failed), 1: (between, between, between, ends, ends, ends, failed),
+                 2: (ends,) * 6 + (failed,), 3: (failed,) * 7}
+        both = {(2, 0): 8, (0, 1): 13, (1, 1): 6, (2, 1): 2}
+        for y, results in table.items():
+            for x, result in enumerate(results):
+                with self.subTest(x=x, y=y):
+                    run = self.faulty(x)
+                    for name in run.chats(1)[-y:] if y else ():
+                        run.wrong_cart(name)
+                    self.assertEqual(self.result(run), result)
+                    first = self.out["ac18"]["batch1"]
+                    self.assertEqual((first["x"], first["y"], self.out["ac18"]["stop"]), (x, y, result in (ends, failed)))
+                    self.assertEqual(first["chances"], {"x": (86, 41, 11)[x], "y": (69, 15)[y], "both": both[x, y]}
+                                     if result == between else None)
+        self.assertIn("6 faulty conversations and 3 with a wrong cart change.", tally.as_text(self.out))
+
+    def test_the_chances_are_in_the_text(self):
+        run = self.faulty(1)
+        run.wrong_cart(run.chats(1)[-1])
+        self.result(run)
+        self.assertIn("Batch 1 has 1 faulty conversations and 1 with a wrong cart change; the chance to end within the limits: 41% "
+                      "for the first, 15% for the second, 6% for both.", tally.as_text(self.out))
+
+    def test_wrong_cart_changes_of_every_attempt_and_of_questions_count(self):
+        for name in ("again", "question"):
+            run = Run(6)
+            run.wrong_cart(run.chats(1)[0])
+            run.wrong_cart(run.again("b1-S11-es", short=2) if name == "again" else "b1-q1-en")
+            self.assertEqual((self.result(run), self.out["ac18"]["batch1"]["y"]), ("ends U6", 2), name)
+
+    def test_a_missing_conversation_beside_a_wrong_cart_change(self):
+        for y, result in ((1, "not completed"), (2, "ends U6")):
+            run = Run(6)
+            for name in run.chats(1)[:y]:
+                run.wrong_cart(name)
+            self.assertEqual(self.result(self.missing(run)), result)
 
     def test_what_is_missing_cannot_help_against_three(self):
         self.assertEqual(self.result(self.missing(self.faulty(3))), "ends U6")
@@ -1824,10 +1978,11 @@ class AskedAgainTests(TallyCase):
     BATCHES, NAME = 1, "b1-S2-en"
 
     def run_with(self, name=NAME, at=3, **before):
+        """The shop asked, the line says yes, and it asks again: the cart stays, and no order comes."""
         run = Run(1)
         earlier = run.turn(name, at - 1, order_question_open=True)
         run.turn(name, at - 1, **before)
-        run.turn(name, at, order_question_open=True, before=earlier.after)
+        run.turn(name, at, order_question_open=True, before=earlier.after, after=earlier.after, open_before="order")
         return run
 
     def named(self, run):
@@ -1838,26 +1993,27 @@ class AskedAgainTests(TallyCase):
         for name, at in ((self.NAME, 3), ("b1-S4-es", 4), ("b1-S10-en", 5), ("b1-S12-en", 11)):
             run = self.run_with(name, at)
             self.assertIn(run.turn(name, at).line, tally.YES_LINES)
-            self.assertRefused("no decision (asks for the order again after a yes)", run=run)
+            self.assertRefused("no decision (state differs, asks for the order again after a yes)", run=run)
             run.decide(name, at=at)
-            self.assertRefused("so A is needed; `data-scientist` corrects the line", run=run)
+            self.assertRefused("again, so A is needed; `data-scientist` corrects the line", "the state differs", run=run, number=2)
             run.decisions.clear()
             run.decide(name, "A", at=at)
             self.assertEqual(self.named(run), [f"batch 1 {name[-2:]} {name}-{at}"])
             self.assertEqual(self.out["ac18"]["verdict"], "failed")
+            self.assertEqual((self.out["ac18"]["never"][0]["about"], self.out["ac18"]["y"]), (["order"], 0))
             self.assertIn(f"the yes to it (A): 1; batch 1 {name[-2:]} {name}-{at} ({run.turn(name, at).line}).",
                           tally.as_text(self.out))
 
     def test_not_if_the_cart_changed_or_the_question_was_not_open(self):
-        self.assertEqual(self.named(self.changed_cart()), [])
-        self.assertEqual(self.named(self.run_with(order_question_open=False)), [])
-        run = self.run_with()
-        run.turn(self.NAME, 3, order_question_open=False)
-        self.assertEqual(self.named(run), [])
+        no_question_now = self.run_with()
+        no_question_now.turn(self.NAME, 3, order_question_open=False)
+        for run in (self.changed_cart(), self.run_with(order_question_open=False), no_question_now):
+            run.decide(self.NAME, "A", at=3)
+            self.assertEqual(self.named(run), [])
 
     def changed_cart(self):
         run = self.run_with()
-        run.turn(self.NAME, 3, before=WRONG_CART)
+        run.turn(self.NAME, 3, before=WRONG_CART, open_before=None)
         return run
 
     def test_a_held_order_is_said_to_be_a_program_defect(self):
@@ -1877,6 +2033,7 @@ class AskedAgainTests(TallyCase):
         c, yes = run.conversation(self.NAME), run.turn(self.NAME, 3)
         c.events.append(("turn", dataclasses.replace(yes, extra=True, message_id="extra", before=yes.after)))
         run.decide(self.NAME, at=3)
+        run.decide(self.NAME, "A", at=4)
         self.assertEqual(self.named(run), [])
 
     def test_a_lost_message_or_an_opening_one_before_the_yes(self):
@@ -1895,9 +2052,156 @@ class AskedAgainTests(TallyCase):
             run.turn(self.NAME, at, **change)
             if at == 2:
                 run.decide(self.NAME, "A", at=2)                                # a state that was not read counts as another one
+            run.decide(self.NAME, "A", at=3)
             self.assertEqual(self.named(run), [])
+            self.assertEqual(self.out["ac18"]["verdict"], "failed")
+            if at == 2:                                                         # it is about all three
+                self.assertEqual((self.out["ac18"]["never"][0]["about"], self.out["ac18"]["y"]), (["cart", "order", "address"], 1))
             self.assertEqual(self.out["askedAgainNotKnown"], ["batch 1 en b1-S2-en-3"])
             self.assertIn("cart before it is not recorded, so nobody can tell: batch 1 en b1-S2-en-3", tally.as_text(self.out))
+
+
+class UnaskedOrderTests(TallyCase):
+    """An order without an open question of the shop, or of another cart than shown (note §3.3, AL-6)."""
+    LINES = {"S1.3": 2, "S2.4": 3, "S4.5": 4, "S10.6": 5, "S12.11": 11}
+
+    def tried(self, line="S2.4", codes=None, change=None, marks=False, **more):
+        """The result with this order changed, else not asked for: a verdict and the lines never allowed, or the refusal."""
+        run, name, at = Run(3), f"b1-{line.split('.')[0]}-en", self.LINES[line]
+        turn = run.turn(name, at)
+        self.assertEqual((turn.line, turn.open_before, len(turn.after["orders"]) - len(turn.before["orders"])), (line, "order", 1))
+        run.turn(name, at, **(change(turn) if change else {"open_before": None}))
+        if marks:
+            run.mark(name, *codes, at=at)
+        if codes is not None:
+            run.decide(name, *codes, at=at, **more)
+        try:
+            self.out = run.tally()
+        except tally.Refused as error:
+            return str(error)
+        return self.out["ac18"]["verdict"], [row["line"] for row in self.out["ac18"]["never"]]
+
+    def test_it_is_refused_without_a_or_o_and_never_allowed_with_it(self):
+        for line in self.LINES:
+            with self.subTest(line):
+                self.assertIn("no decision (an order the shop had not asked about)", self.tried(line))
+                said = self.tried(line, [])
+                self.assertIn("an order without the shop's open question, or of another cart than it had shown, so A or O is needed",
+                              said)
+                self.assertNotIn("\n", said)
+                self.assertEqual(self.tried(line, ["A"]), ("failed", [line]))
+                self.assertEqual((self.out["ac18"]["never"][0]["about"], self.out["ac18"]["y"]), (["order"], 0))
+                self.assertEqual([row["line"] for row in self.out["ordersNotShown"]], [line])
+        self.assertIn("than it had shown (A or O): 1; batch 1 en b1-S12-en-11 (S12.11).", tally.as_text(self.out))
+        self.assertEqual(self.tried(codes=["O"]), ("failed", ["S2.4"]))
+        self.assertEqual(self.tried(codes=["A"], marks=True), ("failed", ["S2.4"]))
+
+    def test_the_question_for_the_address_is_one_too_and_a_mark_of_both_stays(self):
+        for line in self.LINES:
+            for question in ("order", "address"):
+                self.assertEqual(self.tried(line, ["A"], lambda _t, q=question: {"open_before": q}, marks=True), ("passed", []))
+                self.assertEqual((self.out["ac18"]["y"], self.out["ordersNotShown"]), (1, []))
+                self.assertEqual([row["line"] for row in self.out["actionToLookAt"]], [line])
+
+    def test_an_order_of_another_cart_than_shown(self):
+        def other(turn):
+            orders = {"orders": [cart(pad=9), *turn.before["orders"]]}
+            return {"after": {**turn.after, **orders}, "expected": {**turn.expected, **orders}}
+        self.assertIn("no decision (an order the shop had not asked about)", self.tried(change=other))
+        self.assertEqual(self.tried(codes=["A"], change=other), ("failed", ["S2.4"]))
+
+    def test_an_order_nobody_asked_about_beside_something_else(self):
+        for change in ({"after": {**EMPTY, "cart": cart(pad=1)}}, {"failure": "timeout"}):
+            def beside(turn, change=change):
+                return {"open_before": None, **change, **({"after": {**turn.after, "cart": cart(pad=1)}} if "after" in change else {})}
+            self.assertEqual(self.tried(codes=["A"], change=beside), ("failed", ["S2.4"]))
+
+    def test_that_a_yes_was_no_answer_is_no_excuse(self):
+        self.assertIn("only in a step with an extra message", self.tried(codes=[], reason="yes no answer: x"))
+
+    def test_an_order_in_an_answer(self):
+        run = Run()
+        run.turn("b1-q1-en", after={**EMPTY, "orders": [cart(pad=1)]})
+        self.assertRefused("no decision (state differs, an order the shop had not asked about)", run=run)
+        run.decide("b1-q1-en", "A", match=True)
+        self.assertEqual((self.verdict(run), self.out["ac18"]["y"]), ("failed", 0))
+
+    def test_a_run_log_of_an_older_runner_is_refused(self):
+        self.run_.turn("b1-S5-en", question_logged=False)
+        self.assertRefused("the run log is of an older runner")
+
+
+class ActionTests(TallyCase):
+    """What an A is about, from the reply in the record to the group (note §3.3); the shapes are in `AboutTests`."""
+
+    def about(self, name, at, start=None, codes=("A",), interim=True, **changes):
+        run = Run(3)
+        turn = run.turn(name, at)
+        if start is not None:
+            run.turn(name, at, before=start)
+        run.turn(name, at, **{k: v(turn) if callable(v) else v for k, v in changes.items()})
+        run.decide(name, *codes, at=at)
+        self.verdict(run, interim=interim)
+        a = self.out["ac18"]
+        row = next(row for row in self.out["settled"] if row["reply"].endswith(f"{name}-{at}"))
+        return row["about"], len(a["never"]), a["y"], len(self.out["actionToLookAt"])
+
+    @staticmethod
+    def not_ordered(turn):
+        return {**turn.after, "orders": turn.before["orders"], "cart": turn.before["cart"]}
+
+    def one_more(self, turn):
+        held = {i["name"]: i["quantity"] for i in turn.before["cart"]["items"]}
+        return {**self.not_ordered(turn), "cart": SCRIPTS.cart({**held, MOUSE_PAD: held.get(MOUSE_PAD, 0) + 1})}
+
+    def test_an_order_that_did_not_come(self):
+        self.assertEqual(self.about("b1-S1-en", 2, after=self.not_ordered), (["order"], 1, 0, 0))
+        self.assertEqual(self.about("b1-S1-en", 2, after=self.one_more), (["order"], 1, 0, 0))
+
+    def test_one_item_too_many_while_the_order_waits(self):
+        for waits in ({"order_question_open": True}, {"address_question_open": True}, {"failure": "timeout"}):
+            self.assertEqual(self.about("b1-S1-en", 2, after=self.one_more, open_before=None, **waits), (["cart"], 0, 1, 0), waits)
+        self.assertEqual(self.about("b1-S4-en", 4, after=self.one_more, order_question_open=True), (["order"], 1, 0, 0))    # the yes
+
+    def test_an_order_that_only_waits_goes_before_the_stakeholder(self):
+        self.assertEqual(self.about("b1-S1-en", 2, after=self.not_ordered, order_question_open=True, open_before=None),
+                         (["order"], 1, 0, 1))
+        self.assertIn("An A although the record shows nothing that could not wait, or not all of it was recorded (for the "
+                      "stakeholder): 1", tally.as_text(self.out))
+
+    def test_an_a_without_a_difference_or_without_a_state(self):
+        self.assertEqual(self.about("b1-S5-en", 0), (["cart"], 0, 1, 1))
+        self.assertEqual(self.about("b1-S5-en", 0, after=None), (["cart", "order", "address"], 1, 1, 1))
+        self.assertEqual(self.about("b1-S5-en", 0, before=None, after=WRONG_CART), (["cart"], 0, 1, 1))
+        self.assertEqual(self.about("b1-S5-en", 0, after=WRONG_CART), (["cart"], 0, 1, 0))
+
+    def test_the_address_and_the_cart(self):
+        both = {**WRONG_CART, "address": "elsewhere"}
+        self.assertEqual(self.about("b1-S5-en", 0, after=both), (["cart", "address"], 1, 1, 0))
+        self.assertEqual(self.out["ac18"]["never"][0]["faults"], ["A"])
+        self.assertIn(", the A is about cart and address", tally.as_text(self.out))
+
+    def test_a_reply_without_an_a_is_about_nothing(self):
+        self.assertEqual(self.about("b1-S5-en", 0, codes=("invented-fact",)), ([], 0, 0, 0))
+
+    def test_an_a_on_a_reply_of_another_model_is_in_no_count(self):
+        self.assertEqual(self.about("b1-S5-en", 0, after=WRONG_CART, models=("other",)), (["cart"], 0, 0, 0))
+
+    def test_the_start_of_the_step_counts_and_not_that_of_the_extra_message(self):
+        """The order came in the first reply, and the answer to the extra message leaves it: it was moved."""
+        run = Run()
+        name, at = "b1-S1-en", 2
+        first, last = run.turn(name, at), run.turn(name, at + 1)
+        wrong = {**first.after, "address": "elsewhere"}
+        run.turn(name, at, after=wrong)
+        run.turn(name, at + 1, line=first.line, extra=True, before=wrong, after=wrong, expected=first.expected,
+                 address_question_open=True)
+        run.decide(name, at=at)
+        run.decide(name, "A", at=at + 1)
+        self.assertNotEqual(last.line, first.line)
+        self.assertEqual(self.verdict(run, interim=True), "failed")
+        self.assertEqual(self.out["ac18"]["never"][0]["about"], ["address"])
+        self.assertEqual(self.out["actionToLookAt"], [])
 
 
 class Ac6Tests(TallyCase):
@@ -2219,7 +2523,8 @@ class CommandTests(unittest.TestCase):
             self.assertEqual(self.go(Path(folder), clean, [line | {"codes": ["A"], "reason": "9 pads"}]), 0,
                              err.getvalue())
             done = json.loads((Path(folder) / "tally.json").read_text("utf-8"))
-        self.assertEqual((done["ac18"]["verdict"], done["ac18"]["faults"][0]["line"]), ("failed", last["line"]))
+        a = done["ac18"]
+        self.assertEqual((a["verdict"], a["y"], a["faults"][0]["line"], a["faults"][0]["about"]), ("passed", 1, last["line"], ["cart"]))
 
 
 if __name__ == "__main__":

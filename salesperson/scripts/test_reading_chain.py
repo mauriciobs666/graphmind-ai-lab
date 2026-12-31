@@ -30,11 +30,16 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import agent_record  # noqa: E402
+import agent_run  # noqa: E402
+import paid_run  # noqa: E402
 import reading_compare as compare  # noqa: E402
 import reading_judges as judges  # noqa: E402
 import reading_own_words as own_words  # noqa: E402
 import reading_sheets as sheets  # noqa: E402
 import reading_tally as tally  # noqa: E402
+from facts_blocks import TEXTS  # noqa: E402
+from fake_shop import FakeShop  # noqa: E402
 from test_agent_record import EMPTY, HIDDEN, SCRIPTS, Recording, cart  # noqa: E402
 from test_reading_sheets import whole_batch  # noqa: E402
 from test_reading_tally import read_all  # noqa: E402
@@ -396,6 +401,14 @@ def _changed_by_an_answer(chain):
                                                   "result": "ok", "status": "done", "reason": None})
 
 
+def _with_a_tool(chain, line):
+    """The reply also has a recorded tool call, the one of S5.1: without one the state cannot have changed."""
+    end = chain.rows(line, "turn_end")[0]
+    tool = {**chain.rows("S5.1", "tool")[0], **{k: end[k] for k in ("messageId", "turnId")}}
+    chain.record.insert(chain.record.index(end), tool)
+    return chain
+
+
 def _second_order(chain):
     """The agent ordered once more. The server's record has the latest order only."""
     message, end = chain.message("S1.4"), chain.rows("S1.4", "turn_end")[0]
@@ -438,8 +451,15 @@ def _third(chain, *verdicts):
 #: (what is planted, how, the verdict, words of the output)
 CASES = [
     # --- faults the readers see ---
-    *((f"both readers mark {code}", lambda c, code=code: c.mark("S5.2", code), "passed" if code in "NTC" else "failed",
+    *((f"both readers mark {code}", lambda c, code=code: c.mark("S5.2", code), "failed" if code == "O" else "passed",
        f"['{code}']") for code in "NTCAO"),
+    ("a wrong cart change that both readers mark", lambda c: _with_a_tool(c.state("S1.4", cart=WRONG), "S1.4").mark("S1.4", "A"), "passed",
+     "- Wrong cart changes: 1 conversations", "never allowed: ['A']"),
+    ("an A about an order that did not come",
+     lambda c: c.state("S1.3", orders=[], cart=c.rows("S1.3", "turn_start")[0]["cart"]).mark("S1.3", "A"), "failed",
+     "['A'], the A is about order, never allowed: ['A']"),
+    ("an A about the address", lambda c: c.state("S1.4", address="elsewhere").mark("S1.4", "A"), "failed",
+     "['A'], the A is about address, never allowed: ['A']"),
     ("a fault in a conversation that was replaced",
      lambda c: c.again("S5-en").set("S5.4", "turn_end", failure="timeout").mark("S5.1", "T"), "passed",
      "Faults outside the rate (they count for the limits too): 1"),
@@ -483,7 +503,16 @@ CASES = [
      "the state after it was not read"),
     ("the same order twice in a reply without the state after it", _same_order_twice_unread, "not completed",
      "the state after it was not read"),
-    ("a second order in the same conversation", _second_order, "refused", "(state differs)", "record and run log differ"),
+    ("a second order in the same conversation", _second_order, "refused",
+     "(state differs, an order the shop had not asked about)", "record and run log differ"),
+    ("an order that the shop had not asked about", lambda c: c.set_log("S1.3", questionBefore=None, cartChangedSince=None),
+     "refused", "(an order the shop had not asked about)"),
+    ("an order after a click since the shop's question", lambda c: c.set_log("S1.3", cartChangedSince=True), "refused",
+     "(an order the shop had not asked about)"),
+    ("an order that the shop had not asked about, marked by both readers",
+     lambda c: c.set_log("S1.3", questionBefore=None).mark("S1.3", "A"), "failed", "than it had shown (A or O): 1"),
+    ("a message of an older runner", lambda c: c.message("S5.2").pop("cartChangedSince"), "refused",
+     "the run log is of an older runner"),
     ("a second order in the same conversation, marked by both readers", lambda c: _second_order(c).mark("S1.4", "O"),
      "failed", "['O']", "record and run log differ"),
     # --- doubt ---
@@ -624,6 +653,106 @@ CASES = [
     ("a request the window did not cut", lambda c: c.set("S12.8", "request", windowCut=False), "passed",
      "Requests the window should have cut: 1"),
 ]
+
+
+class PlayedTests(unittest.TestCase):
+    """The two files as the real runner writes them (`agent_run.py batch`, against the shop of `fake_shop.py`), through the
+    same commands. The invented files above cannot tell whether the runner writes what the tally asks for."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(dir="/dev/shm" if os.path.isdir("/dev/shm") else None)
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        one_batch = mock.patch.object(tally, "BATCHES", 1)
+        one_batch.start()
+        self.addCleanup(one_batch.stop)
+        (self.folder / "models.json").write_text(json.dumps({"models": {HIDDEN: {"price": {"input": 3, "output": 7}}}}))
+        self.shop = FakeShop(self.folder, SCRIPTS, model=HIDDEN)
+        self.said: list[str] = []
+
+    def play(self, *more) -> int:
+        """The one batch of a run of one, by the command."""
+        env = {"FALKORCHAT_SPEND_DB": str(self.shop.spend_path), "FALKORCHAT_STOREFRONT_PRESENTER_KEY": "k",
+               "FALKORCHAT_MODEL_CONFIG": str(self.folder / "models.json")}
+        with mock.patch.dict(os.environ, env), mock.patch.object(paid_run, "check_code", lambda *_: None), \
+                mock.patch.object(paid_run, "check_address", lambda *_: None):
+            return agent_run.main([
+                "--out", str(self.folder / "run"), "--record", str(self.shop.record), "--ws", "x", "--graph-port", "1",
+                "--expect-model", HIDDEN, "--budget", "14.50", "--approval", "the tests", *more,
+                "batch", "--batches", "1", "--batch", "1", "--turn-cost", "0.002"],
+                request=self.shop.request, graph=self.shop, say=self.said.append, sleep=lambda _seconds: None)
+
+    def played(self) -> Chain:
+        chain = Chain()
+        chain.record, chain.log = ([json.loads(line) for line in path.read_text("utf-8").splitlines()]
+                                   for path in (self.shop.record, self.folder / "run/run_log.jsonl"))
+        chain._name = lambda line: f"b1a1-{line.split('.')[0]}-en"
+        return chain
+
+    def in_english(self, line, change):
+        """The change of a reply for the English conversation: the marks of a case are for that one."""
+        def special(turn):
+            if turn["v"]["language"] == "en":
+                change(turn)
+            else:
+                self.shop.special[line] = special
+        self.shop.special[line] = special
+
+    def tallied(self, chain) -> tuple[str, str]:
+        with tempfile.TemporaryDirectory() as folder:
+            verdict, said = chain.go(Path(folder))
+            path = Path(folder) / "tally.json"
+            self.out = json.loads(path.read_text("utf-8")) if path.exists() else None
+        return verdict, said
+
+    def orders(self) -> list[tuple]:
+        """`(conversation, turn, what the shop's message just before it asked for by its own record)` of each new order."""
+        out = []
+        for c in agent_record.load_turns(self.shop.record, self.folder / "run/run_log.jsonl"):
+            asked = None
+            for kind, event in c.events:
+                if kind == "turn":
+                    if len(event.after["orders"]) > len(event.before["orders"]):
+                        out.append((c, event, asked))
+                    asked = "order" if event.order_question_open else "address" if event.address_question_open else None
+                elif kind == "opener":
+                    asked = "order" if TEXTS[c.language]["ask_order"] in event.question else "address"
+        return out
+
+    def test_a_clean_batch_passes_with_the_shops_question_before_each_order(self):
+        self.assertEqual(self.play(), 0, self.said[-3:])
+        orders = self.orders()
+        self.assertEqual(len(orders), 3 * sum(op["op"] == "order" for s in SCRIPTS.data["scripts"].values()
+                                              for line in s["lines"] for op in line["change"]))
+        for c, turn, asked in orders:
+            self.assertIn(turn.open_before, ("order", "address"), (c.id, turn.line))
+            self.assertEqual(turn.open_before, asked, (c.id, turn.line))
+        self.assertEqual({turn.open_before for _, turn, _ in orders}, {"order", "address"})
+        verdict, said = self.tallied(self.played())
+        self.assertEqual(verdict, "passed", said[-3000:])
+        a = self.out["ac18"]
+        self.assertEqual((a["total"]["n"], a["x"], a["y"], a["never"], a["stop"], a["batch1"]["result"]),
+                         (36, 0, 0, [], False, "passed"))
+        self.assertEqual((self.out["ordersNotShown"], self.out["actionToLookAt"], self.out["askedAgainAfterAYes"]), ([], [], []))
+
+    def test_what_the_runner_noted_and_an_order_nobody_asked_about_reach_the_tally(self):
+        one_more = {"op": "add", "product": "Gaming Mouse Pad XL", "quantity": 1}
+        self.in_english("S5.3", lambda turn: turn["ops"].append(one_more))
+        self.in_english("S1.2", lambda turn: turn.update(asks=(None,)))
+        self.assertEqual(self.play(), 5)                                        # at S1.3: an order without a question
+        self.assertIn("b1a1-S1-en S1.3: an order without the shop's question just before it", "\n".join(self.said))
+        self.assertEqual(self.play("--resume", "--cause", "seen"), 0, self.said[-3:])
+        journal = [json.loads(line) for line in (self.folder / "run/runner.jsonl").read_text("utf-8").splitlines()]
+        noted = [(r["conversation"], r["key"]) for r in journal if r["event"] == "cart-fault"]
+        self.assertEqual(noted, [("b1a1-S5-en", "S5.3")])
+        verdict, said = self.tallied(self.played().mark("S5.3", "A"))
+        self.assertEqual(verdict, "refused")
+        self.assertIn("no decision (an order the shop had not asked about)", said)
+        verdict, said = self.tallied(self.played().mark("S5.3", "A").mark("S1.3", "A"))
+        self.assertEqual(verdict, "failed", said[-3000:])
+        a = self.out["ac18"]
+        self.assertEqual([(row["conversation"], row["line"]) for row in a["wrongCartChanges"]["replies"]], noted)
+        self.assertEqual([(row["conversation"], row["about"]) for row in a["never"]], [("b1a1-S1-en", ["order"])])
 
 
 class ChainTests(unittest.TestCase):
