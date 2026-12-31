@@ -87,7 +87,7 @@ _DECLARATIONS = {
         "type": "string", "enum": ["add", "which", "how_many", "address"],
         "description": (
             "A question the shop asks below the message in its own words, so do not write it "
-            "in `text`. `add`: whether to add the products in `askProducts` to the cart. "
+            "in `text`. `add`: whether to add one of each product in `askProducts` to the cart. "
             "`which`: which of the products in `askProducts` the customer means. `how_many`: "
             "how many of each product in `askProducts`. `address`: which new delivery address "
             "to save. When there is nothing else to say, `text` is `\"\"`."),

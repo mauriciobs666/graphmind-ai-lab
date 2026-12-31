@@ -34,6 +34,7 @@ from test_shop_turn import (
 )
 
 from falkorchat import shop_replies, shop_turn
+from falkorchat.proof_defs import SALESPERSON_DEF
 from falkorchat.tools import build_builtin_registry
 
 catalogue, checks, shop = (
@@ -628,8 +629,10 @@ def test_the_model_is_told_to_name_every_product(shop):
         build_builtin_registry(shop.services, agent_id=graph.AGENT).schema("post_message")])
     told = message["function"]["parameters"]["properties"]
     assert "every product" in told["askProducts"]["description"]
-    assert "whether to add the products in" in told["ask"]["description"]
+    assert "whether to add one of each product in" in told["ask"]["description"]
     assert "how many of each product in" in told["ask"]["description"]
+    assert "offers to add one or more products" in (
+        SALESPERSON_DEF["steps"][0]["config"]["systemPrompt"])
 
 
 @pytest.mark.parametrize("products", [[WEBCAM, WATCH], [WEBCAM, "no-such"], [], None, "x"])
@@ -758,6 +761,29 @@ def test_a_held_product_that_was_clicked_away_is_not_asked_about(shop):
         return Plain("")
     assert shop.say("x", [*add(MOUSE), *add(PAD)], clicked).endswith(
         f"You already have 1 × {NAME[PAD]}. Add 1 more?")
+
+
+def test_what_the_cart_has_is_read_when_the_question_is_posted(shop):
+    shop.click(MOUSE)
+
+    def clicked():
+        shop.click(MOUSE, 4)
+        shop.click(HUB)
+        return post("", None, "add", [MOUSE, HUB])
+    assert shop.say("x", clicked) == (
+        f"You already have 5 × {NAMES[MOUSE]} and 1 × {NAMES[HUB]}. Shall I add 1 more × "
+        f"{NAMES[MOUSE]} and 1 more × {NAMES[HUB]} to your cart?")
+
+
+def test_how_many_of_others_is_no_offer_beside_a_held_addition(shop):
+    shop.click(MOUSE)
+    assert shop.say("another", add(MOUSE), post("", None, "how_many", [PAD, HUB])).endswith(
+        f"\n\nYou already have 1 × {NAMES[MOUSE]}. Add 1 more?")
+
+
+def test_the_last_of_two_held_calls_for_a_product_counts(shop):
+    shop.click(MOUSE)
+    assert shop.say("x", add(MOUSE, 2), add(MOUSE, 3)).endswith("Add 3 more?")
 
 
 def test_beside_another_change_only_what_the_agent_offers_is_asked(shop):
