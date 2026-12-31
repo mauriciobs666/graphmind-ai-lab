@@ -2,6 +2,18 @@
 
 > Dated log of actual changes to the `model-bench` component. Most recent first.
 
+## 2026-12-31 — Only comparable runs get a verdict, count in a family or are ranked together (GAL-I02-K0108/GAL-I02-K0111 delivered)
+
+**What:** Runs of one pack version with different content now get no verdict, as runs of different versions
+do. A candidate that gets no verdict no longer counts in the `rank --reference` family size. A `rank` over
+several versions keeps its warning and ranks each version in its own table, so the current version's table
+has its resolving-power sentence again. Older tables, and a table with mixed content, still lack the sentence
+recomputed for their model count (a departure from FR-7 of `requirements/small-model-catalog-sweep.md`).
+The owner approved the three choices on 2026-12-31.
+
+**Spec:** `docs/DESIGN.md` §2.3, §2.4, §2.10, §5.1, §8.2, §8.3, §9.1-§9.4 and `docs/FORMATS.md` §8.2. Check:
+`docs/reviews/pack-comparability-impl.md`. Commit `8d40b96e`.
+
 ## 2026-12-31 — `compare` prints the right sign, and no verdict across pack versions (GAL-I01-D0012/GAL-I01-D0014 delivered)
 
 **What:** `compare` printed a negative margin when the second arm won on `mrr`, and gave a paired verdict for

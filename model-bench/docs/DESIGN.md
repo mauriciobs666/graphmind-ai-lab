@@ -129,11 +129,11 @@ history (`load_history`, keyed on the manifest's `packId`), renders the markdown
   stored run (`RunResult.armKey`: the candidate id on a candidate run, else the model key); a
   key with no stored run is a usage error (exit `2`, nothing written). The verdict compares the
   **first two** arms not excluded (§9.2) and the arms table lists all of them, so `--models a,b,c`
-  tables three and pairs `a` with `b`. The two paired runs must share a `packVersion`, else there
-  is no verdict (§8.2); a third arm's version decides nothing. Without `--models`, the valid runs of
-  the pack collapse to one arm per `armKey`, its newest run (the `--models` rule; a hosted model's arm key is its model name, and on
-  a non-decision-point pack its arm is compared like any other), ordered by each key's first appearance in
-  file-name order.
+  tables three and pairs `a` with `b`. The two paired runs must be comparable (§8.2), else there
+  is no verdict; a third arm decides nothing about that. Without `--models`, the valid runs of
+  the pack collapse to one arm per `armKey`, its newest run (the `--models` rule; a hosted model's
+  arm key is its model name, and on a non-decision-point pack its arm is compared like any other),
+  ordered by each key's first appearance in file-name order.
   More than two distinct arms is a usage error (exit `2`, one stderr line naming `--models`,
   nothing written); with zero or one arm the report still prints its "fewer than two arms"
   verdict and exits `0`. `--negative-control` is exempt. Each arm appears once in the arms table
@@ -163,7 +163,7 @@ history (`load_history`, keyed on the manifest's `packId`), renders the markdown
 rank --pack <pack-id> [--session <id>] [--reference <key>] [--footprints <path.json>] [--out <path>]
 ```
 
-The N-arm sibling of `compare`: one ranked table per pack over every in-scope arm (§9.3). Arm
+The N-arm sibling of `compare`: every in-scope arm ranked, one section per ranked metric (§9.3). Arm
 selection is `--session` filtering then the newest stored run per `armKey`, from any pack version
 (§9.3). The report path is
 `reports/<packId>-rank-<YYYYMMDD>-<NN>.md` (same sequence rule; `--out` overrides). Exit `2`,
@@ -249,7 +249,7 @@ printed. A `tool-caller` run that censored any conversation by a dispatch failur
 | `run-sweep.sh <plan-file> <session-id> <log-file>` | Reads `model|pack` lines, runs `./run.sh run --pack <pack> --model <model> --session <session>` for each, never stopping on a failed run, appending one `START` and one `OK`/`FAIL` line per attempt to the log as it goes (a failure's output follows, indented). Exit `3` from a run triggers an independent `curl` of `/api/v0/models` at `http://localhost:1234`; two consecutive confirmed outages halt the sweep with exit `42`. Ends with a `SWEEP DONE` line. |
 | `scripts/refresh_golden.py --pack <dir>` | One-way importer of the `embedder`, `guard-judge-understanding` and `nlq-structured-query` packs' golden data from falkor-chat (any other pack id is refused, naming the known ones). Modes: default re-import (refused under an unchanged `packVersion`, rewrites `PROVENANCE.md`); `--check-origins` (read-only drift report, exit `0` iff nothing drifted); `--embed-corpus --model <key>` (the one live mode: embeds `corpus.jsonl` and writes `corpus.embeddings.json`, same version gate); `--check-tables-shape --source-git-sha <sha>`; `--stamp-answerability`. Also `--repo-root` (the monorepo root; default: the script's own ancestor) and, for `--embed-corpus` only, `--api-base-url` and `--timeout` (seconds for each of the warm-up and the batched embed call; default `300`). Exit `1` refusal, `2` bad arguments. Never imported by a run path. |
 | `scripts/import_decision_pack.py` | `--role <r> --dataset <dir> --pack-version <v>` copies a decision-models dataset's eval split into `packs/<r>-synthetic/` (`FORMATS.md` §1.6); `--candidate <file>` copies a candidate and its fit manifest into `candidates/` (`FORMATS.md` §5). `--root` names the `model-bench` directory (default: the script's own). Exit `0` imported, `1` refused, `2` bad arguments. |
-| `scripts/consolidate_sweep_reports.py --reports <files...> --out <path>` | Stitches already-rendered `rank` reports into one index-plus-placeholders document by reading each report's `rank-report` marker (`FORMATS.md` §8.2). A hosted model's row carries the hosted label of its report's table. It opens with a warning when the rows of a pack are of several pack versions, of an unknown one, or of another one than the pack had when a report was written; the rows of that pack then name their version. Zero arithmetic; exit `2` for a missing report file, `1` when no marker is found. |
+| `scripts/consolidate_sweep_reports.py --reports <files...> --out <path>` | Stitches already-rendered `rank` reports into one index-plus-placeholders document by reading each report's `rank-report` and `rank-report-no-top` markers (`FORMATS.md` §8.2); a `no-top` marker gives a row that says no run of that version is ranked. A hosted model's row carries the hosted label of its report's table. It opens with a warning when a report also ranks other pack versions (`OTHER PACK VERSIONS`), or when the rows of a pack are of several pack versions, of an unknown one, or of another one than the pack had when a report was written; the rows of that pack then name their version. It does not read the content-hash banner. Zero arithmetic; exit `2` for a missing report file, `1` when no marker is found. |
 | `scripts/s6_walkthrough.py [--pack <dir>] [--script <id>]` | Read-only review aid: prints each `tool-caller` script's turns, its `expect` block, and for a `toolRequired` turn the real dispatch result from the pack's simulated environment. Writes nothing and never fills a `verifiedBy` field. |
 
 ### 2.11 `side-by-side`
@@ -589,8 +589,7 @@ The **pack content hash** is the SHA-256 over every file under the pack director
 relative-path order, each entry contributing its POSIX relative path and its bytes, both
 NUL-delimited, **excluding `PROVENANCE.md` and `__pycache__`**. Any byte change to a golden item,
 prompt, tool schema or pack module is a new, distinguishable pack version in effect: stored runs
-record the hash, and a comparison across two hashes is bannered (§9.2). Within one `packVersion`
-it is still verdicted (§8.2), except by a decision-point bar (§9.4).
+record the hash, and nothing paired is computed between runs of two hashes (§8.2).
 
 ### 5.2 `validate_pack`
 
@@ -1103,11 +1102,11 @@ every rate the pairing tally — units scored by one arm only (`asymmetry`), uns
 and present in one arm only — so a shrunken `n` is never silent. A unit whose precondition was not
 met in either arm is dropped from the pair, never counted as a failure.
 
-**Nothing paired is computed between two runs of different `packVersion`s**, in `compare` or in
-`rank --reference`: no test, difference, interval, tally or headline. The two runs' own versions
-decide, never the pack's current one. The content hash does not decide: two runs of one version
-with different hashes are paired and verdicted as runs with one hash are. A decision-point bar is
-the exception (§9.4).
+**Nothing paired is computed between two runs that are not comparable**: in `compare`'s verdict, in
+`rank --reference` and between a decision point's replicates (§9.4) there is no test, difference,
+interval, tally or headline. Two runs are comparable when they have one `packVersion` and one pack
+content hash. The two runs decide, never the loaded pack; a decision-point bar asks for the loaded
+pack's content as well (§9.4).
 
 `stats.verdict` **refuses rather than warns** unless its preconditions hold (the metric belongs to
 the pre-registered family; resolving power describes this table; the MDD is stated at the
@@ -1145,10 +1144,10 @@ refused whole — no member is verdicted and every member prints exploratory —
 minority kind after the results exist would shrink `k` and under-correct the rest. A metric with
 no paired data gets no verdict and stays in the family.
 
-The `rank --reference` family (§9.3) is larger: `k` is the number of `verdictMetrics` times the
-number of candidates, every ranked arm but the reference, **whatever their pack version**. A
-candidate of another version than the reference gets no verdict and still counts in `k`; on the
-binary path it takes a Holm rank at p = 1 for each metric.
+The `rank --reference` family (§9.3) is sized differently: `k` is the number of `verdictMetrics`
+times the number of candidates that are comparable with the reference (§8.2). A candidate that is
+not comparable gets no verdict, takes no Holm rank and is not counted in `k`; a comparable one with
+no paired data is counted.
 
 Every printed bound takes the rounding direction, α and denominator that keep **its own** claim
 true. `ResolvingPower` carries both αs: the **observable floor** is truncated at the unadjusted
@@ -1198,7 +1197,7 @@ section; every other block is shared.
 6. `## Arms`: per arm and metric `k/n`, rate and Wilson interval (a pooled count prints
    without an interval and says why; a zero denominator prints `0/0`, never dropped),
    `DistributionSummary` as median and p10, `ContinuousMetric` as mean; then the descriptive
-   note (which names no paired difference when the verdict pair spans versions), the lucky-pass
+   note (which names no paired difference when the verdict pair is not comparable), the lucky-pass
    markers for `nlq-generator`, `## Scorer counts` and, with a hosted arm, `## Hosted arms`
    (§9.5).
 7. `## Speed` (`latencyMsP50`, the tail figure, timed/n, withheld counts, medians; descriptive
@@ -1209,21 +1208,23 @@ section; every other block is shared.
    `### Family-wise error control`; the headline (only when the pack declares one — otherwise a
    statement that the metrics are co-equal, no summary line, no arithmetic combining them);
    `### Exploratory metrics`; the overlap footnote. With fewer than two arms, or two deterministic
-   arms, `## Verdicts` states why there is none. When the two paired runs are of different pack
-   versions (§8.2), it holds the comparison kind and `**No verdict: different pack versions.**`
-   with each run's version, and ends the report.
+   arms, `## Verdicts` states why there is none. When the two paired runs are not comparable (§8.2),
+   it holds the comparison kind and `**No verdict: different pack versions.**` with each run's
+   version, or `**No verdict: different pack content.**` with each run's content hash (8
+   characters), and ends the report.
 
 ### 9.2 Banners and exclusions
 
 - `PACK VERSION MISMATCH` (a run's version is not the pack's current one, or the runs span
-  versions), `PACK CONTENT HASH MISMATCH` (the runs' content hashes differ; its text says "same
-  declared version" also when the versions differ) and
+  versions), `PACK CONTENT HASH MISMATCH` (runs of one version differ in content hash; runs that
+  differ only across versions do not raise it) and
   `SCHEMA VERSIONS IN THIS COMPARISON` are printed and **never** drop a record.
 - The version banner stands above the first score and names the runs' version(s) and the pack's; when
   the runs span versions it also lists the runs of each. A decision-point `compare` with candidates
   does not print it: there every bar already reads `not assessable` (§9.4). One of a chat arm alone does.
 - A resolving-power sentence that says what inference is conditional on names the pack's current
-  version (`<packId>@<packVersion>`), also when the paired or ranked runs are of an older one.
+  version (`<packId>@<packVersion>`), also when the runs it is computed over are all of an older
+  one.
 - `INVALID RESULTS EXCLUDED` names every record that did not enter: an unreadable record, one
   with fingerprint field problems, and any run whose stored aggregates disagree with its own
   items for a verdict-family metric. An unreadable record has no field list and prints its reason
@@ -1234,39 +1235,49 @@ section; every other block is shared.
 ### 9.3 `rank`
 
 The title is `# Ranked comparison — <packId>@<packVersion> (<role>)`, the pack's current version;
-the version banner is that of `compare` (§9.2); when the runs span versions it says that the ranking is rendered anyway. One
-ranked table per pack for the headline metric (one per `verdictMetrics` member when the pack has no
-headline): rank, model, `k/n` or `n`, rate or mean, 95% interval (Wilson for binary, percentile
-bootstrap of the arm's own mean for continuous), latency p95, footprint. Order is best-first
-honouring polarity (§6.1); a run with no aggregate for the metric is absent, never ranked last, and
-a run whose aggregate has `n = 0` is named in an exclusion banner. The table is followed by a
-descriptive note stating the intervals are not a comparison, and a `<!-- rank-report: ... -->`
-marker (`FORMATS.md` §8.2). Pack-specific ceiling caveats are blockquoted above the table.
+the banners are those of `compare` (§9.2), the version banner saying, when the runs span versions,
+that each version is ranked in tables of its own. There is one `### <metric>` section for the
+headline metric (one per `verdictMetrics` member when the pack has no headline), with the
+pack-specific ceiling caveats blockquoted at its top and a ranked table: rank, model, `k/n` or `n`,
+rate or mean, 95% interval (Wilson for binary, percentile bootstrap of the arm's own mean for
+continuous), latency p95, footprint. Order is best-first honouring polarity (§6.1); a run with no
+aggregate for the metric is absent, never ranked last, and a run whose aggregate has `n = 0` is
+named in an exclusion banner.
 
-A ranked table orders all its runs together, also runs of different pack versions. Below each
-binary metric's table, with two or more arms, stand two resolving-power statements: the pack's own
-for one comparison, and one for a reference-anchored family at the report's arm count. A continuous
-metric has neither. **When the ranked runs span pack versions**, the line `_No resolving-power
-sentence: the ranked runs are of different pack versions._` stands in their place, and the table's
-descriptive note names no paired difference. This holds with or without `--reference`, also where
-some candidates share the reference's version. It departs from FR-7 of
+**Versions.** Ranked runs of one pack version make one table. Ranked runs that span versions make
+one table per version, under `#### Pack version <v>`: the pack's current version first, then the
+others, newest first by their numbers. Only the current version's table has a `<!-- rank-report: ...
+-->` marker, naming its top model; with no run of that version ranked for the metric, a
+`rank-report-no-top` marker stands instead (`FORMATS.md` §8.2). A single table is marked whatever
+its version. Runs of one version that differ in content share a table.
+
+Each table is followed by a descriptive note stating the intervals are not a comparison. A binary
+table's note names a paired difference below when a `--reference` is given and another run of the
+table is comparable with it, or when the report has a single table whose runs are all comparable.
+
+**Resolving power.** A binary table of two or more runs is followed by two statements: the pack's
+own for one comparison, and one for a reference-anchored family at the table's run count. A
+continuous metric has neither. A table of another version than the pack's, among several, prints
+`_No resolving-power sentence: this table is not of the pack's current version._` instead of both. A
+single table, or the current version's, whose runs differ in content keeps the pack's own statement
+and replaces the other with `_No resolving-power sentence for this report's model count: the runs in
+this table ran on different pack content._`. Both omissions depart from FR-7 of
 `model-bench/docs/requirements/small-model-catalog-sweep.md`, which asks each report for the
 sentence at its own model count.
 
-After the tables come the scorer counts and, with a hosted arm,
-`## Hosted arms` (§9.5). With **`--reference <key>`** the report also renders a
-pre-registered Holm–Bonferroni family of verdicts of every other arm against that one stored model
-(binary metrics) or the continuous family's interval correction, with the same refusals as §8.3
-and a banner when an arm disagrees about a metric's kind; without it, no p-value appears anywhere.
-Only candidates of the reference's pack version are verdicted, and only they and the reference set
-each metric's kind (§8.2). In the family tables a positive difference reads as the candidate
-better. In a verdicted family every other candidate's row reads `no verdict — different pack
-version`; a refused family has no table. Where some candidate shares the reference's version, a
-note in the family's section names both versions of each that does not and, where the family was
-corrected, says that it still counts in `k` (§8.3). With no candidate of the reference's version,
-the section holds only `**No verdict: different pack versions.**`.
-`rank` takes the **newest** run per `armKey`, and refuses to render a duplicate `modelKey` as a
-backstop.
+After the tables come the scorer counts and, with a hosted arm, `## Hosted arms` (§9.5). With
+**`--reference <key>`** each metric's section also holds a pre-registered Holm–Bonferroni family of
+verdicts of every other arm against that one stored model (binary metrics) or the continuous
+family's interval correction, with the same refusals as §8.3 and a banner when an arm disagrees
+about a metric's kind; without it, no p-value appears anywhere. Only candidates comparable with the
+reference (§8.2) are verdicted, and only they and the reference set each metric's kind. In the
+family tables a positive difference reads as the candidate better. In a verdicted family every other
+candidate's row reads `no verdict — different pack version` (or `content`); a refused family has no
+table. Where some candidate is comparable, a note in the family's section says why each of the
+others is not and, where the family was corrected, that it does not count in `k` (§8.3). With no
+comparable candidate, the section holds only `**No verdict: different pack versions.**` (`content`,
+or `versions or content`, by what differs). `rank` takes the **newest** run per `armKey`, comparable
+or not, and refuses to render a duplicate `modelKey` as a backstop.
 
 ### 9.4 The decision-point bar section
 
@@ -1289,8 +1300,9 @@ then, per candidate:
 - `#### Across the replicates`: the disagreement lines (final answer and `decidedBy` differing,
   with failed calls and one-sided withholds counted beside them; on a choice point also the
   items with no label in both) and one overall state per bar (§7.5). Each line sets a later
-  non-`assumed` replicate against the first; where their pack versions differ it reads `not
-  compared — different pack versions` and nothing is counted between them.
+  non-`assumed` replicate against the first; where the two are not comparable (§8.2) it reads
+  `not compared — different pack versions` (or `different pack content`), names both, and nothing
+  is counted between them.
 
 A comparison-wide `not assessable (…)` state applies to every bar of every replicate and is
 decided before the bar kind: no incumbent on a speed-up point; an incumbent whose aggregates

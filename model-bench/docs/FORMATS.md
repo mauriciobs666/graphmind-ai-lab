@@ -419,16 +419,25 @@ No run reads it implicitly.
 
 ### 8.2 The rank-report marker
 
-`rank` prints, immediately after each ranked table, one HTML comment line:
+`rank` prints, after the ranked table of each metric, one HTML comment line:
 
 ```
 <!-- rank-report: pack=<packId> metric=<metricName> top=<modelKey> value=<v> ci=[<lo>,<hi>] -->
 ```
 
 with `value` and the interval bounds at four decimals. A pack with no headline metric prints one
-per `verdictMetrics` member. `scripts/consolidate_sweep_reports.py` reads these markers and copies
-their fields verbatim, never parsing them to numbers. The marker has no pack version: the script takes
-it from the report's `PACK VERSION MISMATCH` banner, else from its title (`DESIGN.md` §9.2), so the
+per `verdictMetrics` member; a metric that no ranked run has gets none. A report whose ranked runs
+span pack versions has a table per version (`DESIGN.md` §9.3) and marks only the current version's,
+whose line ends ` version=<version>` before `-->`. With no run of the current version ranked for a
+metric, the report has instead, with `<version>` the current version:
+
+```
+<!-- rank-report-no-top: pack=<packId> metric=<metricName> version=<version> -->
+```
+
+`scripts/consolidate_sweep_reports.py` reads both lines and copies their fields verbatim, never
+parsing them to numbers. A marker without `version=` states no pack version: the script takes it
+from the report's `PACK VERSION MISMATCH` banner, else from its title (`DESIGN.md` §9.2), so the
 wording of both is part of this contract.
 
 ### 8.3 Report and sweep files

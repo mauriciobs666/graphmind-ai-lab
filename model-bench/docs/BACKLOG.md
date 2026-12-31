@@ -259,7 +259,10 @@ From `docs/reviews/simple-hosted-key-impl.md` (repo root) Passes 13 and 15. Stor
 
 `scripts/consolidate_sweep_reports.py` passes on a `rank` report's version banner but not its
 `PACK CONTENT HASH MISMATCH` one, so rows of different pack bytes under one version stand side by side
-without a warning.
+without a warning. A ranked table that mixes content within one version still names a top model, and the
+consolidator shows it with no warning (`docs/reviews/pack-comparability.md` m-1).
+
+**Owner's question (Q-1):** should such a table name a top model at all?
 
 ### GAL-I02-K0107 — Replies that the grounding scorer is known to misjudge
 
@@ -282,37 +285,6 @@ right ones fail (old rule: 18). The kinds:
 1 and 2 are accepted: they need a reader, not a text rule (`GAL-F0013`). 3 and 4 can be fixed; do it with
 the next change of the rule, as each is a new pack version (`docs/DESIGN.md` §6.5).
 
-### GAL-I02-K0108 — Runs of one pack version with different content: verdict and banner
-
-- **Status:** 🔵 proposed
-- **Priority:** low
-- **Depends on:** none
-- **Touches:** file:model-bench/modelbench/report.py; file:model-bench/tests/test_report.py; file:model-bench/docs/DESIGN.md
-
-1. **Owner's decision pending:** two runs of one pack version with different content hashes still get a
-   full paired verdict, in `compare` (which labels them "unpaired (same pack version, different content
-   hash)") and in `rank --reference` (`docs/DESIGN.md` §8.2). A decision-point bar is the exception: it
-   reads `not assessable` (§9.4). Runs of different versions get no verdict.
-2. `PACK CONTENT HASH MISMATCH` says "same declared version, different bytes" also when the versions
-   differ. Print it only for runs that share a version, or drop those words; `docs/DESIGN.md` §9.2
-   follows.
-
-### GAL-I02-K0111 — `rank` across pack versions: two owner questions
-
-- **Status:** 🔵 proposed
-- **Priority:** low
-- **Depends on:** none
-- **Touches:** file:model-bench/modelbench/report.py; file:model-bench/tests/test_report.py; file:model-bench/docs/DESIGN.md
-
-Both are the owner's to decide (`docs/reviews/compare-sign-and-versions.md`, Q-1 and Q-2).
-
-1. A run of another version than the reference counts in the reference family's `k`, so it tightens
-   the comparable candidates' Holm threshold or interval. In the reviewer's example one added run of
-   an old version turns "distinguishable" into "not distinguishable". No stored report is affected:
-   each pack's stored runs are of one version. Should it count?
-2. The ranked table orders runs of different versions together, under the version banner only.
-   Should it?
-
 ### GAL-I01-D0015 — Report wording: an old version, a missing difference and "querys"
 
 - **Status:** 🔵 proposed
@@ -323,7 +295,38 @@ Both are the owner's to decide (`docs/reviews/compare-sign-and-versions.md`, Q-1
 1. When the runs share an older pack version, the resolving-power sentence in `compare` and `rank` says
    "conditional on the N items" of the pack's current version.
 2. The binary table's note says "The comparison is the paired difference below" where none follows:
-   a single-version `rank` without `--reference`, and a `compare` with fewer than two arms, with two
-   deterministic arms, or of one version with a mixed family (a mis-authored pack only).
+   a `rank` of comparable runs without `--reference`, a `rank --reference` whose family is refused, and
+   a `compare` with fewer than two arms, with two deterministic arms, or of comparable runs with a mixed
+   family (a refused family means a mis-authored pack or inconsistent records).
 3. The `embedder` pack's reports print "querys" (`paired querys`): the plural is the unit kind plus
    "s".
+
+### GAL-I01-D0016 — `rank`: the single-comparison power line can count another content's items
+
+- **Status:** 🔵 proposed
+- **Priority:** low
+- **Depends on:** none
+- **Touches:** file:model-bench/modelbench/report.py; file:model-bench/tests/test_report.py
+
+From `docs/reviews/pack-comparability.md`.
+
+1. The pack's published single-comparison line takes the largest `n` of any run in its table (m-4). In a
+   table that mixes content with different item counts, it describes the larger one, which is the more
+   favourable figure, also when that is not the pack's current content. It takes a content edit that
+   changes the item count without a new version.
+2. No test fails if the table of an older version prints that line (n-3).
+
+### GAL-I02-K0112 — A ranking of one older version: owner question
+
+- **Status:** 🔵 proposed
+- **Priority:** low
+- **Depends on:** none
+- **Touches:** file:model-bench/modelbench/report.py; file:model-bench/tests/test_report.py; file:model-bench/docs/DESIGN.md
+
+When all ranked runs are of one older version, `rank` marks its top model and prints the resolving-power
+sentence, naming the current version. With two or more older versions and none of the current one, it
+reports no top. The stored `chat-responder-grounded-answers` runs take the first path, and the consolidator
+shows their top with a version warning (`docs/reviews/pack-comparability.md` Q-3; the wording of the
+sentence is also in `GAL-I01-D0015`).
+
+**Owner's question:** should a ranking of one older version still mark a top and print the sentence?
