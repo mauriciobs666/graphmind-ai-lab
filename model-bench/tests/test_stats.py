@@ -2851,6 +2851,29 @@ def test_continuous_verdict_prints_three_decimal_places() -> None:
     assert re.search(r"\[[+-]?\d+\.\d{3}, [+-]?\d+\.\d{3}\]", v.text)
 
 
+@pytest.mark.parametrize(
+    ("sign", "winner", "loser"), [(1, "first", "second"), (-1, "second", "first")]
+)
+def test_continuous_verdict_prints_the_winners_margin_as_positive_whichever_arm_wins(
+    sign, winner, loser
+) -> None:
+    """`diffs` is first-minus-second, the sentence is winner-minus-loser: when the second arm wins
+    the margin and both bounds change orientation together (GAL-I01-D0012)."""
+    diffs = [sign * d for d in (1.2, 1.5, 0.9, 1.1, 1.4, 1.3, 1.0, 1.6)]
+    v = continuous_verdict(
+        diffs, metric_name="mrr", family=["mrr"], alpha_family=0.05, unit_kind="query",
+        design_effect=1.0, basis="by-construction", B=2000, seed=7, support=None,
+        a_label="first", b_label="second",
+    )
+    lo, hi = sorted((sign * v.ci[0], sign * v.ci[1]))
+    assert 0 < lo < hi
+    assert v.text.startswith(
+        f"{winner} is better than {loser} on mrr: +1.250 (95% CI [{lo:+.3f}, {hi:+.3f}]), "
+    )
+    # The result's own fields stay first-minus-second; only the sentence is re-oriented.
+    assert v.diff == pytest.approx(sign * 1.25)
+
+
 def test_continuous_verdict_alpha_used_is_alpha_family_over_k() -> None:
     """`alpha_used` is the two-sided alpha the printed interval was actually taken at —
     `alpha_family / k`, derived from the same exact rational as the levels (`-ml` §3.3, §3.4

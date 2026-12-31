@@ -1770,7 +1770,7 @@ def continuous_verdict(
         winner, loser = (a_label, b_label) if diff >= 0 else (b_label, a_label)
         shown_ci = ci if diff >= 0 else (-ci[1], -ci[0])
         text = (
-            f"{winner} is better than {loser} on {metric_name}: {diff:+.3f} "
+            f"{winner} is better than {loser} on {metric_name}: +{abs(diff):.3f} "
             f"({coverage_label} [{shown_ci[0]:+.3f}, {shown_ci[1]:+.3f}]), n={n_units} paired "
             f"{unit_plural} (unit: {unit_kind}, design effect {design_effect:.2f}, {basis}), "
             f"decided by paired bootstrap on per-{unit_kind} differences (B={B}, seed={seed})."
