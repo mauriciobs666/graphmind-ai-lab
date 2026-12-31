@@ -592,6 +592,16 @@ def test_a_two_sided_withhold_is_counted_apart_from_a_one_sided_one(tmp_path):
     assert (got.n, got.one_sided_withholds, got.two_sided_withholds) == (0, 0, 2)
 
 
+def test_new_ability_replicates_of_two_pack_versions_are_not_compared(tmp_path):
+    _workspace(tmp_path, JOIN_IN, _labels(JOIN_IN, _JOIN_70_30))
+    first, second = _two_loads(tmp_path, JOIN_IN)
+    second = replace(second, fingerprint=replace(second.fingerprint, fields={
+        **second.fingerprint.fields, "packVersion": "0.9.0"}))
+    lines = _report(tmp_path, first, second).splitlines()
+    line = next(line for line in lines if line.startswith("- replicate 2 vs"))
+    assert line.startswith("- replicate 2 vs replicate 1: not compared — different pack versions (")
+
+
 def test_the_disagreement_line_prints_no_label_in_both_on_message_type_only(tmp_path):
     sizes = dict.fromkeys(MESSAGE_TYPE_LABELS, 40)
     _workspace(tmp_path, MESSAGE_TYPE, _labels(MESSAGE_TYPE, sizes))

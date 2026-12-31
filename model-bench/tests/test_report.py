@@ -5,7 +5,9 @@ Every fixture is a hand-built `RunResult`; no LM Studio, no network, no pack on 
 
 from __future__ import annotations
 
+import dataclasses
 import json
+import re
 from dataclasses import fields as dataclass_fields
 from pathlib import Path
 
@@ -160,10 +162,13 @@ def test_runs_that_are_all_of_an_older_version_than_the_pack_are_bannered(render
     )
 
 
+_BANNER_PAIR_DIFFERS = "two arms of the verdict, `arm-0` and `arm-1`, get none (AC-3)."
+
+
 @pytest.mark.parametrize(
     "render, rest",
     [
-        (compare_report, "comparison below is rendered anyway and is labelled unpaired (AC-3)."),
+        (compare_report, _BANNER_PAIR_DIFFERS),
         (rank_report, "ranking below is rendered anyway."),
     ],
 )
@@ -725,6 +730,13 @@ def test_two_deterministic_arms_are_never_ranked_against_each_other() -> None:
     md = compare_report(arms, pack=guard_pack(headline=METRIC, verdicts=(METRIC,)))
     assert "is better than" not in md
     assert "no verdict is computed between two deterministic arms" in md
+
+
+    older = _of_version(arms[1], "0.9.0")
+    mixed = compare_report([arms[0], older], pack=guard_pack(headline=METRIC, verdicts=(METRIC,)))
+    assert "They are not measuring the same thing; each run's own numbers are rendered below. " \
+        "Version 0.9.0: `bm25-tuned`." in _verdict_banner_rest(mixed)
+    assert "no verdict is computed between two deterministic arms" in mixed
 
 
 # --- §3.7: which kind of comparison this is -------------------------------------------------------
@@ -4972,3 +4984,294 @@ class TestLuckyPassMarker:
         assert "‡" not in section
         layer1 = md.split("### layer1ExactMatchRate")[1].split(f"### {_RT}")[0]
         assert "†" not in layer1
+
+
+# --- GAL-I01-D0014: runs of different pack versions get no verdict --------------------------------
+
+
+def _of_version(r: RunResult, version: str, **fingerprint: str) -> RunResult:
+    fields = {**r.fingerprint.fields, "packVersion": version, **fingerprint}
+    return dataclasses.replace(r, fingerprint=dataclasses.replace(r.fingerprint, fields=fields))
+
+
+def _section(md: str, heading: str) -> str:
+    """The text from `heading` (a whole line) to the end of the report."""
+    return md[md.index(f"{heading}\n") :]
+
+
+def _no_verdict_section(a: str, a_version: str, b: str, b_version: str) -> str:
+    return (
+        "## Verdicts\n\n"
+        "Comparison kind: **unpaired (different pack version)** (§3.7).\n\n"
+        f"**No verdict: different pack versions.** `{a}` is a run of pack version {a_version} and "
+        f"`{b}` of {b_version}. The two runs were not measured on the same test, so no paired "
+        "test, difference, interval or headline is computed between them. Each run's own numbers "
+        "are in `## Arms` above.\n\n"
+    )
+
+
+@pytest.mark.parametrize("headline", [METRIC, None])
+def test_compare_gives_two_pack_versions_no_verdict_and_nothing_paired(headline) -> None:
+    """The whole section is pinned: McNemar p, paired n, the tally, the overlap and resolving-power
+    lines, the Holm table, the headline and the exploratory list all come from the pair."""
+    (a, b), two_metrics = _two_metric_arms(6, 12)
+    pack = guard_pack(headline=headline, verdicts=two_metrics.metrics.verdictMetrics)
+
+    md = compare_report([a, _of_version(b, "0.9.0")], pack=pack)
+
+    assert _section(md, "## Verdicts") == _no_verdict_section("cand", "1.0.0", "incumbent", "0.9.0")
+    assert "conditional on" not in md and "McNemar" not in md
+    # Each run keeps its own numbers, and no line promises a difference further down.
+    assert "| cand | falseAdvanceRate | 40/40 | 1.000 |" in md
+    assert "| incumbent | falseAdvanceRate | 34/40 | 0.850 |" in md
+    assert "paired difference below" not in md
+    assert "**descriptive, not a comparison**" in md
+
+
+def test_compare_gives_two_pack_versions_no_verdict_on_a_continuous_metric() -> None:
+    a = _rank_mrr_arm("ref", {f"q{i:02d}": 0.9 for i in range(10)})
+    b = _rank_mrr_arm("cand", {f"q{i:02d}": 0.5 for i in range(10)})
+
+    md = compare_report([_of_version(a, "0.9.0"), b], pack=_embedder_pack())
+
+    assert _section(md, "## Verdicts") == _no_verdict_section("ref", "0.9.0", "cand", "1.0.0")
+    assert "| ref | mrr | n=10 | 0.9000 |" in md and "| cand | mrr | n=10 | 0.5000 |" in md
+
+
+def _verdict_banner_rest(md: str) -> str:
+    return next(line for line in md.splitlines() if "PACK VERSION MISMATCH" in line)
+
+
+@pytest.mark.parametrize("versions", [("0.9.0", "0.9.0"), ("1.0.0", "1.0.0", "0.9.0")])
+def test_compare_keeps_the_verdict_of_two_runs_that_share_a_version(versions) -> None:
+    """The two runs' versions decide, not the pack's current one (1.0.0) and not a third arm's."""
+    md = compare_report(
+        _versioned_arms(*versions), pack=guard_pack(headline=METRIC, verdicts=(METRIC,))
+    )
+    assert "McNemar exact p=" in md and "**Headline (falseAdvanceRate):**" in md
+    assert "paired n: 40 of 40 items" in md
+    assert "No verdict" not in md
+
+
+def test_a_third_arm_of_the_first_arms_version_does_not_give_the_second_a_verdict() -> None:
+    md = compare_report(
+        _versioned_arms("1.0.0", "0.9.0", "1.0.0"),
+        pack=guard_pack(headline=METRIC, verdicts=(METRIC,)),
+    )
+    assert _section(md, "## Verdicts") == _no_verdict_section("arm-0", "1.0.0", "arm-1", "0.9.0")
+    assert (
+        "the two arms of the verdict, `arm-0` and `arm-1`, get none (AC-3)."
+        in _verdict_banner_rest(md)
+    )
+
+
+def test_the_banner_says_which_two_arms_the_verdict_compares_when_a_third_differs() -> None:
+    md = compare_report(
+        _versioned_arms("1.0.0", "1.0.0", "0.9.0"),
+        pack=guard_pack(headline=METRIC, verdicts=(METRIC,)),
+    )
+    assert (
+        "the verdict below is between `arm-0` and `arm-1` only, both of version 1.0.0 (AC-3)."
+        in _verdict_banner_rest(md)
+    )
+
+
+@pytest.mark.parametrize("render", [compare_report, rank_report])
+def test_one_version_with_two_content_hashes_keeps_its_paired_verdict(render) -> None:
+    """Not covered by the owner's GAL-I01-D0014 answer, so pinned as it was."""
+    a, b = _versioned_arms("1.0.0", "1.0.0")
+    b = _of_version(b, "1.0.0", packContentHash="f" * 64)
+    pack = guard_pack(headline=METRIC, verdicts=(METRIC,))
+    if render is compare_report:
+        md = render([a, b], pack=pack)
+        assert "unpaired (same pack version, different content hash)" in md
+        assert "McNemar exact p=" in md and "paired n: 40 of 40 items" in md
+        assert "**Headline (falseAdvanceRate):**" in md
+    else:
+        md = render([a, b], pack=pack, reference="arm-0")
+        assert re.search(r"\| arm-1 \| [+-]?\d", md)
+    assert "No verdict" not in md and "no verdict" not in md
+
+
+def _version_note(candidate: str, version: str, k: int) -> str:
+    return (
+        f"_No verdict for `{candidate}`: it is a run of pack version {version} and the reference "
+        f"`ref` of 1.0.0, so nothing paired is computed between them. It still counts in the "
+        f"family's size (k={k})._"
+    )
+
+
+@pytest.mark.parametrize("version", ["1.0.0", "0.9.0"])
+def test_rank_reference_gives_a_candidate_of_the_references_version_its_verdict(version) -> None:
+    ref, cand = (_of_version(_rank_arm(n, c), version) for n, c in (("ref", 40), ("cand", 30)))
+    md = rank_report([ref, cand], pack=_rank_pack(), reference="ref")
+    assert "| cand | -25.0 pp | " in md and "| distinguishable |" in md
+    assert "No verdict" not in md and "no verdict" not in md
+
+
+def test_rank_reference_gives_no_verdict_to_a_candidate_of_another_version_only() -> None:
+    """The other version's candidate still consumes a Holm rank (k stays 2, as for a candidate with
+    no paired data), and its discordance is never computed into the ladder."""
+    ref = _rank_arm("ref", 40)
+    same = _rank_arm("same", 30)
+    other = _of_version(_rank_arm("other", 20), "0.9.0")
+
+    md = rank_report([ref, same, other], pack=_rank_pack(), reference="ref")
+
+    section = _section(md, "#### Reference-anchored family — layer1ExactMatchRate vs `ref`")
+    assert re.search(r"\| same \| -25\.0 pp \| [^|]+ \| 0\.0250 \| distinguishable \|", section)
+    assert "| other | — | — | — | no verdict — different pack version |" in section
+    assert _version_note("other", "0.9.0", 2) in section
+    # The run's own numbers are still ranked.
+    assert "| other | 20/40 | 0.500 |" in md
+
+
+def test_rank_reference_with_no_candidate_of_its_version_says_why_instead_of_a_table() -> None:
+    ref = _rank_arm("ref", 40)
+    others = [_of_version(_rank_arm(n, 20), v) for n, v in (("c1", "0.9.0"), ("c2", "0.8.0"))]
+
+    md = rank_report([ref, *others], pack=_rank_pack(), reference="ref")
+
+    section = _section(md, "#### Reference-anchored family — layer1ExactMatchRate vs `ref`")
+    assert section.startswith(
+        "#### Reference-anchored family — layer1ExactMatchRate vs `ref`\n\n"
+        "**No verdict: different pack versions.** `ref` is a run of pack version 1.0.0; `c1` of "
+        "0.9.0, `c2` of 0.8.0. No candidate was measured on the same test as the reference, so "
+        "nothing paired is computed. Each run's own numbers are in the ranked table above.\n\n"
+    )
+    assert "|" not in section.split("\n\n## ")[0]
+    assert "paired n" not in md
+
+
+def test_rank_reference_on_a_continuous_metric_skips_only_the_other_version() -> None:
+    values = {f"q{i:02d}": 0.5 for i in range(10)}
+    better = {f"q{i:02d}": 0.9 for i in range(10)}
+    ref, same = _rank_mrr_arm("ref", values), _rank_mrr_arm("same", better)
+    other = _of_version(_rank_mrr_arm("other", better), "0.9.0")
+
+    md = rank_report([ref, same, other], pack=_embedder_pack(), reference="ref")
+
+    section = _section(md, "#### Reference-anchored family — mrr vs `ref`")
+    assert "| same | +0.400 | [+0.400, +0.400] | distinguishable |" in section
+    assert "| other | — | — | no verdict — different pack version |" in section
+    assert _version_note("other", "0.9.0", 2) in section
+    assert "alpha_family=0.05, k=2" in section
+
+
+def test_rank_reference_mixed_family_tallies_no_pair_across_versions() -> None:
+    values = {f"q{i:02d}": 0.5 for i in range(10)}
+    hits = {f"q{i:02d}": True for i in range(10)}
+    ref, same, other = (_rank_mixed_arm(n, values, hits) for n in ("ref", "same", "other"))
+    pack = _embedder_pack(verdicts=("mrr", "precisionAt5"))
+
+    md = rank_report([ref, same, _of_version(other, "0.9.0")], pack=pack, reference="ref")
+
+    section = _section(md, "#### Reference-anchored family — mrr vs `ref`")
+    tallies = [line for line in section.splitlines() if line.startswith("- paired n:")]
+    assert len(tallies) == 1
+    assert "0 scoreable for same only" in tallies[0]
+    assert "for other only" not in section
+    assert "for `other`: it is a run of pack version 0.9.0" in section
+
+
+#: The three statements of `rank` that are about one set of items: the items the inference is
+#: conditional on, the FR-8 family's resolving power, and the difference a footnote points to.
+_ONE_VERSION_STATEMENTS = ("Inference is conditional on", "were run", "paired difference below")
+
+
+_NO_POWER_SENTENCE = (
+    "_No resolving-power sentence: the ranked runs are of different pack versions._"
+)
+
+
+@pytest.mark.parametrize("reference", [None, "ref"])
+@pytest.mark.parametrize("cand_version", ["1.0.0", "0.9.0"])
+def test_rank_states_nothing_about_one_item_set_when_the_runs_span_versions(
+    reference, cand_version
+) -> None:
+    """The third run is always of another version than the reference; `cand_version` says whether
+    some candidate still shares the reference's (and so gets a verdict)."""
+    runs = [
+        _rank_arm("ref", 40),
+        _of_version(_rank_arm("cand", 30), cand_version),
+        _of_version(_rank_arm("older", 70, 80), "0.9.0"),
+    ]
+
+    md = rank_report(runs, pack=_rank_pack(), reference=reference)
+
+    for statement in _ONE_VERSION_STATEMENTS:
+        assert statement not in md
+    assert md.splitlines().count(_NO_POWER_SENTENCE) == 1
+    assert "**descriptive, not a comparison**" in md
+    assert "| older | 70/80 | 0.875 |" in md
+    if reference is not None and cand_version == "1.0.0":
+        assert "| distinguishable |" in md
+
+
+@pytest.mark.parametrize("reference", [None, "ref"])
+@pytest.mark.parametrize("version", ["1.0.0", "0.9.0"])
+def test_rank_of_runs_of_one_version_prints_those_statements(reference, version) -> None:
+    """One shared version, also an old one, is one item set: the report is unchanged."""
+    runs = [_of_version(_rank_arm(n, c), version) for n, c in (("ref", 40), ("cand", 30))]
+
+    md = rank_report(runs, pack=_rank_pack(), reference=reference)
+
+    for statement in _ONE_VERSION_STATEMENTS:
+        assert statement in md
+    assert _NO_POWER_SENTENCE not in md
+
+
+@pytest.mark.parametrize("version, other_version", [("1.0.0", "0.9.0"), ("0.9.0", "1.0.0")])
+def test_rank_reference_a_metric_kind_of_another_version_does_not_refuse_the_family(
+    version, other_version
+) -> None:
+    """A metric may change kind between pack versions; only the runs that are compared have to
+    agree on it."""
+    values = {f"q{i:02d}": 0.5 for i in range(10)}
+    ref = _of_version(_rank_mrr_arm("ref", values), version)
+    same = _of_version(_rank_mrr_arm("same", {q: 0.9 for q in values}), version)
+    other = run(
+        "other", role="embedder", call_surface="embeddings",
+        items=[item(q, correct=True, metric="mrr") for q in values],
+        aggregates=RetrievalAggregates(
+            precisionAt1=BinaryMetric(name="mrr", successes=10, n=10, unit="query")
+        ),
+        fingerprint_fields=embeddings_fields(
+            packId="embedder-graphrag-retrieval", modelKey="other", packVersion=other_version
+        ),
+    )
+
+    md = rank_report([ref, same, other], pack=_embedder_pack(), reference="ref")
+
+    assert "DISAGREEMENT" not in md
+    assert "| same | +0.400 | [+0.400, +0.400] | distinguishable |" in md
+    assert "| other | — | — | no verdict — different pack version |" in md
+    assert "alpha_family=0.05, k=2" in md
+
+
+@pytest.mark.parametrize("older_version", ["0.9.0", "1.0.0"])
+def test_rank_of_a_continuous_metric_names_no_missing_resolving_power_sentence(
+    older_version,
+) -> None:
+    """A continuous metric never had the sentence, so nothing is omitted."""
+    values = {f"q{i:02d}": 0.5 for i in range(10)}
+    older = _of_version(_rank_mrr_arm("older", values), older_version)
+
+    md = rank_report([_rank_mrr_arm("ref", values), older], pack=_embedder_pack())
+
+    assert "resolving-power" not in md.lower()
+
+
+def test_rank_finds_another_version_in_the_middle_of_the_ranked_runs() -> None:
+    """First and last share a version; every ranked run has to, not only those two."""
+    runs = [
+        _rank_arm("ref", 40),
+        _of_version(_rank_arm("older", 30), "0.9.0"),
+        _rank_arm("cand", 20),
+    ]
+
+    md = rank_report(runs, pack=_rank_pack())
+
+    for statement in _ONE_VERSION_STATEMENTS:
+        assert statement not in md
+    assert md.splitlines().count(_NO_POWER_SENTENCE) == 1

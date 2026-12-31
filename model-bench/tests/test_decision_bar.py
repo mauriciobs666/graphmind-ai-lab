@@ -674,6 +674,24 @@ def test_the_disagreement_line_compares_each_replicate_with_the_first(tmp_path):
                          "only")
 
 
+def test_replicates_of_two_pack_versions_are_not_compared_item_by_item(tmp_path):
+    root = _root(tmp_path)
+    _store_all(root, _incumbent(root), _candidate(root, minutes=10),
+               _variant(_candidate(root, minutes=20, flips={"pad-007"}), packVersion="0.9.0"),
+               _candidate(root, minutes=30, flips={"pad-007"}))
+    lines = [line for line in _report(root).splitlines() if line.startswith("- replicate ")]
+    version = load_pack(root / "packs" / base._PACK_ID).packVersion
+    assert (
+        f"- replicate 2 vs replicate 1: not compared — different pack versions (0.9.0 and "
+        f"{version})"
+    ) in lines
+    # A later replicate of the first one's version is still compared.
+    assert any(
+        line.startswith("- replicate 3 vs replicate 1: final answer differs on 1/201 [")
+        for line in lines
+    )
+
+
 def test_a_lone_replicate_has_nothing_to_disagree_with(tmp_path):
     root = _root(tmp_path)
     _store_all(root, _incumbent(root), _candidate(root, minutes=10))

@@ -56,6 +56,17 @@ _DESCRIPTIVE_NOTE = (
     "the comparison instrument**. The comparison is the paired difference below (`-ml` §3.2)._"
 )
 
+#: `_DESCRIPTIVE_NOTE` where no paired difference follows.
+_NO_COMPARISON_NOTE = (
+    "_Per-arm intervals are Wilson score intervals over the arm's own items: **descriptive, not "
+    "a comparison**._"
+)
+
+#: What `rank` prints where the resolving-power lines would stand, when its runs span versions.
+_NO_POWER_ACROSS_VERSIONS = (
+    "_No resolving-power sentence: the ranked runs are of different pack versions._"
+)
+
 _OVERLAP_FOOTNOTE = (
     "_The marginal-overlap line is a **diagnostic**, never the verdict: at this lab's sample sizes "
     "two marginal intervals overlapping is a far stronger condition than their difference covering "
@@ -768,11 +779,17 @@ def _decision(v: stats.Verdict | None, step: stats.HolmStep) -> str:
     return "not distinguishable"
 
 
+def _same_pack_version(a: RunResult, b: RunResult) -> bool:
+    """Whether anything paired may be computed between two runs: not across pack versions. The
+    two runs' versions decide, never the pack's current one."""
+    return _fp(a, "packVersion") == _fp(b, "packVersion")
+
+
 def _comparison_kind(a: RunResult, b: RunResult) -> str:
     """§3.7 — the report says which kind of comparison it is doing, never silently mixing them."""
     # Two labels, not one: the banner above says "same declared version, different bytes", and a
     # single "different pack version" line contradicts it in the same report (review m-2).
-    if _fp(a, "packVersion") != _fp(b, "packVersion"):
+    if not _same_pack_version(a, b):
         return "unpaired (different pack version)"
     if _fp(a, "packContentHash") != _fp(b, "packContentHash"):
         return "unpaired (same pack version, different content hash)"
@@ -905,6 +922,30 @@ def _comparison_pair(
     if a.armKind == "deterministic" and b.armKind == "deterministic":
         return "both-deterministic"
     return a, b
+
+
+def _compare_rendered(
+    pair: tuple[RunResult, RunResult] | str, names: Mapping[str, str]
+) -> str:
+    """What the version banner of `compare` says follows, although the versions are mixed."""
+    if isinstance(pair, str):
+        return "each run's own numbers are rendered below."
+    a, b = (names[run.runId] for run in pair)
+    if not _same_pack_version(*pair):
+        return f"the two arms of the verdict, `{a}` and `{b}`, get none (AC-3)."
+    return (
+        f"the verdict below is between `{a}` and `{b}` only, both of version "
+        f"{_fp(pair[0], 'packVersion')} (AC-3)."
+    )
+
+
+def _no_verdict_across_versions(a: RunResult, b: RunResult, names: Mapping[str, str]) -> str:
+    return (
+        f"**No verdict: different pack versions.** `{names[a.runId]}` is a run of pack version "
+        f"{_fp(a, 'packVersion')} and `{names[b.runId]}` of {_fp(b, 'packVersion')}. The two runs "
+        "were not measured on the same test, so no paired test, difference, interval or headline "
+        "is computed between them. Each run's own numbers are in `## Arms` above."
+    )
 
 
 #: The `--negative-control` mode's banner (review P3-4). The mode puts **two copies of one stored
@@ -1101,6 +1142,9 @@ def _render_reference_family_continuous(
         "|---|---|---|---|",
     ]
     for candidate in candidates:
+        if not _same_pack_version(reference_run, candidate):
+            lines.append(f"| {_marked(candidate)} | — | — | no verdict — different pack version |")
+            continue
         diffs_row = _paired_diffs(reference_run, candidate, metric, pack)
         if not diffs_row.diffs:
             lines.append(f"| {_marked(candidate)} | — | — | no verdict — no paired data |")
@@ -1128,7 +1172,43 @@ def _render_reference_family_continuous(
             f"| {_marked(candidate)} | {diff:+.3f} | [{ci[0]:+.3f}, {ci[1]:+.3f}] | {decision} |"
         )
     lines.append("")
+    lines += _reference_version_notes(reference_run, candidates, k=correction_k)
     return lines
+
+
+def _reference_version_notes(
+    reference_run: RunResult, candidates: Sequence[RunResult], *, k: int | None = None
+) -> list[str]:
+    """Why each candidate of another pack version has nothing paired. `k` is the family's size
+    where a correction was taken: it stays fixed by the candidates named, whatever their version."""
+    counted = "" if k is None else f" It still counts in the family's size (k={k})."
+    lines: list[str] = []
+    for candidate in candidates:
+        if _same_pack_version(reference_run, candidate):
+            continue
+        lines += [
+            f"_No verdict for `{_marked(candidate)}`: it is a run of pack version "
+            f"{_fp(candidate, 'packVersion')} and the reference `{_marked(reference_run)}` of "
+            f"{_fp(reference_run, 'packVersion')}, so nothing paired is computed between "
+            f"them.{counted}_",
+            "",
+        ]
+    return lines
+
+
+def _render_reference_family_other_versions(
+    metric: str, reference_run: RunResult, candidates: Sequence[RunResult]
+) -> list[str]:
+    """The block for one metric when no candidate is of the reference's version."""
+    others = ", ".join(f"`{_marked(c)}` of {_fp(c, 'packVersion')}" for c in candidates)
+    return _render_reference_family_refused(
+        metric,
+        reference_run,
+        f"**No verdict: different pack versions.** `{_marked(reference_run)}` is a run of pack "
+        f"version {_fp(reference_run, 'packVersion')}; {others}. No candidate was measured on the "
+        "same test as the reference, so nothing paired is computed. Each run's own numbers are in "
+        "the ranked table above.",
+    )
 
 
 #: `-ml` §4.4 item 2's own literal text — printed verbatim beside any position whose OBSERVED
@@ -1751,6 +1831,7 @@ def _render_one_rank_table(
     metric: str,
     pack: PackRef,
     footprints: Mapping[str, str] | None,
+    one_version: bool,
 ) -> list[str]:
     """One ranked table for `metric` (plan §3.1): rank | model | k/n (or n) | rate (or mean) |
     95% CI | latency p95 | footprint, plus the `<!-- rank-report: ... -->` marker Unit C depends
@@ -1805,7 +1886,8 @@ def _render_one_rank_table(
         )
 
     lines.append("")
-    lines += [_MEAN_DESCRIPTIVE_NOTE if continuous else _DESCRIPTIVE_NOTE, ""]
+    binary_note = _DESCRIPTIVE_NOTE if one_version else _NO_COMPARISON_NOTE
+    lines += [_MEAN_DESCRIPTIVE_NOTE if continuous else binary_note, ""]
     lines += _lucky_footnotes(lucky_cells)
 
     top_run, top_value, top_lo, top_hi = rendered[0]
@@ -1860,6 +1942,11 @@ def _render_reference_family(
     ]
     alpha_mdd = pack.metrics.alpha_family / correction_k
     for candidate in candidates:
+        if not _same_pack_version(reference_run, candidate):
+            lines.append(
+                f"| {_marked(candidate)} | — | — | — | no verdict — different pack version |"
+            )
+            continue
         idx = cells.index((candidate.modelKey, metric))
         step = steps[idx]
         outcome = outcomes[(candidate.modelKey, metric)]
@@ -1886,6 +1973,7 @@ def _render_reference_family(
             f"[{_pp(ci[0])}, {_pp(ci[1])}] pp | {step.threshold:.4f} | {_decision(v, step)} |"
         )
     lines.append("")
+    lines += _reference_version_notes(reference_run, candidates, k=correction_k)
     return lines
 
 
@@ -2042,9 +2130,12 @@ def rank_report(
             # every arm the reference-anchored family touches (reference and every candidate), not
             # merely a reference-anchored pair at a time: a metric absent from `reference_kinds`
             # is a genuine cross-arm disagreement, distinct from an ordinary pre-registered mixed
-            # family (where every member resolves cleanly and only the combination is mixed).
+            # family (where every member resolves cleanly and only the combination is mixed). Only
+            # runs of the reference's version count: a metric may change kind between versions.
             reference_kinds, reference_kind_details = _resolve_reference_kinds(
-                reference_run, candidates, family
+                reference_run,
+                [c for c in candidates if _same_pack_version(reference_run, c)],
+                family,
             )
             reference_kind_disagreements = [m for m in family if m not in reference_kinds]
             resolved_kinds = set(reference_kinds.values())
@@ -2059,6 +2150,11 @@ def rank_report(
                 # --- unchanged existing binary combined-ladder construction --------------------
                 for metric in family:
                     for cand in candidates:
+                        if not _same_pack_version(reference_run, cand):
+                            # Takes its Holm rank at p = 1, like a candidate with no paired data.
+                            combined_p_values.append(1.0)
+                            combined_cells.append((cand.modelKey, metric))
+                            continue
                         paired = _paired_rows(reference_run, cand, metric, pack)
                         outcomes = stats.PairedOutcomes.from_units(
                             unit_kind, list(zip(paired.unit_ids, paired.a_ok, paired.b_ok))
@@ -2089,12 +2185,22 @@ def rank_report(
                 # and set `correction_k = 0` under a comment claiming the continuous case.
                 correction_k = len(family) * len(candidates)
 
+    # Across versions there is no one set of items to be conditional on, to size a family over,
+    # or to take a paired difference on.
+    one_version = all(_same_pack_version(runs[0], r) for r in runs)
     for metric in members:
-        lines += _render_one_rank_table(runs, metric=metric, pack=pack, footprints=footprints)
+        lines += _render_one_rank_table(
+            runs, metric=metric, pack=pack, footprints=footprints, one_version=one_version
+        )
         if len(runs) >= 2:
-            lines += _rank_resolving_power_lines(runs, pack, family, metric)
+            power = _rank_resolving_power_lines(runs, pack, family, metric)
+            # Said only where a sentence is withheld: a continuous metric never has one.
+            lines += power if one_version or not power else [_NO_POWER_ACROSS_VERSIONS, ""]
         if reference_run is not None and candidates:
-            if reference_family_refused:
+            comparable = [c for c in candidates if _same_pack_version(reference_run, c)]
+            if not comparable:
+                lines += _render_reference_family_other_versions(metric, reference_run, candidates)
+            elif reference_family_refused:
                 if metric in reference_kind_disagreements:
                     text = _REFERENCE_KIND_DISAGREEMENT_MEMBER.format(
                         metric=metric, reference=_marked(reference_run)
@@ -2127,11 +2233,12 @@ def rank_report(
                             paired_or_diffs(reference_run, cand, metric, pack),
                             f"{unit_kind}s", _marked(reference_run), _marked(cand),
                         )
-                        for cand in candidates
+                        for cand in comparable
                     )
                 lines += _render_reference_family_refused(
                     metric, reference_run, text, tallies=tallies
                 )
+                lines += _reference_version_notes(reference_run, candidates)
             elif reference_kinds[metric] == "binary":
                 lines += _render_reference_family(
                     metric=metric, pack=pack, reference_run=reference_run, candidates=candidates,
@@ -2864,7 +2971,13 @@ def _render_candidate_arm(
             f"- replicate disagreement: {len(counted)} non-assumed replicate(s), nothing to compare"
         )
     for other in counted[1:]:
-        if bar_kind == "speed-up":
+        if not _same_pack_version(counted[0][1], other[1]):
+            lines.append(
+                f"- replicate {other[0]} vs replicate {counted[0][0]}: not compared — different "
+                f"pack versions ({_fp(other[1], 'packVersion')} and "
+                f"{_fp(counted[0][1], 'packVersion')})"
+            )
+        elif bar_kind == "speed-up":
             lines.append(_disagreement_line(counted[0], other))
         else:
             lines.append(_answer_disagreement_line(counted[0], other, role=pack.role))
@@ -3018,6 +3131,8 @@ def compare_report(
 
     # --- banners: never silent, and never a reason to drop a record -----------------------------
     hashes = {_fp(r, "packContentHash") for r in runs}
+    pair = _comparison_pair(runs)
+    other_versions = not isinstance(pair, str) and not _same_pack_version(*pair)
     # With candidates, every bar above already says that the pack content differs
     # (`_pack_content_reason`, whose hash covers the version).
     if not replicates:
@@ -3025,7 +3140,7 @@ def compare_report(
             runs,
             pack,
             names=arm_names,
-            rendered="the comparison below is rendered anyway and is labelled unpaired (AC-3).",
+            rendered=_compare_rendered(pair, arm_names),
         )
     if len(hashes) > 1:
         lines += [
@@ -3088,7 +3203,7 @@ def compare_report(
                     f"| {_arm_label(run, arm_names[run.runId])} | {metric.name} | n={metric.n} | "
                     f"{metric.mean:.4f} | — |"
                 )
-    lines += ["", _DESCRIPTIVE_NOTE, ""]
+    lines += ["", _NO_COMPARISON_NOTE if other_versions else _DESCRIPTIVE_NOTE, ""]
     if pooled_seen:
         lines += [_POOLED_FOOTNOTE, ""]
     lines += _lucky_footnotes(lucky_cells)
@@ -3105,7 +3220,6 @@ def compare_report(
     lines += _render_per_turn_position(pack, runs)
     lines += _render_hazard(runs)
 
-    pair = _comparison_pair(runs)
     if isinstance(pair, str):
         # **Which** too-few-arms this is changes the remedy, and the two are not interchangeable
         # (the same class M-6 split `_NO_VERDICT_REASON` for). Arms removed by the cross-check were
@@ -3121,6 +3235,10 @@ def compare_report(
 
     a, b = pair
     lines += ["## Verdicts", "", f"Comparison kind: **{_comparison_kind(a, b)}** (§3.7).", ""]
+
+    if other_versions:
+        lines += [_no_verdict_across_versions(a, b, arm_names), ""]
+        return "\n".join(lines) + "\n"
 
     family = list(pack.metrics.verdictMetrics)
     unit_kind = unit_kind_for_role(pack.role)
