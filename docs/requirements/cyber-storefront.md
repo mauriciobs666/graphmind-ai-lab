@@ -123,3 +123,6 @@ None.
 2026-12-28 — After 3 of 36 conversations of the repeated first batch had a fault: who writes replies about the cart and orders? → The shop alone, and another question in the same message may go unanswered (FR-16, AC-16; overturns the agent adding its own words to cart and order replies, 2026-12-24).
 2026-12-28 — Should the Fitness Tracker Band's page say that it can go in the pool, like the watch with the same 5 ATM rating? → Yes (FR-5, FR-6).
 2026-12-30 — Should the agent test be shortened to the first batch of 36 conversations? → No, all 216 stay (AC-18).
+2026-12-30 — With "which item should I remove?" unanswered, the visitor presses checkout and says yes: order at once or ask about the removal first? → Ask first (FR-13, AC-18).
+2026-12-30 — The second trial missed its limits (one agreed order not placed, two answers withheld): how to go on? → Fix the withheld answers in the program, free checks, then batch 1 without a third trial; the report says the trial missed its limits (AC-18).
+2026-12-30 — Should the program itself also block an order when the visitor clearly says no? → Yes, before batch 1 (FR-13, AC-18).
