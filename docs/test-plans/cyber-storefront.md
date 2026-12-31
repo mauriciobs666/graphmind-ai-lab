@@ -210,19 +210,19 @@ Entered at the freeze, before the next paid call, and not changed afterwards but
 
 | Value | Rule | Entry |
 |---|---|---|
-| Commit of server, runner, tools and data files | E2; the one TP-001 to TP-004 passed on | `9439584c46f9fba6a042a4b5c5a0b4fcf593ca42` |
+| Commit of server, runner, tools and data files | E2; the one TP-001 to TP-004 passed on | `4f127185e6b63d44c1b2c8b75990a938e9eb16fb` |
 | Later commits, each only for the fix of a program defect | §5; review and TP-001 to TP-004 named | none |
-| Rehearsal | E3; folder of its result, hash of the expected results | 2026-12-31: all 76 cases as expected; 67 and 68 first failed by two errors of the harness and passed when judged again on the same files. TP-001, TP-002 and TP-004 passed. `~/.local/state/graphmind-ai-lab/cyber-storefront-build/scratch/opt-c/rehearsal/run-9439584cr12310014/result.md`; expected results SHA-256 `42fb2e403e0d7914a94ba41e764b68866bc65d85af49e10a4c99ccac22ff31f0` |
-| *S*, recorded total before batch 1 | note §8; read from the spending record | US$1.2603 (2,381 calls); it holds both trials |
-| *c*, mean cost per turn | note §8; the last paid batch 1 | US$0.001747 (207 turns of the second batch 1, no extra message) |
-| Product set of batch 1, its products and the section of S9 | note §2.1, §6; `setOfBatch` in the data file | set 3: Webcam HD 1080p, Laptop Stand Aluminum, Smartwatch Series 5; S9 in Audio. Order of the sets: 3, 2, 1, 4, 5, 6 |
-| `shop_agent_scripts.json` and `shop_alone_trial.json` | SHA-256 | `f9db93dd91839a0a8ebb7122099aa15ca025b514e49976456a6873d8400759ad`; `4ff7ca42a585125ad6afc579a6aa9a4ca21b4eb98151d6f2ebca5e3f0eb28785` |
-| Approval of batch 1 | E7, plan §5.3; date | stakeholder, 2026-12-28, once; 2026-12-30: batch 1 follows after the two corrections, without a third trial |
+| Rehearsal | E3; folder of its result, hash of the expected results | 2026-12-31: all 85 cases as expected; 75 could first not be played through an error of the harness and passed when its run was played again on the same commit. TP-001, TP-002 and TP-004 passed. `~/.local/state/graphmind-ai-lab/cyber-storefront-build/scratch/opt-c/rehearsal/run-4f127185r12311001/result.md`; expected results SHA-256 `06076f7b1dd8ba9834b8a122bc17c05cf8af3897d9a23137e68463a7ad3e90c8` |
+| *S*, recorded total before batch 1 | note §8; read from the spending record | US$1.6615 (3,040 calls); it holds both trials and the batch 1 that failed |
+| *c*, mean cost per turn | note §8; the last paid batch 1 | US$0.001767 (227 turns of the batch 1 that failed, 20 extra messages among them) |
+| Product set of batch 1, its products and the section of S9 | note §2.1, §6; `setOfBatch` in the data file | set 5: Fitness Tracker Band, 27-inch 4K Monitor, Smart Home Hub; S9 in Peripherals. Order of the sets: 5, 2, 3, 4, 1, 6 |
+| `shop_agent_scripts.json` and `shop_alone_trial.json` | SHA-256 | `0dec7946fd7f2bee63859f28da0fbac1b2e29f854f844f34b205032a386b6631`; `4ff7ca42a585125ad6afc579a6aa9a4ca21b4eb98151d6f2ebca5e3f0eb28785` |
+| Approval of batch 1 | E7, plan §5.3; date | stakeholder, 2026-12-31 (decision log of the requirements): batch 1 again from zero, once, about US$0.40; with exactly one wrong cart change he is asked, with none or no other fault batches 2 to 6 follow |
 | Readers' extract; judges' extract | SHA-256; `reading_rules.py` on the frozen commit | `fe1426b5a1180ec5928e0265ef11043d8c72b796a866f4e4f45f0343c93e2b4d`; `54a4863cba2009675cfd15c961594a58acb4fe1b8b3b8623d5f790fb4bb94a4e` |
 | Start prompts of readers and judges, with the folder left open | SHA-256; E6 | `83dadbb87603b504446148f79ce7b1b3922f4e61feabff93d5224175c37f67d8` (template of the ledger); `5c8bb25409200810fe6e48c254c91dc8761d2ad3e546d220de30eb4932412609` |
-| *R*, reserve | note §8 | 67 |
+| *R*, reserve | note §8 | 120 |
 | ***N*, number of batches** | note §8; fewer cannot pass AC-18 | 6 |
-| Planned size: 168 × *N* + 225 turns, plus *R* | `shop_agent_scripts.py counts --batches N` | 216 conversations with 1,008 turns, 225 questions; 1,300 turns with *R* |
+| Planned size: 168 × *N* + 225 turns, plus *R* | `shop_agent_scripts.py counts --batches N` | 216 conversations with 1,008 turns, 225 questions; 1,353 turns with *R* |
 | Window | note §7.1 | 12 messages |
 | Checks that only report, by language | note §5.3, §5.4; plan §3.6 (d3) | names and amounts: none. Counts, comparisons, shipping, cart contents and list lines: active in all three languages as a net, though they missed the limits of note §5.3, so they prove nothing; figures: `docs/test-reports/cyber-storefront-report.md` |
 
@@ -257,6 +257,6 @@ Clone of the frozen commit, page built and server started from it, private datab
 
 **Cost of the paid items:** 144 messages at *c* (§8) are US$0.25; stop at US$0.40, limit of the approval US$0.50 for all of U8. Before and after each item: `counting: true`, the record's growth, the expected model.
 
-**The agent test is not repeated in U8.** A new sample (note §9) has 1,300 turns, about US$2.27, and does not fit the approval. While U8 and U6 run on the same commit, U6 *is* the test of the finished shop, and TP-208 adds what only the page can show. After any change to prompt, checks, tools or model, U6 is needed again and this no longer holds.
+**The agent test is not repeated in U8.** A new sample (note §9) has 1,353 turns, about US$2.40, and does not fit the approval. While U8 and U6 run on the same commit, U6 *is* the test of the finished shop, and TP-208 adds what only the page can show. After any change to prompt, checks, tools or model, U6 is needed again and this no longer holds.
 
 **Exit:** every item run or named as open; no open defect of severity high; the paid items within the limit.

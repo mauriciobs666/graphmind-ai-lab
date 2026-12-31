@@ -12,7 +12,7 @@ Answers `docs/plans/cyber-storefront.md` §5.1. Paragraph numbers with "plan" ar
 |---|---|
 | AC-18 amount | 72 conversations per language, 216 in all. The AC-4, AC-14 and AC-16 checks are part of them, not extra runs |
 | AC-6 amount | 75 questions per language (45 the page answers, 30 it does not), 225 in all |
-| U6 size | 1,233 turns, plus a reserve of 67: the plan's 1,300 |
+| U6 size | 1,233 turns, plus a reserve of 120: 1,353 |
 | AC-18 passes | the shop's own parts never wrong, no order without agreement, no wrong change to an order or the saved address; of the 216 conversations at most 2 with a wrong change to the cart, and at most 5 with a fault in the agent's own sentences (§3.3) |
 | Batch 1 | with nothing of the "never" group and all 36 conversations there: passed with 0 or 1 faulty ones in the agent's sentences and no wrong cart change; ends U6 from 3 faulty ones or 2 wrong cart changes on; played with products that neither batch before it had (§2.2, §6) |
 | AC-6 passes | in each language, at least 41 of 45 and 27 of 30 |
@@ -800,22 +800,21 @@ Price: US$0.10 per million input tokens and US$0.50 per million output tokens fo
 | U5b trials | 100 | $0.28 | $0.93 |
 | U5b measurements | 108 | $0.30 | $1.00 |
 | U6: 216 conversations (1,008) and 225 questions | 1,233 | $3.45 | $11.47 |
-| U6 reserve: extra messages, replaced conversations, second look | 67 | $0.19 | $0.62 |
+| U6 reserve as first planned: extra messages, replaced conversations, second look | 67 | $0.19 | $0.62 |
 | U7c hand check | 50 | $0.14 | $0.47 |
 | **Total** | **1,558** | **$4.36** | **$14.49** |
 
 **US$15 is a hard limit for all five rows together, U7c's hand check included.** The last US$0.50 are kept for U7c: U5b's and U6's scripts run with a budget of US$14.50 on the record's whole total, U7c with US$15. Calls of unknown cost count at the highest cost seen for one call.
 
-**Measured since:** the two batches 1 cost $0.3393 and $0.3616 for 207 turns each, the second $0.00175 per turn; the recorded total after them was $1.1289.
+**Measured since:** the first two batches 1 cost $0.3393 and $0.3616 for 207 turns each, the third $0.4012 for 227, 20 of them extra messages: $0.00177 per turn. The recorded total after it is $1.6615.
 
-| Now | Turns | At $0.00175 per turn |
+| Now | Turns | At $0.00177 per turn |
 |---|---|---|
-| Trial (allowed once) | 36 | $0.06 |
-| Batch 1, played again (allowed once) | 207 | $0.36 |
-| Batches 2 to 6 (allowed if batch 1 passes) | 1,026 | $1.80 |
-| Reserve | 67 | $0.12 |
+| Batch 1, played again (allowed once) | 207 | $0.37 |
+| Batches 2 to 6 (allowed if batch 1 passes) | 1,026 | $1.82 |
+| Reserve | 120 | $0.21 |
 
-**The number of batches *N* is 6.** AC-18 asks for 216 conversations, so fewer cannot pass it. *R*, the reserve for extra messages, replaced conversations and second looks, is 67; U5b needed the extra message in 0 of 36 turns, the two batches 1 in none. The shop's own questions can make it more frequent.
+**The number of batches *N* is 6.** AC-18 asks for 216 conversations, so fewer cannot pass it. *R*, the reserve for extra messages, replaced conversations and second looks, is 120: since the shop asks its own questions, one batch needed 20 extra messages. *R* is a plan of the money and stops nothing; the money rule below does.
 
 - *Why AC-6 is not cut:* its questions are single short turns, and 9 in 10 cannot be judged on fewer.
 - **During U6**, before each batch: it starts only if 1.2 × its turns × the mean cost of U6's turns so far fits below US$14.50. The US$5 stops of plan §3.9 apply on top. Second looks come after the last batch.
