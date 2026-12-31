@@ -3451,3 +3451,15 @@ By comparison, no new pass: (a) TB-1: the two tests, red on `0b642302`, and rule
 ### Runs
 
 In an export of the commit, on `127.0.0.1:6397`, one process: my 37 cases passed; the four changed server test files, 1,908 passed; `test_facts_blocks` and `test_dry_run`, 71 passed. Work files: `scratch/opt-c/review-block/` (`no.py`, `leak.py`, `mine.py`, `placed.py`, `probe.log`, `dry_run.diff`, `tree/falkor-chat/server/tests/test_rb_probe.py`). **Not run:** the full suite, the rehearsal, a browser, a model.
+
+### Page fixes D1 and D4, Pass 3 — D5 and PF-4, 2026-12-31
+
+**Reviewed:** `9c8bcb85`. **Verdict: approve.** No new finding.
+
+- **D5 fixed.** "Still answering" now needs a turn that this page has seen. The two tests of the new visitor are red on `3636b50c`. A new visitor who is faster than the second reading still gets "the chat was not ready yet", which is true; that wait is now one reading, not up to one poll.
+- **PF-4 fixed**, as proposed; its test is red on `3636b50c`, and my own case now shows the note.
+- **PF-2 holds.** 80 random runs, now half of them loaded in the middle of a turn: one tab 0 of 40; two tabs 2 of 40, and "Send" always opened again. One of the two is the known limit. In the other, the unseen message was a checkout's question for the address, and I do not know the exact order of events: 13 repeats of that run did not show it again. An answer to that question alone orders nothing without an address.
+- **Can the extra reading loop?** No. It depends only on whether the first reading is here, which happens once per chat; a failed reading keeps the old data (read). Run with the poll switched off: 2 readings at the start and one per change of the turn (10 for 10), the same when later readings work, fail or never end.
+- **"Still answering" too often or missing?** Neither, in the 80 runs: never without a turn, and never missing while the page shows a turn and a conversation. While no conversation is shown (loading, or after a reset in another tab) the note is "not ready", also during a turn; that is right, since there is nothing to answer yet. After a reload just as a turn ends, it may be "not ready" too (read); also true.
+
+*Runs, one worker, low priority:* `src/chat` and `CartPage.test.tsx`, 302 passed; type check clean. A first series of 80 stopped in 7 runs, by faults of my test (it counted the "not ready" of a missing conversation, and left a late turn open); corrected, all passed. *Not run:* browser tests, so the 2 s of D5 on the real server are for the tester. Work files: `scratch/opt-c/review-d1-d4/p3/`.
