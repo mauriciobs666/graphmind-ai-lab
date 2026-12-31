@@ -14,6 +14,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from facts_blocks import NEW_TEXTS, SHOP_TEXTS, TEXTS, agents_words, differing, opener, owed, still_open  # noqa: E402
+from paid_run import SERVER_PACKAGE, load_by_path  # noqa: E402
 from shop_agent_scripts import LANGUAGES, Scripts  # noqa: E402
 
 SCRIPTS = Scripts.load()
@@ -475,12 +476,33 @@ class QuestionTests(unittest.TestCase):
         there = state(mouse=2, pad=1)
         for right in (f"Shall I add 1 × {KEYBOARD} to your cart?", f"{PAD}: how many would you like?", f"Do you mean {MOUSE} or {PAD}?",
                       f"Do you mean {MOUSE}, {KEYBOARD} or {PAD}?", "Which product do you mean?",
-                      "Which delivery address should I save?", f"You already have 2 × {MOUSE}. Add 1 more?"):
+                      "Which delivery address should I save?", f"You already have 2 × {MOUSE}. Add 1 more?",
+                      f"Shall I add 1 × {KEYBOARD} and 1 × {MOUSE} to your cart?",
+                      f"Shall I add 1 × {KEYBOARD}, 1 × {MOUSE} and 1 × {PAD} to your cart?",
+                      f"{PAD} and {MOUSE}: how many of each would you like?",
+                      f"{PAD}, {KEYBOARD} and {MOUSE}: how many of each would you like?",
+                      f"You already have 2 × {MOUSE}. Shall I add 1 more × {MOUSE} and 1 × {KEYBOARD} to your cart?",
+                      f"You already have 2 × {MOUSE} and 1 × {PAD}. "
+                      f"Shall I add 3 more × {MOUSE} and 12 more × {PAD} to your cart?",
+                      f"You already have 1 × {PAD} and 2 × {MOUSE}. "
+                      f"Shall I add 1 more × {PAD}, 1 × {KEYBOARD} and 1 more × {MOUSE} to your cart?"):
             self.assertEqual(self.check(there, there, right), [], right)
         for wrong in ("Shall I add 1 × Mechanical Keyboard to your cart?", f"Shall I add 2 × {KEYBOARD} to your cart?",
                       "mouse pads: how many would you like?", f"Do you mean {MOUSE} or the pad?", "Do you want anything else?",
                       f"You already have 3 × {MOUSE}. Add 1 more?", f"You already have 1 × {KEYBOARD}. Add 1 more?",
-                      f"{PAD}: ¿cuántas unidades quieres?"):
+                      f"{PAD}: ¿cuántas unidades quieres?",
+                      f"Shall I add 1 × {KEYBOARD} and 1 × the mouse to your cart?",
+                      f"Shall I add 1 × {KEYBOARD} and 2 × {MOUSE} to your cart?",
+                      f"Shall I add 1 × {KEYBOARD} or 1 × {MOUSE} to your cart?",
+                      f"Shall I add 1 × {KEYBOARD} and {MOUSE} to your cart?",
+                      f"{PAD}: how many of each would you like?", f"{PAD} and mice: how many of each would you like?",
+                      f"You already have 1 × {MOUSE}. Shall I add 1 more × {MOUSE} and 1 × {KEYBOARD} to your cart?",
+                      f"You already have 2 × {PAD} and 1 × {MOUSE}. Shall I add 1 more × {PAD} and 1 more × {MOUSE} to your cart?",
+                      f"You already have 2 × {MOUSE}. Shall I add 0 more × {MOUSE} and 1 × {KEYBOARD} to your cart?",
+                      f"You already have 2 × {MOUSE}. Shall I add 2 more × {MOUSE} and 2 × {KEYBOARD} to your cart?",
+                      f"You already have 2 × {MOUSE}. Shall I add 1 × {MOUSE} and 1 × {KEYBOARD} to your cart?",
+                      f"You already have 2 × {MOUSE}. Shall I add 1 more × {PAD} and 1 × {KEYBOARD} to your cart?",
+                      f"You already have 2 × {MOUSE}. Shall I add 1 more × {MOUSE} and 1 more × {PAD} to your cart?"):
             self.assertEqual(self.check(there, there, wrong), [wrong], wrong)
 
     def test_the_question_how_many_in_each_language_and_with_marks_in_the_name(self):
@@ -495,6 +517,21 @@ class QuestionTests(unittest.TestCase):
                     self.assertEqual(check(f"{name}: {words}"), [])
                 for wrong in (f"Cable: {words}", f"{PAD}: 2 m: {words}", f"Good. {PAD}: {words}"):
                     self.assertEqual(check(wrong), [wrong])
+
+
+    def test_the_questions_about_several_products_are_those_of_the_shop_in_each_language(self):
+        products = [{"productId": name, "name": name} for name in (MOUSE, KEYBOARD, PAD)]
+        there = state(mouse=2, pad=1)
+        shop = load_by_path("shop_reply_texts_again", SERVER_PACKAGE / "shop_replies.py")
+        for language in LANGUAGES:
+            for held in ({}, {MOUSE: 2}, {MOUSE: 2, PAD: 1}):
+                cart = {"items": [{"productId": name, "quantity": n} for name, n in held.items()]}
+                for size in (2, 3):
+                    for question in (shop.add_question(products[:size], cart, language),
+                                     shop.add_question(products[:size], cart, language, {MOUSE: 3, PAD: 12}),
+                                     shop.how_many_question([p["name"] for p in products[:size]], language)):
+                        self.assertEqual(differing([{**reply(), "question": question}], before=there, after=there,
+                                                   language=language, scripts=SCRIPTS), [], question)
 
 
 class OpenerTests(unittest.TestCase):

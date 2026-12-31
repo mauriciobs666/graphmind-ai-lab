@@ -1112,7 +1112,8 @@ def test_italics_hide_no_fault(checks, text, kind):
 @pytest.mark.parametrize("name", ["Wireless Mouse Pro", "27-inch 4K Monitor", "USB-C Hub 7-in-1",
                                   "Noise Cancelling Headphones X3"])
 def test_the_question_how_many_is_one_sentence_without_a_fault(checks, language, name):
-    question = shop_replies.texts_of(language)["ask_how_many"].format(name=name)
-    sentences = checks.check_reply(f"Ok.\n\n{question}", _facts(language))
-    assert [s.text.strip() for s in sentences] == ["Ok.", question]
-    assert all(not s.faults for s in sentences) and not speaks(question)
+    for names in ([name], [name, "Smart Home Hub"], ["Webcam HD 1080p", "Smart Home Hub", name]):
+        question = shop_replies.how_many_question(names, language)
+        sentences = checks.check_reply(f"Ok.\n\n{question}", _facts(language))
+        assert [s.text.strip() for s in sentences] == ["Ok.", question]
+        assert all(not s.faults for s in sentences) and not speaks(question)

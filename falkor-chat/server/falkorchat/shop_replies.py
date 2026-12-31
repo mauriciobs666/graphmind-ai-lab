@@ -40,7 +40,10 @@ TEXTS: dict[str, dict[str, str]] = {
         "thanks": "Thank you for your order! If you need anything else, just write.",
         "checkout": "Let's complete your order.",
         "ask_add": "Shall I add 1 × {name} to your cart?",
+        "ask_add_more": "You already have {have}. Shall I add {products} to your cart?",
+        "more": "{quantity} more × {name}",
         "ask_how_many": "{name}: how many would you like?",
+        "ask_how_many_each": "{names}: how many of each would you like?",
         "ask_new_address": "Which delivery address should I save?",
         "facts_receipt": "order placed, receipt shown",
         "facts_last_order": "last order shown", "facts_no_order": "no order yet",
@@ -49,7 +52,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "ask_again": "You already have {have} × {name}. Add {quantity} more?",
         "ask_which": "Do you mean {names}?",
         "ask_which_any": "Which product do you mean?",
-        "or": " or ",
+        "or": " or ", "and": " and ",
         "fallback": "I could not answer that. Could you ask it another way?",
     },
     "pt-BR": {
@@ -79,7 +82,10 @@ TEXTS: dict[str, dict[str, str]] = {
         "thanks": "Agradecemos o seu pedido! Se precisar de mais alguma coisa, é só escrever.",
         "checkout": "Vamos concluir o seu pedido.",
         "ask_add": "Adiciono 1 × {name} ao seu carrinho?",
+        "ask_add_more": "Você já tem {have}. Adiciono {products} ao seu carrinho?",
+        "more": "mais {quantity} × {name}",
         "ask_how_many": "{name}: quantas unidades você quer?",
+        "ask_how_many_each": "{names}: quantas unidades de cada produto você quer?",
         "ask_new_address": "Qual endereço de entrega devo salvar?",
         "facts_receipt": "pedido feito, recibo mostrado",
         "facts_last_order": "último pedido mostrado", "facts_no_order": "ainda sem pedido",
@@ -88,7 +94,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "ask_again": "Você já tem {have} × {name}. Adiciono mais {quantity}?",
         "ask_which": "Você quer dizer {names}?",
         "ask_which_any": "De qual produto você está falando?",
-        "or": " ou ",
+        "or": " ou ", "and": " e ",
         "fallback": "Não consegui responder a isso. Pode perguntar de outro jeito?",
     },
     "es": {
@@ -118,7 +124,10 @@ TEXTS: dict[str, dict[str, str]] = {
         "thanks": "¡Gracias por tu pedido! Si necesitas algo más, solo escribe.",
         "checkout": "Vamos a completar tu pedido.",
         "ask_add": "¿Agrego 1 × {name} a tu carrito?",
+        "ask_add_more": "Ya tienes {have}. ¿Agrego {products} a tu carrito?",
+        "more": "{quantity} × {name} más",
         "ask_how_many": "{name}: ¿cuántas unidades quieres?",
+        "ask_how_many_each": "{names}: ¿cuántas unidades quieres de cada producto?",
         "ask_new_address": "¿Qué dirección de entrega guardo?",
         "facts_receipt": "pedido realizado, recibo mostrado",
         "facts_last_order": "último pedido mostrado", "facts_no_order": "aún sin pedido",
@@ -127,7 +136,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "ask_again": "Ya tienes {have} × {name}. ¿Agrego {quantity} más?",
         "ask_which": "¿Te refieres a {names}?",
         "ask_which_any": "¿A qué producto te refieres?",
-        "or": " o ",
+        "or": " o ", "and": " y ",
         "fallback": "No pude responder a eso. ¿Podrías preguntarlo de otra forma?",
     },
 }
@@ -223,6 +232,46 @@ def order_question(address: str | None, language: str) -> str:
     if not shown:
         return texts["ask_address"]
     return f"{texts['address'].format(address=shown)}\n{texts['ask_order']}"
+
+
+def in_one_line(items: list[str], last: str) -> str:
+    """`items` in one line, with `last` ("and", "or" of the texts) before the last one."""
+    return last.join([", ".join(items[:-1]), items[-1]] if len(items) > 1 else items)
+
+
+def add_question(products: list[dict[str, Any]], cart: dict[str, Any], language: str,
+                 more: dict[str, int] | None = None) -> str:
+    """Whether to add `products`: all of them, however many, because a yes means what the
+    question names. What the cart has of them already is said first. One of each, or for a
+    product in the cart as many as `more` says by its id."""
+    texts, more = texts_of(language), more or {}
+    held = {line["productId"]: line["quantity"] for line in cart["items"]}
+    have = [(held[product["productId"]], product["name"]) for product in products
+            if product["productId"] in held]
+    if have and len(products) == 1:
+        [(quantity, name)] = have
+        return texts["ask_again"].format(
+            have=quantity, name=name, quantity=more.get(products[0]["productId"], 1))
+    if have:
+        return texts["ask_add_more"].format(
+            have=in_one_line([f"{quantity} × {name}" for quantity, name in have], texts["and"]),
+            products=in_one_line([
+                texts["more"].format(name=product["name"],
+                                     quantity=more.get(product["productId"], 1))
+                if product["productId"] in held else f"1 × {product['name']}"
+                for product in products], texts["and"]))
+    # The sentence has the first "1 × " itself.
+    first, *rest = [product["name"] for product in products]
+    return texts["ask_add"].format(
+        name=in_one_line([first, *(f"1 × {name}" for name in rest)], texts["and"]))
+
+
+def how_many_question(names: list[str], language: str) -> str:
+    """How many of the product, or of each of several."""
+    texts = texts_of(language)
+    if len(names) == 1:
+        return texts["ask_how_many"].format(name=names[0])
+    return texts["ask_how_many_each"].format(names=in_one_line(names, texts["and"]))
 
 
 def checkout_reply(cart: dict[str, Any], address: str | None, language: str) -> ShopReply:

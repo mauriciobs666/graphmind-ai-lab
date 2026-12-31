@@ -41,7 +41,10 @@ NEW_TEXTS: dict[str, dict[str, str]] = {
         "thanks": "Thank you for your order! If you need anything else, just write.",
         "checkout": "Let's complete your order.",
         "ask_add": "Shall I add 1 × {name} to your cart?",
+        "ask_add_more": "You already have {have}. Shall I add {products} to your cart?",
+        "more": "{quantity} more × {name}", "and": " and ",
         "ask_how_many": "{name}: how many would you like?",
+        "ask_how_many_each": "{names}: how many of each would you like?",
         "ask_new_address": "Which delivery address should I save?",
     },
     "pt-BR": {
@@ -57,7 +60,10 @@ NEW_TEXTS: dict[str, dict[str, str]] = {
         "thanks": "Agradecemos o seu pedido! Se precisar de mais alguma coisa, é só escrever.",
         "checkout": "Vamos concluir o seu pedido.",
         "ask_add": "Adiciono 1 × {name} ao seu carrinho?",
+        "ask_add_more": "Você já tem {have}. Adiciono {products} ao seu carrinho?",
+        "more": "mais {quantity} × {name}", "and": " e ",
         "ask_how_many": "{name}: quantas unidades você quer?",
+        "ask_how_many_each": "{names}: quantas unidades de cada produto você quer?",
         "ask_new_address": "Qual endereço de entrega devo salvar?",
     },
     "es": {
@@ -73,7 +79,10 @@ NEW_TEXTS: dict[str, dict[str, str]] = {
         "thanks": "¡Gracias por tu pedido! Si necesitas algo más, solo escribe.",
         "checkout": "Vamos a completar tu pedido.",
         "ask_add": "¿Agrego 1 × {name} a tu carrito?",
+        "ask_add_more": "Ya tienes {have}. ¿Agrego {products} a tu carrito?",
+        "more": "{quantity} × {name} más", "and": " y ",
         "ask_how_many": "{name}: ¿cuántas unidades quieres?",
+        "ask_how_many_each": "{names}: ¿cuántas unidades quieres de cada producto?",
         "ask_new_address": "¿Qué dirección de entrega guardo?",
     },
 }
@@ -290,9 +299,23 @@ def _names_right(line: str, carts: Sequence[dict], texts: dict, scripts) -> bool
     """Is it a question about products, with exact names, and with what the cart really has of them?"""
     names = "(?:" + "|".join(map(re.escape, sorted(scripts.products, key=len, reverse=True))) + ")"
     some = f"{names}(?:(?:, |{re.escape(texts['or'])}){names})*"
-    for key, name in (("ask_add", names), ("ask_how_many", some), ("ask_which", some)):
+
+    def and_more(item: str) -> str:
+        """What follows the first of several: any number of `item`, with "and" before the last one."""
+        return f"(?:, {item})*{re.escape(texts['and'])}{item}"
+    for key, name in (("ask_add", f"{names}(?:{and_more(f'1 × {names}')})?"), ("ask_how_many", some), ("ask_which", some),
+                      ("ask_how_many_each", names + and_more(names))):
         if re.fullmatch(re.escape(texts[key]).replace(r"\{name\}", name).replace(r"\{names\}", name), line):
             return True
+    # What it says the cart has is so, and "2 more" stands at exactly these products.
+    some_more = re.escape(texts["more"]).replace(r"\{quantity\}", r"[1-9]\d*")
+    have, item = rf"\d+ × {names}", "(?:" + some_more.replace(r"\{name\}", names) + f"|1 × {names})"
+    match = re.fullmatch(re.escape(texts["ask_add_more"]).replace(r"\{have\}", f"(?P<have>{have}(?:{and_more(have)})?)").replace(
+        r"\{products\}", f"(?P<products>{item}{and_more(item)})"), line)
+    if match:
+        said = {name: int(number) for number, name in re.findall(rf"(\d+) × ({names})", match["have"])}
+        more = re.findall(some_more.replace(r"\{name\}", f"({names})"), match["products"])
+        return sorted(said) == sorted(more) and any(said.items() <= _held(cart).items() for cart in carts)
     again = re.escape(texts["ask_again"]).replace(r"\{have\}", r"(?P<have>\d+)").replace(
         r"\{quantity\}", r"\d+").replace(r"\{name\}", f"(?P<name>{names})")
     match = re.fullmatch(again, line)

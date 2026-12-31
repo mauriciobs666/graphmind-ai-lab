@@ -73,6 +73,8 @@ describe.each(Object.keys(MESSAGES) as Language[])('in %s', (language) => {
     ['the message of a checkout', `${texts.checkout}\n\n${cart}\n\n${question}`, 'facts'],
     ['the offer to add', texts.ask_add.replace('{name}', 'X'), 'facts'],
     ['the question how many', texts.ask_how_many.replace('{name}', 'X'), 'facts'],
+    ['the question about several, some of them in the cart', texts.ask_add_more.replace(/\{\w+\}/g, '1 × X, 1 × Y'), 'facts'],
+    ['the question how many of each', texts.ask_how_many_each.replace('{names}', 'X, Y'), 'facts'],
     ['the question which', texts.ask_which.replace('{names}', 'X, Y'), 'facts'],
     ['the question which of all', texts.ask_which_any, 'facts'],
     ['the question for another address', texts.ask_new_address, 'facts'],
@@ -92,6 +94,24 @@ describe.each(Object.keys(MESSAGES) as Language[])('in %s', (language) => {
   ])('takes a message %s for an answer', (_, text) => {
     expect(shopReport(text)).toBeUndefined();
   });
+});
+
+it.each([
+  'Shall I add 1 × A, 1 × B and 1 × C to your cart?',
+  'You already have 2 × A. Shall I add 1 more × A and 1 × B to your cart?',
+  'You already have 2 × A and 1 × B. Shall I add 1 more × A and 2 more × B to your cart?',
+  'Você já tem 2 × A e 1 × B. Adiciono mais 1 × A e mais 2 × B ao seu carrinho?',
+  'Ya tienes 2 × A y 1 × B. ¿Agrego 1 × A más y 2 × B más a tu carrito?',
+  'A and B: how many of each would you like?',
+  'Adiciono 1 × A e 1 × B ao seu carrinho?',
+  'Você já tem 2 × A. Adiciono mais 1 × A e 1 × B ao seu carrinho?',
+  'A e B: quantas unidades de cada produto você quer?',
+  '¿Agrego 1 × A y 1 × B a tu carrito?',
+  'Ya tienes 2 × A. ¿Agrego 1 × A más y 1 × B a tu carrito?',
+  'A y B: ¿cuántas unidades quieres de cada producto?',
+])('knows the question about several products: %s', (question) => {
+  expect(shopReport(`A: $1.00\nB: $2.00\n\n${question}`)).toBe('facts');
+  expect(shopReport(`They are good.\n\n${question}`)).toBeUndefined();
 });
 
 it.each([

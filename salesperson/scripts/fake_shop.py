@@ -294,7 +294,8 @@ class FakeShop:
         found = self.line(v)
         turn.update(v=v, ops=[], words=f"Reply {self.next()}.", question=None, tools=[], calls=2, failure=None,
                     plan=found and found[0], record=True, lines=True, reason=None, facts=None, model=self.answering,
-                    asks=None, found=found, alone="", new=True, about=None, ask=None, cut=None)
+                    asks=None, found=found, alone="", new=True, about=None, ask=None,
+                    products=None, cut=None)
         if found:
             extra = turn["text"] in self.scripts.data["extraMessage"].values()
             turn["ops"] = self.planned_ops(*found)
@@ -344,8 +345,8 @@ class FakeShop:
             alone = turn["alone"] if turn["alone"] != "" else ("acted" if turn["ops"] else None)
             silent = alone is not None and turn["alone"] == ""      # else the test says what is shown
             own = "" if silent else turn["words"]
-            new = {"about": turn["about"], "ask": turn["ask"], "leftOut": turn["words"] if silent else None,
-                   "cutEnd": turn["cut"]}
+            new = {"about": turn["about"], "ask": turn["ask"], "askProducts": turn["products"],
+                   "leftOut": turn["words"] if silent else None, "cutEnd": turn["cut"]}
             write("check", original=turn["words"], faults=[], rewrite=None, removedSentences=[], copiedLabels=[],
                   replacedQuestion=None, **(new if turn["new"] else {}))
             if silent and not facts:                    # an address was saved

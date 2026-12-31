@@ -75,8 +75,8 @@ def _is_question(text: str) -> bool:
         if len(lines) > 1 and _like(texts["address"], lines[0]):
             lines = lines[1:]
         if len(lines) == 1 and any(_like(texts[k], lines[0]) for k in (
-                "ask_order", "ask_address", "ask_again", "ask_which", "ask_which_any", "address", "ask_add",
-                "ask_how_many", "ask_new_address")):
+                "ask_order", "ask_address", "ask_again", "ask_which", "ask_which_any", "address", "ask_add", "ask_add_more",
+                "ask_how_many", "ask_how_many_each", "ask_new_address")):
             return True
     return False
 
@@ -266,6 +266,8 @@ def _compare_turn(problems: _Problems, where: str, message_id: str, rows: dict, 
     for n, (c, (arguments, result)) in enumerate(zip(checks, said)):
         rewritten = result.startswith("Not sent.")
         problems.same(where, "what the agent declared", [c["about"], c["ask"]], [arguments.get("about"), arguments.get("ask")])
+        if "askProducts" in c:                      # not in older records
+            problems.same(where, "the products that the agent declared", c["askProducts"], arguments.get("askProducts"))
         problems.same(where, "rewrite", c["rewrite"], (texts[n + 1:] or [""])[0] if rewritten else None)
         problems.same(where, "fault for which a rewrite was asked", bool(c["faults"]), rewritten or bool(c["removedSentences"]))
         problems += [f"{where}: a fault without its sentence" for f in c["faults"]

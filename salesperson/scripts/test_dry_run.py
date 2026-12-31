@@ -165,6 +165,17 @@ def not_covered(data):
     return dry_run.not_covered(data["record"], data["sent"], data["log"])
 
 
+SEVERAL_QUESTIONS = (
+    "Shall I add 1 × A, 1 × B and 1 × C to your cart?", "Adiciono 1 × A e 1 × B ao seu carrinho?",
+    "¿Agrego 1 × A y 1 × B a tu carrito?", "You already have 2 × A. Shall I add 1 more × A and 1 × B to your cart?",
+    "You already have 2 × A and 1 × B. Shall I add 1 more × A and 2 more × B to your cart?",
+    "Você já tem 2 × A e 1 × B. Adiciono mais 1 × A e mais 2 × B ao seu carrinho?",
+    "Ya tienes 2 × A y 1 × B. ¿Agrego 1 × A más y 2 × B más a tu carrito?",
+    "Você já tem 2 × A. Adiciono mais 1 × A e 1 × B ao seu carrinho?",
+    "Ya tienes 2 × A. ¿Agrego 1 × A más y 1 × B a tu carrito?", "A and B: how many of each would you like?",
+    "A e B: quantas unidades de cada produto você quer?", "A y B: ¿cuántas unidades quieres de cada producto?")
+
+
 class CompareTests(unittest.TestCase):
     maxDiff = None
 
@@ -342,6 +353,19 @@ class CompareTests(unittest.TestCase):
             for name in ("Webcam HD 1080p", 'Cable: 2 m, the "Pro" one'):
                 self.assertTrue(dry_run._is_question(f"{name}: {words}"), (name, words))
             self.assertFalse(dry_run._is_question(f"Webcam HD 1080p: {words} Or two?"))
+
+    def test_the_questions_about_several_products_are_known_in_each_language(self):
+        for question in SEVERAL_QUESTIONS:
+            self.assertTrue(dry_run._is_question(question), question)
+            self.assertFalse(dry_run._is_question(f"{question} Good."))
+
+    def test_the_products_that_the_agent_declared_are_compared_if_recorded(self):
+        products = ["a", "b"]
+        for recorded, right in ((products, True), (["a"], False), (None, False)):
+            data = short("declared", (None, {"text": "Which one?", "about": "cart_order_address", "ask": "address",
+                                             "askProducts": products}, {"leftOut": "Which one?", "askProducts": recorded},
+                                      SHORT_TURNS["declared"][3]))
+            self.assertEqual(compare(data) == [], right, recorded)
 
     def test_the_open_question_is_the_one_that_the_shop_asked(self):
         texts = dry_run.TEXTS["en"]

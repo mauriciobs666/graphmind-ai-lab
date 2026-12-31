@@ -47,8 +47,9 @@ marked "open" is this module's proposal; if U5b writes something else, change it
 6. One `check` line per text of the agent that was checked; `rewrite` is null or the new text.
    `leftOut`, if there and not null, has all of the agent's words, of a reply that shows none of them,
    because its own part was the whole answer; `cutEnd` has the end that was cut from a reply that
-   shows the rest. Never both, and what was not shown is nobody's fault. `about` and `ask` are as the
-   agent declared them, null if it did not.
+   shows the rest. Never both, and what was not shown is nobody's fault. `about`, `ask` and
+   `askProducts` are as the agent declared them, null if it did not; `askProducts` is missing in
+   records from before it was kept, and no reader needs it.
    `alone`, `about`, `ask` and `cutEnd` are missing in records from before the shop wrote alone about
    cart and order: those are read as before. A new run needs them (`without_new_fields`).
 7. `turn_end.failure` is null, or a short text. A failed turn may have no `reply` line.

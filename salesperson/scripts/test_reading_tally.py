@@ -608,12 +608,28 @@ class MeasuredTests(TallyCase):
                                (texts["ask_add"].format(name="Smart Home Hub"), "ask_add"),
                                (texts["ask_again"].format(have=1, name="Smart Home Hub", quantity=2), "ask_again"),
                                (texts["ask_how_many"].format(name="Smart Home Hub"), "ask_how_many"),
+                               ("Shall I add 1 × Smart Home Hub and 1 × Webcam HD 1080p to your cart?", "ask_add"),
+                               ("You already have 1 × Smart Home Hub. Shall I add 1 more × Smart Home Hub and 1 × Webcam HD 1080p "
+                                "to your cart?", "ask_add_more"),
+                               ("Smart Home Hub and Webcam HD 1080p: how many of each would you like?", "ask_how_many_each"),
                                (texts["ask_which"].format(names="Smart Home Hub or Webcam HD 1080p"), "ask_which"),
                                (texts["ask_which_any"], "ask_which_any"), (texts["ask_new_address"], "ask_new_address"),
                                (texts["ask_address"], "ask_address"), ("Blue or red?", "another question"), ("", "none")):
             turn = self.run_.turn("b1-S5-en")
             asked = dataclasses.replace(turn, posts=(*turn.posts, dataclasses.replace(turn.posts[0], question=question)))
             self.assertEqual(tally._question(asked, "en"), name, question)
+        for language, question in (("pt-BR", "Você já tem 1 × Smart Home Hub. Adiciono mais 1 × Smart Home Hub e "
+                                             "1 × Webcam HD 1080p ao seu carrinho?"),
+                                   ("es", "Ya tienes 1 × Smart Home Hub. ¿Agrego 1 × Smart Home Hub más y "
+                                          "1 × Webcam HD 1080p a tu carrito?"),
+                                   ("en", "You already have 2 × Smart Home Hub and 1 × Webcam HD 1080p. Shall I add 1 more × "
+                                          "Smart Home Hub and 2 more × Webcam HD 1080p to your cart?"),
+                                   ("pt-BR", "Você já tem 2 × Smart Home Hub e 1 × Webcam HD 1080p. Adiciono mais 1 × "
+                                             "Smart Home Hub e mais 2 × Webcam HD 1080p ao seu carrinho?"),
+                                   ("es", "Ya tienes 2 × Smart Home Hub y 1 × Webcam HD 1080p. ¿Agrego 1 × Smart Home Hub "
+                                          "más y 2 × Webcam HD 1080p más a tu carrito?")):
+            asked = dataclasses.replace(turn, posts=(dataclasses.replace(turn.posts[0], question=question),))
+            self.assertEqual(tally._question(asked, language), "ask_add_more")
         run = self.with_extra(lost=True)
         run.turn("b1-S5-en", posts=(dataclasses.replace(run.turn("b1-S5-en").posts[0], question=texts["ask_order"]),))
         run.decide("b1-S5-en", "A")
