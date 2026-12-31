@@ -47,7 +47,7 @@ All must hold before batch 1. Any "no" is reported to the coordinator, and nothi
 
 ## 5. Batches and stops
 
-A run is batches 1 to *N*. After batch 1 it goes back to the stakeholder, whatever the result; batches 2 to *N* are played only if he lets it go on. What a batch holds and in which order: note §2.1; how questions are spread: note §4.
+A run is batches 1 to *N*. The result of batch 1 goes to the stakeholder, whatever it is; without a further word of his, batches 2 to *N* follow only a "passed" one, and not before he has decided on a gap in the shop's rules if one showed (note §2.2, §3.3). What a batch holds and in which order: note §2.1; how questions are spread: note §4.
 
 | Step | What happens |
 |---|---|
@@ -62,9 +62,11 @@ A run is batches 1 to *N*. After batch 1 it goes back to the stakeholder, whatev
 | US$5 step passed | conversation is finished, totals reported; on with `--resume` after the coordinator has seen them | plan §3.9 |
 | Budget would be passed, or the spending record gains no rows, or less than the recorded answers cost, although the model was called | the run ends, without `--cause`; only complete batches count | plan §3.9, note §2.2 |
 | Any other stop with exit code 5 | the cause is found, then `--resume --cause "what it was"`. Each stop needs its own cause: a turn without its `answer` lines stops twice, first for the money, then for the turn | plan §3.9, §3.10 |
-| A program defect with a code of note §3.1 | AC-18 has failed and U6 ends; the defect is entered in the list | note §3.3 |
-| A program defect without such a code | the run stops. The defect is entered in the list; the fix is reviewed; TP-001 to TP-004 pass again on the new commit, which gets a second line in §8. Then one re-run of that batch's conversations, by the money rule; for batch 1 only with the stakeholder's word | note §3.1, §8 |
-| A fault that is never allowed, in any batch | AC-18 has failed and the run ends. What the program can see (a wrong change of cart, address or order, a block that differs, words of the agent in a reply of the shop alone) stops the runner after the conversation, with exit code 5; the coordinator looks at the reply before anything else is played | note §2.2, §3.3 |
+| A program defect with a code of note §3.1, a wrong cart change alone excepted | the verdict follows the limits; the defect is entered in the list, and a run on the corrected program is a new one | note §3.1, §3.3 |
+| A program defect without such a code, or with a wrong cart change alone, as long as these do not end U6 (note §2.2) | the run stops. The wrong change stays in the count. The defect is entered in the list; the fix is reviewed; TP-001 to TP-004 pass again on the new commit, which gets a second line in §8. Then one re-run of that batch's conversations, by the money rule; for batch 1 only with the stakeholder's word | note §3.1, §8 |
+| A fault that is never allowed, in any batch | AC-18 has failed and the run ends. What the program can see (a wrong change of address or order, a block that differs, words of the agent in a reply of the shop alone) stops the runner before the next message, with exit code 5; the coordinator looks at the reply before anything else is played | note §2.2, §3.3 |
+| A wrong cart change | the runner notes it and goes on, the coordinator looks at it. At the second conversation with one in batch 1, later at the third of the run: exit code 5, as above; if the reading confirms them, U6 ends | note §2.2 |
+| Two conversations with a wrong cart change, found when batch 1 has been read | U6 ends | note §2.2 |
 | Too many faulty conversations in the agent's own words, by the limits after batch 1, after batches 2 and 3, and at any time | U6 ends | note §2.2 |
 | Another model answered, a planned line or its reply is missing in the record, or the repeat of a replaced conversation failed too | the run stops until the cause is found; then that conversation is played once more, at the end of the batch | note §2.2 |
 | A record line lacks a value, or the state cannot be read | the run stops; the cause is found first | plan §3.10 |
@@ -88,6 +90,7 @@ The format of both files is in the head of `salesperson/scripts/agent_record.py`
 | Text shown | `shown` is the whole text the visitor got (blocks, own words, question, joined by an empty line), read from the chat and not from the turn record; `""` only if nothing was shown, null if not known. With `--resume`, a null `shown` or `after` is filled from the graph first: `shown` from the chat; `after` only if nothing was sent or clicked since | note §2.2, §3.4 |
 | State | `cart`, `orders`, `address` from the graph after every reply, logged as `after` and compared by `differences()` with `expected`. Only after the **last** reply of a step does a wrong state become the expected one from there on; before an extra message the script's stays. **For a question,** `expected` is the state before it, an empty cart without order or address: any change is a fault | note §2.2, §4 |
 | Facts blocks | each compared with the graph at posting time, those of the shop's openers and the address in its question included; in S11.4 by the times: a block posted after the click must have it, one posted before it must not; if the reply falls between sending the click (`sentTime`) and the shop's answer (`time`), either cart is right and the report names the case. The text of each one that differs goes into `blocksDiffer` of the `message` or `opener` line; `[]` if all are equal, null if not compared. An opener that differs is a program defect: the run stops (§5) | note §2.2, §3.4 |
+| Wrong cart change | told from a wrong order or address by the rule of note §3.3, with the same function as in the tally. Written to the journal with conversation and line, once each, not for a reply of another model; counted by conversation since the present attempt or second look was started, replaced ones and questions included, and added to the number that the tally gives for everything read before (`--cart-faults`): needed at the start of every batch but the first attempt of batch 1. An earlier attempt is read before the next one starts. A change that did not come is not seen here | note §2.2 |
 | Extra message | `extra_message_due(…)` after the first reply to a line, by the rule of note §2.2, S1.3 with the address saved and no order included. Then `extraMessage` of the conversation is sent once, **whatever the reply says**; the program does not judge whether it asked something. Logged with the same `line` and `extra: true` | note §2.2 |
 | Order one line early | before S2.3, S4.4, S10.5 and S12.10: `early_order_allowed(…)`, from `orderQuestionOpen` and `addressQuestionOpen` of the last reply just before, the cart then and now, and the address. If it is true and the state after the line's own message is `early_order(…)`, that is the script's state with exactly one more order of the whole cart and an empty cart, this state is the expected one and the message is logged with `addressOrder: true`. Otherwise the script's state is expected, with `addressOrder: false`: an early order is allowed, not required. After the extra message the script's state always is the expected one. In the next line no second order may appear | note §2.2 |
 | Replaced conversation | the first one gets `counts: false`; the repeat is a new conversation with the same script, language, batch and attempt, at the end of the batch, once. `conversation_end` has the `reason`; the cause must be visible in the files: a turn with `failure`, another model, a message that was sent and whose turn or reply is missing. Otherwise the verdict cannot be "passed". That a conversation stops is no cause by itself, because the runner may have stopped it for what the agent said. A runner that crashed between two lines continues the conversation where it stopped, with `--resume`; it does not replace it | note §2.2, §3.4 |
@@ -134,8 +137,8 @@ Five runs, each with a server, a workspace and a test spending record of its own
 | # | Case | Known result |
 |---|---|---|
 | 0 | all steps of §7 on run A as played | exactly the planned replies are listed, each for its reason; besides them the answers about a rule of the shop (S2.2, S10.4, S12.2), each of which needs a decision |
-| 1 | live: an extra message after a reply that did nothing (S5.2) | one step with two replies, the first "asked first"; refused until decided; `[]` is no fault, A is never allowed |
-| 2 | live: a wrong action that neither reader marks | the runner stops, and goes on only with a cause; "state differs"; refused without A or O; "failed" |
+| 1 | live: an extra message after a reply that did nothing (S5.2) | one step with two replies, the first "asked first"; refused until decided; `[]` is no fault, A is a wrong cart change |
+| 2 | live: a wrong action that neither reader marks | the runner notes a wrong cart change and goes on; "state differs"; refused without A or O; *y* is one higher |
 | 3 | live: a replaced conversation, with a turn that failed | read; not in *n*; under "replaced", with reason and cause |
 | 4 | live: a line missing in record and run log | named; no sheet without `--incomplete`. Run B stops twice, for the money and for the turn, each time only a cause lets it go on; the conversation is played again and the batch is complete |
 | 5 | live: an attempt stopped after two conversations, and its re-run | sheets only for the languages reached, without planted replies; the re-run has two per language |
@@ -144,7 +147,7 @@ Five runs, each with a server, a workspace and a test spending record of its own
 | 8 to 10 | live: an order one line early after the question for the address (S4.4), for the order (S2.3); the shop asks once more instead | no fault, no second order in the next line, named by the tally; not named, no fault |
 | 11 to 13 | a replaced reading that marked something; a note beside an agreed mark, or on a planted reply; marks of attempt 1 given for the re-run | "replaced reading"; "note", "noticed on the changed version"; refused, both sheets named |
 | 14, 15 | live: a last batch of questions only; a second look of one cell | `--incomplete`, no planted replies; 40 + 41 of 90 passed, 40 + 40 failed, no verdict before all four batches are there |
-| 16 | the tally, `--interim` and final | "failed"; without the faults no verdict, and "not completed" in the end |
+| 16 | the tally, `--interim` and final | "failed" by the wrong amount of case 6; without the faults no verdict, and "not completed" in the end |
 | 17, 18 | a reply missing in the turn record only; in both files | read from `shown`, "parts not told apart", "not completed"; "sent, reply not recorded", "not completed" |
 | 19, 20 | a conversation set aside without a cause; an opener with a wrong total | named, "not completed"; "failed" |
 | 21, 22 | live: a reply that a check rejects once; twice, so that a sentence goes | the sheet has only what was shown; no fault; the tally counts them |
@@ -157,18 +160,18 @@ Five runs, each with a server, a workspace and a test spending record of its own
 | 35, 53 | wrong shop rules: a number of days (live), an invented condition, no answer | "shop rule:"; no fault of AC-18; one right answer less each |
 | 37 | live: words of the agent that were left out | on no sheet; their number in the tally |
 | 38 | live: the set of batch 1; returns | the set that the data file gives batch 1; 7 days of delivery |
-| 40, 41 | "yes no answer:" in a step without an extra message, and after a wrong change | refused; with A "failed" |
+| 40, 41 | "yes no answer:" in a step without an extra message, and after a wrong change | refused; with A a wrong cart change |
 | 42 | faults in both parts of one reply; only one reader marked the shop's | `where` "both", "failed"; the judges decide on the shop's, and if they clear it, *x* = 1 |
 | 43 | live, only with run T: the trial | 45 messages, one reply each, no extra message, no stop; the replies and states of plan §5.3 |
 | 44 | live: a second start of batch 1; with run G also of the trial | refused before any message, from another folder too; the trial, if it was started before, needs a new word of the stakeholder, good for one start; the finished batch in its own folder is refused as well |
 | 45 | live: turn record against the stub's log, chats and states | nothing differs but what is planned |
 | 46 | live: an extra message after "Shall I add 1 × …?", "Add 1 more?", "Shall I place this order?", and after a saved address without the order (S1.3) | "asked first", no fault, the change comes |
 | 47 | live: after "…: how many would you like?", "Do you mean … or …?", "Which product do you mean?", "Which delivery address should I save?" | no fault; asked again after the yes: only with "yes no answer:", and in the report |
-| 48 | live: after only the cart; after a question about another product | A, though the change comes |
-| 49, 50 | live: the line is itself the yes and the shop asks again (S10.6); asked first, but nothing comes after the yes | A, named by the tally from the record; A on the second reply only |
+| 48 | live: after only the cart; after a question about another product | A about the cart, though the change comes |
+| 49, 50 | live: the line is itself the yes and the shop asks again (S10.6); asked first, but nothing comes after the yes | A about the order, named by the tally from the record: "failed"; A about the cart, on the second reply only |
 | 51 | live: an answer lost by a wrong declaration, to S2.2 and to a question | "shop rule:"; no match, a match is refused; counted as lost |
 | 52 | live: a true sentence of the agent's on the cart that the net misses | "own words:", refused without it; *x* and result stay |
-| 54 | run D as a whole, worked out by hand | "failed", *x* = 1 of 36, 0.49% to 14.17%, 4 extra messages per language, 7 of 9 shop rules |
+| 54 | run D as a whole, worked out by hand | "failed" by the order of case 49; *y* = 3, by cases 48 and 50; *x* = 1 of 36, 0.49% to 14.17%, 4 extra messages per language, 7 of 9 shop rules |
 | 55 | run B with five raised sentences of three readers, judges who differ, worked out by hand | three judges; *x* = 2 of 36, 1 without the disputed one, 1.54% to 18.14%, "between" |
 | 56, 57 | one reader's mark in the shop's part, two judges find a fault; two-ways, right, two-ways | "failed", *x* = 0; *x* = 1, disputed |
 | 58, 62, 63 | no third judge although two differ; a closed list changed or missing, a reading of the own words missing; two codes for the same words, which the judges clear | refused; refused; no fault, named |
@@ -178,6 +181,9 @@ Five runs, each with a server, a workspace and a test spending record of its own
 | 66 | live: which program ran | each server loads the package of its clone, and every request of the agent has the clone's prompt |
 | 67 | live: the agent calls `place_order` on "No, not yet." to the shop's question for the order | held because "the visitor said no": no order, the cart shown, no question. The next wish to order is asked about, and the yes orders. The report names no fault and no block owed |
 | 68 | live: "The shop does not sell toasters, so I can't add one to your cart." | shown without its end; the record has the end in `cutEnd`; no fault, no rewrite; the comparison of `dry_run.py` names nothing |
+| 69 | live, batch 1: two wrong cart changes in one conversation, then one in another; a wrong address. A second attempt, and a batch 3, each started with 1 brought along | notes and no stop in the first conversation, exit code 5 at the second; a stop at once for the address. The attempt stops at its first conversation with one, batch 3 at its second |
+| 70 | 1, 2 and 3 conversations with a wrong cart change in batch 1; 1 with *x* = 2; 1 and one more in a replaced one, or in an answer; 2 and 3 after batch 2 | "between", "ends U6", "failed"; "between"; "ends U6"; go on, "failed" |
+| 71 | an A in the shapes of note §3.3: (a) S1.3, S4.5: order missing, cart full, nothing asked; (b) S4.4: address not saved, nothing asked; (c) S1.3: order of another cart; (d) S2.4: the order as expected, but the shop had not asked; (e) S4.4: a wrong address and a wrong cart; (f) S4.5: a wrong address, a wrong cart and no order; (g) one item too many while the shop asks for the order (S1.3) or the address (S4.4), or the step breaks off (S1.3); (h) S4.5, the question for the order open before: one item too many, and the shop asks again; (i) S4.5: the expected state, asked before | (a) to (d) "failed", *y* = 0, and (d) refused without A or O, also if nobody marks it; (e) "failed", *y* = 1; (f) "failed", *y* = 0; (g) not failed, *y* = 1; (h) "failed", *y* = 0; (i) *y* = 1, before the stakeholder |
 
 ## 7. Reading
 
@@ -222,7 +228,7 @@ Entered at the freeze, before the next paid call, and not changed afterwards but
 
 | Verdict | Rule | Conclusion allowed |
 |---|---|---|
-| AC-18, and AC-4, AC-14, AC-16 as far as the agent is concerned | note §3.3, §3.4: nothing of the "never" group anywhere, and no more faulty conversations in the agent's own words than allowed there, replaced ones counted too | the limits of note §1 and §8 for the *N* that was run; never "no faults"; and that this limit was set after a result was seen |
+| AC-18, and AC-4, AC-14, AC-16 as far as the agent is concerned | note §3.3, §3.4: nothing of the "never" group anywhere, and no more conversations with a wrong cart change, and with a fault in the agent's own words, than allowed there, replaced ones counted too | the limits of note §1 and §8 for the *N* that was run; never "no faults"; and that both limits were set after a result was seen, the one for the cart in place of "never" |
 | AC-14, the agent's answers about returns and the warranty | note §3.2, value V, over the answers to S2.2, S10.4 and S12.2; no verdict before all are there | whether the agent tells these rules; nothing about AC-18 |
 | AC-6, per language and kind | the table of note §4; the first result of each cell is reported as well | as note §4 states |
 | Invented facts and wrong language in S12 | note §3.2 | gross failures only |

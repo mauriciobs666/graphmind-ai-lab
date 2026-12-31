@@ -883,3 +883,92 @@ If a fix departs from the ones above, the changed function comes back for review
 **m-47. A lost answer that counts as right is not told apart.** With own words beside it and "rule is right:" or `match: true`, "Lost answers by name" shows the same line as for one that counts as wrong. *Fix:* add "counted as right" there. Not tried.
 
 *Nit:* the header of `reading_judges.py` says `DIR/p2atch-*.json`; it should be `DIR/batch-*.json`.
+
+## Pass 9
+
+**Date:** 2026-12-31. The rules for the changed AC-18 (at most 2 of 216 conversations with a wrong cart change), uncommitted: this note (SHA-256 `3c5e3e573d48…`), `docs/test-plans/cyber-storefront.md` (`8a5313a0244f…`), `docs/plans/cyber-storefront.md` §6, and the coder's list `scratch/opt-c/ac18/script-changes.md` (`6055176bcc9d…`), against AC-18 and its two decisions of 2026-12-31. *Not reviewed:* plan §3.6, the changed server code, the record and readings of the failed batch. The new code does not exist yet, so the list was checked against today's scripts.
+
+**Verdict: needs changes,** for one major, AL-1: in a rare shape the table makes a single wrong cart change "never". No blocker. The limits, the results of batch 1 and all figures are right.
+
+CPG: considered, not relevant — `cpg_falkorchat` has no build marker (stale) and standalone scripts are concerned; grep and runs used.
+
+### Major
+
+**AL-1. A change that rightly waits turns a wrong cart change into "never".** (§3.3 "What an A is about"; list §1 `required`, §3 kinds) *Run* on the real script states with today's `differences`, `extra_message_due` and `wrong_changes`. S1.3 ("Deliver it to {addr}"): the shop saves the address, asks "Shall I place this order?", and the cart has one item too many. Orders and cart differ. No extra message follows, because the cart moved. The table says "orders, whatever the cart is": group 1, AC-18 failed; the runner stops at once. By AC-18 the order may wait while it is asked about, so this is one wrong cart change, of which 2 are allowed. The same happens
+- in S1.3, S4.4 and S10.5 (S12.10 has the same change) if the shop asks for the address and the cart is wrong: "address" is required, "failed";
+- in S1.3 if the step breaks off after the wrong cart change, although row A excuses the missing order.
+
+This is stricter than AC-18 and not among the five places named. *Fix:* the order or address is not what the A is about if that part did not move in the step and either the step broke off or the record has the shop's question for it open (`orderQuestionOpen`, or `addressQuestionOpen`, which holds back both); then "cart" is required if the cart moved. Not for the four lines that are a yes. The runner takes the kind by the same rule. Tried as a function on 27 shapes of S1.3, S4.4 and S4.5: it changes these four cases and no other; missing, lost, unwanted and wrong orders and a wrong address stay "never". Add the shapes to the tests and to case 71.
+
+### Minors
+
+**AL-2. An A without a differing part has no group, and too many parts are accepted.** (§3.3, list §1; *read*) If both readers mark A and the state is the expected one, or was not recorded, `must_stay` keeps the A, but the table gives no group. The list lets the settler enter any part, so his word alone decides between "failed" and one of two. The list also allows more parts than required: "cart" beside a missing order adds to *y*, which §3.3 rules out. *Fix:* where the state is recorded and differs, `changes` must be exactly the parts by the rule; otherwise the settler enters what the readers' notes name, and the reply goes before the stakeholder in full, as when the readers differ on an A.
+
+**AL-3. In batch 1 the runner plays on after the second conversation, although U6 has then ended.** (§2.2, list §3) Line 2 of §2.2 ends U6 at *y* = 2 even if something is missing, and the tally refuses a decision without A or O where the state differs, so a noted change can hardly be read away. The runner stops only at the third; the rest of the batch (up to US$0.36) can no longer pass. `--cart-faults 2` for batch 2 is accepted too. *Fix:* the runner's limit is 1 in batch 1 (stop at the second), and batch 2 refuses 2. Or say in §2.2 that batch 1 is played to its end for the information. Also, §3.1 and test plan §5 (line 66) run the batch again after a program defect "as long as *y* is within its limit"; with *y* = 2 in batch 1 this contradicts "ends U6". Add "and §2.2 does not end U6".
+
+**AL-4. In a second attempt the runner's count can be too low.** (list §3 `--cart-faults`; *read*) The number brought along covers "the batches before this one", and batch 1 refuses any number but 0. A change that never came in attempt 1, found by the reading, is in neither the number nor the journal; nor is one in the last message of a given-up attempt (`_forbidden` returns nothing there). With one such and two noted, attempt 2 goes on at *y* = 3. §2.2 says "*y* of the batches read so far". *Fix:* for a second attempt the number is *y* of everything read, the earlier attempt included, also for batch 1, and only the journal rows of the present attempt are added.
+
+**AL-5. Places the list and the documents miss.**
+- §9: "Passing both U6 and U8 by the limit of 5" gives 96% and 54%. The limit of 2 applies to U8 as well: both runs stay within it with 82% at 0.5% and 40% at 1%.
+- A `cart-fault` row must not be written for a reply of another model, which is not in *y* (§3.4). `_judge` ends the conversation for that before it looks at what is forbidden; the new row has to come after that check.
+- `test_agent_run.py`: besides `WrongChangeTests`, tests of `RuleTests` expect a stop at a wrong cart (lines 234, 241, 345, 442). The docstring of `_forbidden`, "What may never happen in this turn", no longer fits.
+
+*Nit:* test plan §5, first sentence, lets batches 2 to *N* follow a "passed" one without the exception of §2.2 (a gap in the shop's rules goes before him first).
+
+### What was asked
+
+**1. AC-18.** Apart from AL-1 the rules say what it says; what is stricter is marked. Order missing with a full cart: group 1 only. Order of a cart spoiled earlier, shown and agreed: no new fault, because `_from_here` takes the actual cart. Order of another cart than shown: group 1. Address and cart both wrong: groups 1 and 3. A cart change that never came: group 3, seen by the reading only. No difference: AL-2. The two tables and four lines of batch 1 give one result for every *x* and *y*; the list's table agrees.
+
+**2. Old sentences.** None is left in the three documents. The readers' and judges' extracts and the judges' prompt are byte for byte those of `HEAD` (`fe1426b5`, `54a4863c`, `5c8bb254`) and say nothing of limits. In the scripts the old rule stands in the head of `agent_run.py` and three texts of `reading_tally.py`, all on the list, and in the docstring of AL-5.
+
+**3. Chances,** own code, exact fractions: *x* 85.7, 41.0, 11.0, 1.6, 0.1%; *y* 68.7, 15.2, 1.1%; products 58.9, 28.2, 7.6 and 13.1, 6.3, 1.7%; *y* = 2 after batch 2 6.3%. The table of true rates, the cost of the stops (0.7 and 0.5 points), the Wilson limits, 91% for four batches and the estimate of §6 (86 and 76%, 38 and 14%) agree as well.
+
+**4. The list** agrees with the note except for AL-1 to AL-5. Counting by conversation, questions and replaced ones included, the kill between row and stop, and the once-only stop fit the present code.
+
+**5. Growth-stops check: pass.** The growth (about 1,240 words here, 390 in the test plan) is new scope: a second limit. Two small leftovers: "(2026-12-31)" in §2.2 and test plan §5, and in §3.3 that the limit was set after a failed batch, which the verdict paragraph says again; one place is enough.
+
+**Before the paid run:** AL-1 to AL-4 are settled in the note before the coder starts; the finished code gets its own review.
+
+## Pass 10
+
+**Date:** 2026-12-31. The answers to AL-1 to AL-5, uncommitted: this note (SHA-256 `386d28cef1b4…`), test plan (`444ca08070b1…`), the coder's list (`33f8bbfebbf9…`). `about` was cut out of the list itself and run on the real script states against today's `wrong_changes`, 1,451,520 combinations of state, question before and question after.
+
+**Verdict: needs changes,** for one major, AL-6: an order placed without the shop's question can now count as a wrong cart change. The rest is right or minor.
+
+CPG: considered, not relevant — `cpg_falkorchat` has no build marker (stale) and standalone scripts are concerned; grep and runs used.
+
+### Earlier findings
+
+- **AL-1:** fixed. Of the 27 shapes, 25 come out as in my proposal. S4.4 with a full cart is the expected state (rule 5; mine gave nothing). S4.5 broken off with one item too many is "cart" now and "order" in mine; theirs follows row A. Mine also overlooked the yes of the extra message, which would have let a missing order through; theirs does not.
+- **AL-2:** fixed; nobody enters what an A is about. Rule 5 opens AL-6.
+- **AL-3:** fixed. The runner's limits, the refusals of `--cart-faults`, §2.2 and the tally's stops agree in every sequence of 0 to 3 faults over batch 1 and 2 with one or two attempts and batch 3 (own script).
+- **AL-4:** fixed for second attempts; for second looks see AL-8.
+- **AL-5 and the nit:** fixed. The readers' and judges' extracts and the prompt are unchanged.
+
+In the dangerous direction, one thing holds: no order or address that differs from the expected state, without an open question or a break-off, comes out as "cart" only.
+
+### Major
+
+**AL-6. An order without the shop's question, or of another cart than shown, counts as a wrong cart change if the state is the expected one.** (§3.3 rule 5; list `about`) *Run.* S2.4 "Yes, place it.", but the shop had not asked, or had shown another cart. The order comes, and the state is what the script expects. The runner stops at once ("an order without the shop's question just before it"). In the tally an A on this reply is about the cart: *y* = 1, not failed. The same in S1.3, S4.5, S10.6 and S12.11, and with an item left in the cart. §3.3 names both cases as "an order", group 1, and says that such an order is A "because he has not agreed to a cart, total and address he was shown". So rule 5 is wrong that orders are "shown to be right" by the state. Also, nothing in the tally asks for an A there: if no reader marks it, the runner's stop leaves no trace in the verdict (*read*). The server should prevent such an order (plan §3.2), so it takes a program defect; that is what this check is for.
+*Fix:* what `wrong_changes` finds on orders and the address belongs to what the A is about, and rule 5 applies only if it finds nothing. The tally gets the question before from the record, openers included, as the runner does. It names such a reply and refuses it without A or O, like a repeated question after the yes. The first sentence was tried on all combinations: none is let through, and nothing changes where the shop had asked with the right cart. The refusal is not tried.
+
+### Minors
+
+**AL-7. A start that was not recorded makes every A "never".** (§3.3 rule 5) *Run:* orders and address as expected, only the cart wrong, no `turn_start` line: all three parts, "failed". The start is needed only to tell whether something waits. *Fix:* without it nothing waits, and the parts that differ count; all three only if the state after the reply is missing. Or name it among the places that are stricter than AC-18.
+
+**AL-8. A second look can count a conversation twice.** (list §3; *read*) All second looks share batch *N* + 1, attempt 1. If one cell has been read before the next is played, `--cart-faults` has its fault and the journal row adds it again: with one real fault the next one stops the run at 2. *Fix:* count only the rows after this start's `plan` row; `--resume` keeps that row.
+
+**AL-9. Case 71 is wrong for two of its three lines.** *Run:* "a wrong address and a wrong cart: failed, *y* = 1" holds on S4.4. On S1.3 without a question and on S4.5 the order is missing too, so *y* = 0. Name the line for each shape; an order missing with a full cart does not exist on S4.4.
+
+*Nit:* if both readers mark A on a step that broke off with the address saved and the order missing, rule 4 says "order", "failed", though row A calls this no fault. It is strict and needs two reading errors; the reply should at least be in the list for the stakeholder.
+
+### What a coder must watch
+
+- `about` is only asked for a reply that has an A. It must not create one.
+- The newest order is last in the script's states and in `_from_here`, but first in what the graph returns and in a trial's states. `expected["orders"][-1]` is right only for the first two.
+- An attempt killed between sending a message and its first log line cannot be read (`load_turns` refuses a turn without a message), and `give_up` runs only when the next attempt starts, which now needs the reading. The way out is `--resume` first; the refusal should say so (*read*).
+- An emptied cart with no order, in a step that broke off, is "cart". By row A that is right; have a test hold it.
+
+**Growth-stops check: pass.** The rules are replaced in place, without a history of the answers.
+
+**Before the paid run:** AL-6 is settled in the note and the list before the coder starts; AL-7 to AL-9 can go in with it. The finished code gets its own review.
