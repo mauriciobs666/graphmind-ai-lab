@@ -18,7 +18,7 @@
   "5": ["Fitness Tracker Band", "27-inch 4K Monitor", "Smart Home Hub"],
   "6": ["Wireless Mouse Pro", "Mechanical Keyboard K200", "Portable SSD 1TB"]
  },
- "setOfBatch": ["3", "2", "1", "4", "5", "6"],
+ "setOfBatch": ["5", "2", "3", "4", "1", "6"],
  "productsUnderFreeShippingInS1": ["1", "2", "3", "4", "6"],
  "values": {
   "1": {
