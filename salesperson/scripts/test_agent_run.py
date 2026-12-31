@@ -922,7 +922,7 @@ class KillTests(Runs):
 
     def test_a_second_attempt_after_a_kill_anywhere_leaves_files_that_can_be_read(self):
         words = ("batch", "--batches", 1, "--batch", 1)
-        for script in ("S1", "S11", "S2"):
+        for script in ("S1", "S11", "S2", "S4"):
             plan = {"conversations": [SCRIPTS.conversation(script, "1", "en")], "questions": []}
             at = 0
             while True:
@@ -947,8 +947,32 @@ class KillTests(Runs):
                         self.assertEqual(len(done[-1].turns), len(plan["conversations"][0]["lines"]))
                         self.assertEqual(sum(len(c.turns) for c in done[:-1]), sent)
                         self.assertEqual([t.gaps for c in done for t in c.turns if t.gaps], [])
+                        self.assertEqual([t.line for c in done for t in c.turns if agent_record.unasked_order(t)], [])
                         self.assertEqual(agent_run.faults(done, HAIKU), [])
             self.assertGreater(at, 40)
+
+    def test_whether_the_shop_had_asked_before_an_order_is_known_after_an_attempt_was_given_up(self):
+        """Also with a journal from before the intent had it, if the run log has the message."""
+        plan = {"conversations": [SCRIPTS.conversation("S1", "1", "en")], "questions": []}
+        for asks, old in ((True, False), (False, False), (True, True)):
+            with self.subTest(asks=asks, old=old), mock.patch.object(Scripts, "batch", lambda *_: plan):
+                self.new_folder()
+                if not asks:
+                    self.shop.special["S1.2"] = lambda turn: turn.update(asks=(None,))
+                self.shop.special["S1.3"] = lambda turn: setattr(self.shop, "kill_at", self.shop.points + 1)
+                with self.assertRaises(Killed):
+                    self.run_it("batch", "--batches", 1, "--batch", 1)
+                self.shop.kill_at = None
+                path = self.out / "runner.jsonl"
+                rows = [json.loads(line) for line in path.read_text().splitlines()]
+                for row in rows if old else ():
+                    row.get("message", {}).pop("asked", None)
+                path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+                self.assertEqual(self.run_it("batch", "--batches", 1, "--batch", 1, "--attempt", 2, "--cart-faults", 0,
+                                             resume=True, cause="a defect", approval="somebody"), 0, self.said)
+                order = self.load()[0].turns[-1]
+                self.assertEqual((order.line, len(order.after["orders"])), ("S1.3", 1))
+                self.assertEqual((order.open_before, agent_record.unasked_order(order)), ("address" if asks else None, not asks))
 
     def test_a_second_attempt_waits_for_the_turn_that_is_running(self):
         self.shop.special["S5.2"] = lambda turn: setattr(self.shop, "kill_at", self.shop.points + 1)

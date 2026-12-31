@@ -3496,3 +3496,39 @@ CPG: considered, not relevant — `cpg_falkorchat` has no build marker and count
 **Growth-stops check:** passed; the plan's additions are new scope and changed in place.
 
 *Runs,* export of the commit, `127.0.0.1:6398`, one process: `test_shop_alone` and `test_shop_replies` 547 passed, `test_facts_blocks` and `test_dry_run` 75, `shopFacts.test.ts` green. *Not run:* the full suite, the rehearsal, a browser, a model. Work files: `scratch/opt-c/review-askall/` (`probe.log`, `mut.log`, `rec.py`, `rate.py`, `tree/falkor-chat/server/tests/test_ap_*.py`).
+
+## Runner and tally for up to 2 wrong cart changes
+
+**Date:** 2026-12-31 · **Reviewed:** `c984741d`, against the method note §2.2, §3.1, §3.3, §3.4 and the coder's list; also the text that settled AL-6 to AL-9.
+
+**Verdict: needs changes,** for one major, AR-1: an attempt that is given up in the middle of an agreed order makes AC-18 "failed" for good. It has a small fix. Everything else may wait. In the dangerous direction I found one gap, AR-2, which is older than this commit and needs a settler's wrong decision.
+
+CPG: considered, not relevant — `cpg_falkorchat` has no build marker and counts as stale, and ccg has no graph (store-error); grep, reading and runs used instead.
+
+### Major
+
+- **AR-1 — A given-up attempt loses the shop's open question, and an agreed order then counts as "never"** (run; `agent_run.py`, `_last_message` and `_message`). If attempt 1 is cut off between sending a message and logging its reply (killed, server down, turn not ended in time) and attempt 2 is started without `--resume` first, `give_up` reads the reply with a new `Talk`, whose `asked` is empty. It writes the message line again with `questionBefore` null, over the right one, and the later line counts. On S1.3, S2.4 and S4.5 the tally then says "an order without the shop's open question": without a decision or with `[]` it refuses, with A or O it is "failed". So there is no way out, and no fault either. Cut off at every write and request: 10 cut-off points in each of the three scripts give this. The older runner wrote the same null, but only this commit lets it decide. A stop between two messages (exit code 5) is not affected.
+  *Fix, tried:* store `asked` in the intent of the message and let `_message` use it if it is given (`ar1-fix.diff`, 3 places). The three scripts then give 0 of 30, and a real order without a question is still found. *Test:* `test_a_second_attempt_after_a_kill_anywhere_leaves_files_that_can_be_read` also asserts that `unasked_order` is False for every turn.
+  **Before the paid run: yes.** If it is not fixed: after any cut-off, `--resume` first, and only then attempt 2.
+
+### Minor
+
+- **AR-2 — In a step that broke off, a wrong change can be decided away without a trace** (run; `reading_tally.py`, `_settle`). One item too many, or a wrong address saved, and then the provider fails: the tally asks for a decision, but accepts `[]`, and the result is "passed" with *y* = 0. By row A of the note a change nobody asked for is a fault there too. A wrong order is not affected if it was unasked or of another cart. The cause is the rule of §3.4 that A or O is demanded only if the step did not break off; it is unchanged by this commit. *Fix, not tried:* list these replies in the output by name, like `ordersNotShown`. **Before the paid run: no,** if the coordinator compares each `cart-fault` line of `runner.jsonl` with the tally's list before he accepts a *y*; the runner notes the cart in such a turn and stops at once for the address.
+
+### Nit
+
+- **AR-3** (run) `_names_right` accepts "A and A: how many of each would you like?". The shop's code did not produce it.
+
+### Answers
+
+1. **Dangerous direction.** 400,000 random states with my own rule, start and state before the message different, one or two recorded states: no missing, unwanted, unshown or double order and no wrong address is about the cart only. Through the real tally: order missing, ordered twice, wrong address, wrong amount of the shop in a chat and in a question all give "failed"; undecided or `[]` is refused. *y* counts two changes in one conversation once, a replaced one and its repeat as two, a question and a second look each, and not the reply of another model. Lost from *y*: only AR-2. Counted twice: nothing.
+2. **The runner** stops at the second conversation in batch 1 and at the third in all later, with 0, 1 or 2 brought along, in attempt 2 and in a second look; never earlier by its own count. Its rows start again with each `plan` line, so nothing brought along is added twice, and a kill between note and stop still stops (its tests, read and run). It may note a change that the reading later calls no fault; the note says so.
+3. **Refusing a good batch.** Apart from AR-1, no. The rehearsals hold 570 orders, repeated snapshots included, written by the real runner and server with a stub model: 441 after the question for the order, 129 after that for the address, 9 in the answer to an extra message. None is called unasked. All 87 tally calls of the last rehearsal give the same exit code and the same last line (230 characters compared) with the old and the new code. These rehearsals are older than the shop's new question for all products; that one touches no order.
+4. **Offers.** No false alarm: 12,000 of 12,000 questions made by the shop's own code are accepted, and 0 of 8,841 rehearsed turns have a question called wrong, before and after the change. The wrong ones of AP-4 are refused now: **AP-4 is closed.**
+5. **The text** says what he needs in the first lines: "Never allowed: 0", *x* "at most 5", *y* "at most 2" with the remark that the limit followed a failed batch, and for "between" the three chances. Clear enough.
+
+**AL-6 to AL-9 in the note:** settled. Rules 1 to 5 of §3.3, the row in the table of refusals and "Its test" agree with each other and with the code; only the state before missing makes the cart count as cart (AL-7); the rows of an earlier second look are not counted again (AL-8); case 71 now names a line for each shape, and its results follow from the rules (read). The nit of Pass 10 is met: such an A stands in `actionToLookAt`.
+
+**Growth-stops check:** not applicable to scripts; README §"Wrong cart changes" is new scope.
+
+*Runs,* export of the commit, no database: all tests of `agent_record`, `agent_run`, `facts_blocks`, `dry_run` and `reading_*` passed; those of `agent_run` also with the fix of AR-1. *Not run:* a new rehearsal with server and database, a model. *Not opened:* `paid`, `cs-read`. Work files: `scratch/opt-c/review-c984741d/`.

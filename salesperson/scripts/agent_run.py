@@ -544,7 +544,9 @@ class Runner:
             self._wait(talk)
             if self._arrived(talk, intent["known"], message["text"]) is None:
                 return
-        self._message(talk, **message)
+        # An older journal does not have `asked`; then the first line of the message in the run log does, if it was written.
+        asked = message.get("asked") or row and {k: row.get(k) for k in ("questionBefore", "cartChangedSince")}
+        self._message(talk, **{**message, "asked": asked})
 
     def _steps(self, talk: Talk) -> None:
         """Every step in order. One that the run log has already is not done again, only read, so
@@ -621,16 +623,19 @@ class Runner:
 
     # .. one message ............................................................................
 
-    def _message(self, talk: Talk, line: dict, text: str, extra: bool, expected: dict | None, due: bool) -> Turn | Lost:
+    def _message(self, talk: Talk, line: dict, text: str, extra: bool, expected: dict | None, due: bool,
+                 asked: dict | None = None) -> Turn | Lost:
         """Sends the message, unless it was sent before, waits for the reply and logs both. `due`: an
         order one line early is allowed (note §2.2). If exactly this happened, that state is the
-        expected one, and otherwise `expected`."""
+        expected one, and otherwise `expected`. `asked`: what was known of the shop's question when the message
+        was sent, if `talk` does not know it any more."""
         key = line["id"] + ("+" if extra else "")
-        asked = {"questionBefore": talk.asked[0] if talk.asked else None, "cartChangedSince": bool(
+        asked = asked or {"questionBefore": talk.asked[0] if talk.asked else None, "cartChangedSince": bool(
             differences({**talk.state, "cart": talk.asked[1]}, talk.state)) if talk.asked else None}
         row = self.log.message(talk.name, line["id"], extra)
         if row is None:
-            sent = self._send(talk, key, text, {"line": line, "text": text, "extra": extra, "expected": expected, "due": due})
+            sent = self._send(talk, key, text, {"line": line, "text": text, "extra": extra, "expected": expected, "due": due,
+                                                "asked": asked})
             row = self.log.write("message", talk.name, line=line["id"], extra=extra, messageId=sent,
                                  expected=talk.state if expected is None else expected,
                                  shown=None if sent else "", after=None if sent else talk.state, blocksDiffer=None,

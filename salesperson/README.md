@@ -249,8 +249,10 @@ them, each for its own purpose:
   `--resume` without a new attempt keeps the number of its start. A number at which the run has ended is refused.
 - `reading_tally.py` counts what the readings settled as an A about the cart, also a change that did not come. An A about an
   order or the address, and an O, are never allowed. Its result has the lists `wrongCartChanges` (every such reply),
-  `ordersNotShown` (an order without the shop's open question, or of another cart than it had shown: it needs A or O) and
-  `actionToLookAt` (an A although the record shows nothing that could not wait, or not all of it was recorded: for the stakeholder).
+  `ordersNotShown` (an order without the shop's open question, or of another cart than it had shown: it needs A or O),
+  `changedAndBrokeOff` (the step broke off after something had changed, and nobody called it wrong: read each one, because a
+  change nobody asked for is A) and `actionToLookAt` (an A although the record shows nothing that could not wait, or not all
+  of it was recorded: for the stakeholder).
   A run log of an older runner, without `questionBefore` and `cartChangedSince`, is refused.
 
 An empty list needs no judges: leave out `sheet` to `judged` and the last file of `--list`. From the

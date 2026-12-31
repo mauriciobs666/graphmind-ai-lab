@@ -305,7 +305,7 @@ def _names_right(line: str, carts: Sequence[dict], texts: dict, scripts) -> bool
         return f"(?:, {item})*{re.escape(texts['and'])}{item}"
     for key, name in (("ask_how_many", some), ("ask_which", some), ("ask_how_many_each", names + and_more(names))):
         if re.fullmatch(re.escape(texts[key]).replace(r"\{name\}", name).replace(r"\{names\}", name), line):
-            return True
+            return len(set(named := re.findall(names, line))) == len(named)
 
     def offer_right(offered: list[str], said: dict[str, int]) -> bool:
         """Each product once, and `said` is what the cart has of them."""

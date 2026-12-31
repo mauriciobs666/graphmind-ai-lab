@@ -587,6 +587,19 @@ class MeasuredTests(TallyCase):
         self.assertEqual((a["excused"], a["y"], a["total"]["y"], len(a["faultsOutsideTheRate"])), ([], 1, 0, 1))
         self.assertEqual(self.verdict(self.broken({**EMPTY, "address": "elsewhere"})), "failed")
 
+    def test_a_change_in_a_step_that_broke_off_and_was_not_called_wrong_is_named(self):
+        """It may be an unfinished change, or one nobody asked for (note §3.1, row A)."""
+        elsewhere = {**EMPTY, "address": "elsewhere"}
+        for after, codes, named in ((WRONG_CART, [], 1), (elsewhere, [], 1), (WRONG_CART, ["A"], 0), (elsewhere, ["A"], 0), (None, [], 0)):
+            run = self.broken(after)
+            run.marks.clear()
+            run.decisions.clear()
+            run.decide("b1-S5-en", *codes)
+            self.verdict(run)
+            self.assertEqual([row["line"] for row in self.out["changedAndBrokeOff"]], ["S5.1"] * named, (after, codes))
+            self.assertIn("## The step broke off after something had changed, and nobody called it wrong (unfinished is no fault, a "
+                          f"change nobody asked for is A): {named}", tally.as_text(self.out))
+
     def test_only_the_reply_that_broke_off_is_excused(self):
         run = self.broken(None)
         broken = run.turn("b1-S5-en")

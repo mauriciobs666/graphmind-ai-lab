@@ -487,6 +487,7 @@ class QuestionTests(unittest.TestCase):
                       f"You already have 3 × {MOUSE}. Add 1 more?", f"You already have 1 × {KEYBOARD}. Add 1 more?",
                       f"{PAD}: ¿cuántas unidades quieres?",
                       f"Shall I add 1 × {KEYBOARD} and 1 × the mouse to your cart?",
+                      f"{PAD} and {PAD}: how many of each would you like?", f"Do you mean {MOUSE} or {MOUSE}?",
                       # it hides what the cart has, or names a product twice
                       f"Shall I add 1 × {MOUSE} to your cart?", f"Shall I add 1 × {MOUSE} and 1 × {KEYBOARD} to your cart?",
                       f"You already have 2 × {MOUSE}. Shall I add 1 more × {MOUSE} and 1 × {PAD} to your cart?",
