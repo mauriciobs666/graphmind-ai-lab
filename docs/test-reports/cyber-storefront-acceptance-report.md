@@ -2,11 +2,11 @@
 
 > **Status:** active · **Owner:** `qa-engineer` · **Tracks:** GAL-F0081 · **Item:** `GAL-F0081`
 
-**Verdict on the free part: no blocking defect.** Everything a visitor can do on the pages works in all three languages, on a PC screen and on a phone screen. One defect of medium severity is open: a new visitor who writes at once may be told that the salesperson is still answering, which is untrue, and has to send again (D5). D2 and D3 are open and small; D1 and D4 are fixed. With 50 visitors at once the shop kept answering and mixed nobody up. Not decided yet: how Claude Haiku answers, how long it takes with 50 visitors, the look compared with the demo, and the removal of the demo.
+**Verdict on the free part: no blocking defect.** Everything a visitor can do on the pages works in all three languages, on a PC screen and on a phone screen. Two small defects are open (D2, D3); D1, D4 and D5 are fixed. With 50 visitors at once the shop kept answering and mixed nobody up. Not decided yet: how Claude Haiku answers, how long it takes with 50 visitors, the look compared with the demo, and the removal of the demo.
 
-Run on commit `9439584c` on 2026-12-31, after a first full run on `ed28e669` on 2026-12-30: page built and server started from the same clone, real database (`ws:u8-two`, before that `ws:u8-main`), Chromium. Only the model was a stand-in, a script that calls the shop's tools as told; no paid call was made. So the replies about cart, order and address are the shop's real ones, and nothing here says how well Haiku talks. Plan: `docs/test-plans/cyber-storefront.md` §9.
+Run on commit `9439584c` on 2026-12-31, the chat again on `9c8bcb85` the same day, after a first full run on `ed28e669` on 2026-12-30: page built and server started from the same clone, real database (`ws:u8-two`, before that `ws:u8-main`), Chromium. Only the model was a stand-in, a script that calls the shop's tools as told; no paid call was made. So the replies about cart, order and address are the shop's real ones, and nothing here says how well Haiku talks. Plan: `docs/test-plans/cyber-storefront.md` §9.
 
-**Which commit a result holds for.** `9439584c`: everything below but the two exceptions; the visitor's whole way with order, "Cancel order" and reset was repeated in English and Spanish at 1440x900 and in Portuguese at 390x844, the pages and `live-shop.spec.ts` in full. `ed28e669` only: the 50 visitors, and the whole way in the other three combinations of language and size. The photos and their list did not change between the two. A later change of the program or the page needs the parts it touches again.
+**Which commit a result holds for.** `9c8bcb85` (it changes only the page's chat): D5, the chat part (Enter and "Send", the 15 and 45 s notes) and `live-shop.spec.ts` in full. `9439584c`: everything else below but the two exceptions at `ed28e669`; the visitor's whole way with order, "Cancel order" and reset was repeated in English and Spanish at 1440x900 and in Portuguese at 390x844, the pages in full. `ed28e669` only: the 50 visitors, and the whole way in the other three combinations of language and size. The photos and their list did not change between the two. A later change of the program or the page needs the parts it touches again.
 
 CPG: considered, not relevant — the shop was tested from outside.
 
@@ -18,7 +18,7 @@ CPG: considered, not relevant — the shop was tested from outside.
 |---|---|---|---|
 | AC-1 | pass, its first half | filters, sorting by price, four featured products, related products, both badges, 6 runs | the stakeholder's judgement (U9) |
 | AC-2 | pass | database, catalogue response and page agree on all 15 products | — |
-| AC-3 | pass, but D5 | question and answer on all six pages, conversation kept, 6 runs; with a silent model the notes came after about 15 and 45 s (at most 47.6 s), a change made before stood once, the next message was answered, 3 languages. "Send" opens only when the answer is on the page; Enter before that gives a note, keeps the text and sends nothing later; a turn that fails then shows its end instead of that note | with Haiku (TP-208) |
+| AC-3 | pass | question and answer on all six pages, conversation kept, 6 runs; with a silent model the notes came after about 15 and 45 s (at most 47.6 s), a change made before stood once, the next message was answered, 3 languages. "Send" opens only when the answer is on the page; Enter before that gives a note, keeps the text and sends nothing later; a turn that fails then shows its end instead of that note | with Haiku (TP-208) |
 | AC-4 | pass, for the shop | clicks and chat change one cart; a click while the agent answers is neither lost nor doubled | the agent (U6) |
 | AC-5 | pass | tagline, description and 5 specifications on 15 pages, 6 runs. The Fitness Tracker Band's page says in each language that it can go in the pool | — |
 | AC-6 | not tested | — | U6 |
@@ -66,7 +66,7 @@ CPG: considered, not relevant — the shop was tested from outside.
 
 | ID | Severity | Criterion | What happens | Steps |
 |---|---|---|---|---|
-| D5 | medium | AC-3 | A new visitor opens the chat, gives a name, writes and presses Enter or "Send" within about 2 s: the message is not sent, and the page says "Your message was not sent, because the salesperson was still answering. Send it after the answer." Nobody was answering, and no answer will come. The text stays, and "Send" opens within 1.9 s, but the note stands until the visitor types or sends again. 16 of 40 new visitors who sent within 1.5 s of the chat's opening; none of 8 after 2.5 s, none of 24 who had already put something in the cart. Two of the 30 tests of `live-shop.spec.ts` fail by it now and then. New since the fix of D1: the page takes "messages not read again since the shop's state is known" for "still answering" (`handleSend` in `chat/Chat.tsx`; read from the code) | front page, "Chat", name, Enter, "Hello", Enter, all within 2 s; a few tries |
+| D5 | fixed in `9c8bcb85` | AC-3 | A new visitor who sent a first message within about 2 s of the chat's opening was told that the salesperson was still answering, and had to send again (16 of 40 on `9439584c`). Now 40 of 40, Enter 0 to 1.5 s after the opening, were sent at once and once. With the messages slowed by 0.7 s, 16 of 16 got the note that the chat was not ready, and a second Enter sent once. A page reloaded in the middle of a turn still says "still answering", rightly | — |
 | D1 | fixed in `9439584c` | AC-3 | Enter in the first moment after the chat opens did nothing and said nothing. Now a note says that the chat was not ready, nothing is sent later by itself, and a second Enter sends once (6 of 6 with a slowed connection; the old page, as control, gave no note) | — |
 | D2 | low, test tool | AC-15 | `salesperson/scripts/load_demo.py` clicks nothing and looks for mixed-up visitors only by name; `docs/plans/cyber-storefront.md` §5.2 expects clicks. `visitors.py`, used for TP-206, does both but is not in the repository | read `run_participant` |
 | D3 | low | AC-14 | An order lists its products in another order than the cart did; amounts are right | 27-inch 4K Monitor, then Laptop Stand Aluminum; order; receipt and order page may begin with the stand |
@@ -83,11 +83,11 @@ CPG: considered, not relevant — the shop was tested from outside.
 | TP-205 | pass | `silent.log` |
 | TP-206 | pass | `load-visitors-2108.json`, `load-demo-2108.json`, `load-crossed.json`, `load-vmstat.log`; scripts `load/run.sh`, `load/visitors.py` |
 | Saying no, sentences of the agent | pass | `refuse.log`, `refuse-es.log` |
-| Repair of D1 and D4 | pass, D5 found | `enter.log`, `enter2.json`, `newcomer-b.log`, `newcomer-c.log` |
-| `tests/e2e/live-shop.spec.ts` | 28 of 30 on the real server; both failures are D5 | `pw-live.log` |
+| Repair of D1, D4 and D5 | pass | `tiles.mjs`; in `run3/`: `d5-a.log`, `d5-b.log`, `d5slow.log`, `enter.log`, `enter2.log`, `silent.log`, `reload.log` |
+| `tests/e2e/live-shop.spec.ts` | 30 of 30 on the real server | `run3/pw-live.log` |
 | TP-207 to TP-210 | open | — |
 
-The logs are in `run2/`, the screenshots in `shots2/`, the scripts in `two/`; those of the first run, with the load test and the photos, in `run/` and `shots/`. All under `/home/mauricio/.local/state/graphmind-ai-lab/cyber-storefront-build/scratch/u8/`. The one "FAIL" in `walk.log` is the spotlight photo, cut to a square with the camera whole.
+The logs are in `run2/`, those on `9c8bcb85` in `run3/`, the screenshots in `shots2/`, the scripts in `two/`; those of the first run, with the load test and the photos, in `run/` and `shots/`. All under `/home/mauricio/.local/state/graphmind-ai-lab/cyber-storefront-build/scratch/u8/`. The three "FAIL" in `reload.log` are the script's own: it counted the messages without the greeting. The one "FAIL" in `walk.log` is the spotlight photo, cut to a square with the camera whole.
 
 ## Not covered
 
