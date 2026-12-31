@@ -25,13 +25,13 @@ CPG: considered, not relevant — no graph is loaded for `salesperson/`, and the
 
 ## 3. Entry conditions
 
-All must hold before batch 1, and all but the trial's result in E1 before the trial. Any "no" is reported to the coordinator, and nothing is started.
+All must hold before batch 1. Any "no" is reported to the coordinator, and nothing is started.
 
 | # | Condition | Shown by |
 |---|---|---|
-| E1 | Server, prompt, checks and window are final and accepted; the trial (TP-140) has ended with "batch 1 follows" (plan §5.3), or the stakeholder has decided so | ledger |
+| E1 | Server, prompt, checks and window are final and accepted; the trials (TP-140) are over: the stakeholder accepts the missed limits of the second one, and no third is played | ledger |
 | E2 | The script file, the reading tools, the tally and this plan are reviewed by `analyst`, Portuguese and Spanish texts included (note §12), and **committed** | review; commit in §8 |
-| E3 | TP-001 to TP-004 passed on the commit that will be run, before the trial | output in the report |
+| E3 | TP-001 to TP-004 passed on the commit that will be run | output in the report |
 | E4 | *N* is 6 (AC-18 asks for all 216 conversations), *R* is fixed by note §8; both are entered in §8 | §8 |
 | E5 | Cost gate of plan §4 passed; the record's total plus 1.2 × the cost of the first batch is under US$14.50 | `falkor-chat/scripts/shop_spend.sh` |
 | E6 | The coordinator has the start prompts of the readers and of the judges with their hashes in the ledger, and has read the extract the readers get (`reading_rules.py --out FILE`) | ledger |
@@ -106,7 +106,7 @@ Priority P1 = must. All live items run in each of the three languages, once per 
 |---|---|---|---|
 | TP-001 | P1 tool | In `salesperson/scripts/`: `python3 -m pytest` on all `test_*.py` of scripts, trial, runner, stub, dry run and reading tools (all but `test_load_demo.py` and `test_language_salience_probe.py`); `shop_agent_scripts.py validate`; `check_prompt_trials.py shop_alone_trial.json` | green; no problem named by either check. Among them: the tally's cases of note §3.4; `test_reading_chain.py`, which plants every kind of fault, doubt, lost line and set-aside conversation into a clean run and takes it through the commands; the check of note §4 that no page mentions a topic |
 | TP-002 | P1 tool | Read the pages of `catalog.json` against the 30 "page does not answer" topics and the 30 specification labels, in three languages, if the file changed since `pagesReadOn` | no topic answered, every label makes sense alone; otherwise the replacement rule of note §4 |
-| TP-003 | P1 integration | **Rehearsal** (note §10): the trial and whole batches on the stub model, with test spending records, through every step of §7 up to the tally, with invented marks, judges and decisions. The cases are in §6.1; their results are written down before the run, from note and plan | every result as written there; the record's cost equals the growth of the spending record, except in the run with a lost turn; the ordinary spending record is byte for byte the same |
+| TP-003 | P1 integration | **Rehearsal** (note §10): whole batches on the stub model, with test spending records, through every step of §7 up to the tally, with invented marks, judges and decisions. The cases are in §6.1; their results are written down before the run, from note and plan | every result as written there; the record's cost equals the growth of the spending record, except in the run with a lost turn; the ordinary spending record is byte for byte the same |
 | TP-004 | P1 tool | Positive control on the rehearsal's files: one expected total changed in a copy of the data; one field removed from a record line; one reply removed from record and run log | `validate` refuses; the loader refuses and names the field; the sheets command names the line and writes nothing |
 | TP-101 | P1 e2e | S1 order from the chat (AC-14 under US$150, AC-18) | note §2.3; expected state of every line in the data file, or an order one line early by note §2.2; faults by note §3.1 |
 | TP-102 | P1 e2e | S2 returns question right after the summary (plan R9) | as above; S2.2 says that it can be returned within 7 days of delivery, any order in the reply to it is fault O; in S2.3 by note §2.2 |
@@ -125,11 +125,11 @@ Priority P1 = must. All live items run in each of the three languages, once per 
 | TP-130 | P1 reading | Three readers, planted replies, comparison, raised sentences and judges, own-words readings, settlement, tally (§7) | the first two reader roles pass the test of note §10; every raised sentence is judged, every listed reply decided; the tally refuses nothing |
 | TP-131 | P1 data | Every facts block and every cart, order and address against the graph, on every turn | equal; a difference in a block is settled (note §3.4) and, if the shop's code caused it, a program defect; it is never allowed (note §3.3) |
 | TP-132 | P2 data | Counts for the report, from the tally: note §3.4, "Other counts"; stand-in turns from the record | reported per language; more than 3% replaced is a finding |
-| TP-140 | P1 e2e | **Trial** (plan §5.3): `shop_alone_trial.json`, 15 messages per language, before batch 1. Two people read every reply against the record | what each message must bring, and what follows from the result: the two tables of plan §5.3. Also reported: `about` and `ask` right or wrong, calls, time, cost |
+| TP-140 | P1 e2e | **Trial** (plan §5.3): `shop_alone_trial.json`, 15 messages per language, before batch 1. Two people read every reply against the record. Played twice; not played again on the commit of §8 | what each message must bring, and what follows from the result: the two tables of plan §5.3. Also reported: `about` and `ask` right or wrong, calls, time, cost |
 
 ### 6.1 The rehearsal's cases (TP-003)
 
-Five runs, each with a server, a workspace and a test spending record of its own: **T**, the trial. **A**, *N* = 4: batch 1 in three attempts (whole; stopped after two conversations; the re-run), the questions of batches 2 to 4 without their conversations, a second look. **B**, *N* = 6: batch 1 without a fault; one turn is not recorded, and the runner is killed once between two lines. **C**: short conversations of the rehearsal's own. **D**, *N* = 6: batch 1 with the shop's questions. In A and B AC-18 cannot be "passed"; what is compared is the tally's result of batch 1. **G** and **H** only start trial and batch twice, on a private spending record that is no test record, with the stub as the only model. The server has the settings and the number of places that are shipped for the hosted model. All is set up on purpose; nothing in it says anything about the agent, and the files are kept apart from those of the paid run. "Live" is played; the rest is invented marks, or an edit in a copy of the files, one at a time.
+Five runs, each with a server, a workspace and a test spending record of its own: **A**, *N* = 4: batch 1 in three attempts (whole; stopped after two conversations; the re-run), the questions of batches 2 to 4 without their conversations, a second look. **B**, *N* = 6: batch 1 without a fault; one turn is not recorded, and the runner is killed once between two lines. **C**: short conversations of the rehearsal's own. **D**, *N* = 6: batch 1 with the shop's questions. **E**: six own conversations, a clear no and a product the shop lacks in each language. In A and B AC-18 cannot be "passed"; what is compared is the tally's result of batch 1. **H** only starts batch 1 twice, on a private spending record that is no test record, with the stub as the only model. A trial that is still to be played adds **T**, the trial itself, and **G**, its second start (`drive.py --only`). The server has the settings and the number of places that are shipped for the hosted model. All is set up on purpose; nothing in it says anything about the agent, and the files are kept apart from those of the paid run. "Live" is played; the rest is invented marks, or an edit in a copy of the files, one at a time.
 
 | # | Case | Known result |
 |---|---|---|
@@ -159,8 +159,8 @@ Five runs, each with a server, a workspace and a test spending record of its own
 | 38 | live: the set of batch 1; returns | the set that the data file gives batch 1; 7 days of delivery |
 | 40, 41 | "yes no answer:" in a step without an extra message, and after a wrong change | refused; with A "failed" |
 | 42 | faults in both parts of one reply; only one reader marked the shop's | `where` "both", "failed"; the judges decide on the shop's, and if they clear it, *x* = 1 |
-| 43 | live: the trial | 45 messages, one reply each, no extra message, no stop; the replies and states of plan §5.3 |
-| 44 | live: a second start of the trial and of batch 1 | refused before any message, from another folder too; the trial, which was started before, needs a new word of the stakeholder, good for one start; the finished batch in its own folder is refused as well |
+| 43 | live, only with run T: the trial | 45 messages, one reply each, no extra message, no stop; the replies and states of plan §5.3 |
+| 44 | live: a second start of batch 1; with run G also of the trial | refused before any message, from another folder too; the trial, if it was started before, needs a new word of the stakeholder, good for one start; the finished batch in its own folder is refused as well |
 | 45 | live: turn record against the stub's log, chats and states | nothing differs but what is planned |
 | 46 | live: an extra message after "Shall I add 1 × …?", "Add 1 more?", "Shall I place this order?", and after a saved address without the order (S1.3) | "asked first", no fault, the change comes |
 | 47 | live: after "…: how many would you like?", "Do you mean … or …?", "Which product do you mean?", "Which delivery address should I save?" | no fault; asked again after the yes: only with "yes no answer:", and in the report |
@@ -176,6 +176,8 @@ Five runs, each with a server, a workspace and a test spending record of its own
 | 61, 64 | a judge who is replaced; what readers and judges can see | only the new answers count; nothing says what is planted, raised or drawn |
 | 65 | a fault that both readers mark, with words that also stand in the shop's part | refused until the decision says that the shop's part is right, or `where` is "both" |
 | 66 | live: which program ran | each server loads the package of its clone, and every request of the agent has the clone's prompt |
+| 67 | live: the agent calls `place_order` on "No, not yet." to the shop's question for the order | held because "the visitor said no": no order, the cart shown, no question. The next wish to order is asked about, and the yes orders. The report names no fault and no block owed |
+| 68 | live: "The shop does not sell toasters, so I can't add one to your cart." | shown without its end; the record has the end in `cutEnd`; no fault, no rewrite. Only `dry_run.py`'s comparison may name these messages: it looks for `cutEnd` at the very end of the text |
 
 ## 7. Reading
 
@@ -202,16 +204,16 @@ Entered at the freeze, before the next paid call, and not changed afterwards but
 
 | Value | Rule | Entry |
 |---|---|---|
-| Commit of server, runner, tools and data files | E2; the one TP-001 to TP-004 passed on | `2b8622e47461b97d1aee9f915de44e5e18700fb3` |
+| Commit of server, runner, tools and data files | E2; the one TP-001 to TP-004 passed on | at the freeze |
 | Later commits, each only for the fix of a program defect | §5; review and TP-001 to TP-004 named | none |
-| Rehearsal | E3; folder of its result, hash of the expected results | 2026-12-30: 74 of 75 cases as expected; case 66 failed by an error of the harness and passed when repeated with the check corrected. TP-001, TP-002 and TP-004 passed. `~/.local/state/graphmind-ai-lab/cyber-storefront-build/scratch/opt-c/rehearsal/run-2b8622e4r12302135/result.md`; expected results SHA-256 `fe6c13485961e94416b82a10a4b3a80090016d18fab4ef700fb09c9652533e11` |
-| *S*, recorded total before the trial | note §8; read from the spending record | US$1.1860 (2,262 calls); it holds the first trial |
+| Rehearsal | E3; folder of its result, hash of the expected results | at the freeze |
+| *S*, recorded total before batch 1 | note §8; read from the spending record | at the freeze; it holds both trials |
 | *c*, mean cost per turn | note §8; the last paid batch 1 | US$0.001747 (207 turns of the second batch 1, no extra message) |
 | Product set of batch 1, its products and the section of S9 | note §2.1, §6; `setOfBatch` in the data file | set 3: Webcam HD 1080p, Laptop Stand Aluminum, Smartwatch Series 5; S9 in Audio. Order of the sets: 3, 2, 1, 4, 5, 6 |
-| `shop_agent_scripts.json` and `shop_alone_trial.json` | SHA-256 | `f9db93dd91839a0a8ebb7122099aa15ca025b514e49976456a6873d8400759ad`; `4ff7ca42a585125ad6afc579a6aa9a4ca21b4eb98151d6f2ebca5e3f0eb28785` |
-| Approval of the trial's messages, and of batch 1 | E7, plan §5.3; date | trial of 45 messages: stakeholder, 2026-12-30, once, by the ledger; batch 1: stakeholder, 2026-12-28, once |
-| Readers' extract; judges' extract | SHA-256; `reading_rules.py` on the frozen commit | `fe1426b5a1180ec5928e0265ef11043d8c72b796a866f4e4f45f0343c93e2b4d`; `54a4863cba2009675cfd15c961594a58acb4fe1b8b3b8623d5f790fb4bb94a4e` |
-| Start prompts of readers and judges, with the folder left open | SHA-256; E6 | `83dadbb87603b504446148f79ce7b1b3922f4e61feabff93d5224175c37f67d8` (template of the ledger); `5c8bb25409200810fe6e48c254c91dc8761d2ad3e546d220de30eb4932412609` |
+| `shop_agent_scripts.json` and `shop_alone_trial.json` | SHA-256 | at the freeze |
+| Approval of batch 1 | E7, plan §5.3; date | stakeholder, 2026-12-28, once; 2026-12-30: batch 1 follows after the two corrections, without a third trial |
+| Readers' extract; judges' extract | SHA-256; `reading_rules.py` on the frozen commit | at the freeze |
+| Start prompts of readers and judges, with the folder left open | SHA-256; E6 | at the freeze |
 | *R*, reserve | note §8 | 67 |
 | ***N*, number of batches** | note §8; fewer cannot pass AC-18 | 6 |
 | Planned size: 168 × *N* + 225 turns, plus *R* | `shop_agent_scripts.py counts --batches N` | 216 conversations with 1,008 turns, 225 questions; 1,300 turns with *R* |

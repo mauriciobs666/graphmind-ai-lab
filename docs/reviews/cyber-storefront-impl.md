@@ -3410,3 +3410,44 @@ On the commit: `src/chat` and `CartPage.test.tsx`, 290 passed; type check clean.
 - **PF-4 (nit, new; run).** Two tabs, and the messages cannot be read: this tab shows an older failed turn, another tab's turn fails too, and Enter is held without a word of its own; only "No connection" and the older "No answer came" stand there. *Fix, run in a copy:* give `ChatStatus` its `failedAt` only while `isUpToDate`; the note appears, and all 264 tests of `src/chat` pass.
 
 *Not run:* browser tests, a build. Work files: `scratch/opt-c/review-d1-d4/p2/` (`fuzz.test.tsx`, `fuzz.log`, `go.log`).
+
+## Toaster sentence and the block on a clear no
+
+**Date:** 2026-12-31 · **Reviewed:** `0b642302`, against plan §3.2, §3.6 and §5.3, FR-16, and `docs/reviews/cyber-storefront-trial2-rca.md`.
+
+**Verdict: approve with suggestions.** No blocker and no major finding. Nothing has to be closed before the paid batch.
+
+CPG: considered, not relevant — `cpg_falkorchat` has no build marker and counts as stale; grep, reading and replays used instead.
+
+### Minor
+
+- **TB-1 — After a clear no, the shop still asks again if the agent only looks at the cart** (run; `shop_turn.py`, `_question`). "No, not yet." after the checkout button, agent calls `view_cart` and not `place_order`: the reply ends with "Shall I place this order?". The code does what question rule 4 of plan §3.6 says. But the rule and trial row 4 ("not asked for it again") contradict each other, and what the visitor sees depends on which tool the agent chose. It happened in none of the six recorded plays. *Fix, run in a copy:* in the last condition of `_question`, `not is_clear_refusal(state.message)` in place of `not state.refused`. `test_shop_turn.py` and `test_shop_alone.py` stay green, so no test holds either behaviour: add one with `view_cart` alone, and one with `get_profile` alone, and change rule 4 to "the visitor's message is no clear no". **Before the batch: no;** none of its script texts is a clear no.
+- **TB-2 — `dry_run.py` reports every correctly shortened sentence as two problems** (run; `dry_run.py:306`). It expects `cutEnd` at the end of the text and the rest of it as the own words. Only the free comparison is affected: the paid run and its readings do not use it. The rehearsal script `cases_new.py:226` allows these two messages for its own case; elsewhere a right reply would look like a fault. *Fix, run in a copy* (`dry_run.diff`, 6 lines): take the lines of `cutEnd` out one by one if they are not the end as a whole. Four right records then give no problem, three false ones still do, `test_dry_run.py` stays green. Add these seven as tests. **Before the batch: no.**
+- **TB-3 — §5.3 says the meaning of the results "was fixed before the trial"; for message 6 that is no longer true** (read). The row and the pass rule were changed after the second trial, by the stakeholder's decision "ask first". The change is right, but the sentence above the table now hides it, and a reader could take the second trial for one judged by this rule. *Fix:* "… was fixed before the trial, except what 6 may do, which the stakeholder decided after the second one." **Before the batch: no,** but before the report is final.
+- **TB-4 — One claim about the block is wider than the code** (run; docstring of `shop_refusals.py`, plan "A clear no holds the order"). "Forms that are an order once a comma is put in stay with the agent" does not hold for the forms with "want": "não quero finalizar", "no quiero confirmar el pedido", "não quero o pedido" are held, and "Não, quero finalizar." is on the developer's own list of agreements. I would keep the code: without the comma these are the ordinary way to say no, and to "Shall I place this order?" nobody answers "no, I want to". If it is misread, the visitor sees the cart without a question and has to ask once more. *Fix:* name this exception in both places. **Before the batch: no.**
+
+### Nit
+
+- **TB-5 — Common ways to say no on a phone are not recognised** (run): "No 😊", "No thx", "dont", "i dont want it", "não, deixa", "déjalo". They stay with the agent, as before this commit, so nothing is worse. Taking emoji off before the comparison is the cheapest gain. **Before the batch: no.**
+- **TB-6 — A run's summary counts a shortened sentence as cut "from a sentence on"** (read; `agent_run.py:1064`). "In part" would be true for both. **Before the batch: no.**
+
+### Answers
+
+- **Can a real yes be held?** I found none except the comma question of TB-4. Of 248 answers of my own in the three languages, without accents, commas or apostrophes, 45 are held and each reads as a no; "no thats all", "no its fine", "nao pode fechar", "no asi esta bien", "no confirma", "claro que sim" are not. None of the 62 recorded `place_order` calls that ran follows a message that would be held.
+- **"No" to something else in the same message?** When the shop answers alone, the question for the order stands without words of the agent. In a second message of one turn it stands below them, so a "No" may be meant for the agent's question there. It is held, no order is placed and the visitor is asked again at the next wish: the safe side (read).
+- **Is the question open or closed wrongly?** Not found (run, 36 combinations on the database): the rewritten first message, three languages, with and without address, the agent looking at nothing, cart or address. After the no there is no order and no open question. A later "yes" gets the cart and the question, and only the next "yes" orders. After a new checkout the first "yes" orders. A missing address given later leads to the question, or after a new checkout to the order. Two tabs: one turn at a time per visitor, and only the latest message counts (read).
+- **Is what the visitor and the model get true?** Yes. The visitor sees the live cart, and the address if the agent looked at it, without a question. That nothing was ordered is not said, only visible from the cart. The tool result is true; where the address was asked for, "asked about this order" is a loose but not a false description.
+- **Is the stricter toaster rule right?** Yes. My version would have shown a rest such as "Both mice are gone and the shop does not sell toasters", which was withheld before.
+- **Can words on cart, order or address now appear?** Yes, in later sentences in wording that the net does not know: 32 of 52 sentences that I wrote to get through do ("Your items are as you left them.", "No changes were made."). After the plain sentence "The shop does not sell toasters." 43 of the same 52 get through, so this is the known gap of the net, not a new one, and the commit is stricter than the rest of it. What is new is only that such a reply used to be hidden as a whole. No recorded reply has it, and no text of the batch asks for a toaster. It need not be closed before the batch; the readers look for such words anyway.
+- **What it costs:** a harmless next sentence is cut too when it begins like one on the cart: "It has 2 microphones.", "There are several hubs." The main answer stays. Of 13 usual wordings of the lack in one sentence 6 are shortened, 2 shown whole, 5 withheld as before.
+- **His numbers:** confirmed with my own replay of the 81 replies: only messages 9 and 10 of the second conversation change (four more differ from the record only by the order of the products in my stand-in, as before the commit). None of the 563 older messages has a sentence that is shortened. Prompt and tool descriptions are not in the diff; that the requests are equal I only read in his log.
+- **`facts_blocks.py`:** right: after a held no the question is not owed. It cannot touch the batch otherwise, because the new reason occurs only after a clear no. The new reason in `dry_run.py` is right too.
+- **Growth-stops check:** passed. The two new bullets, the table row and the words in rule 4 are new scope; §5.3 is changed in place; no finding is cited or narrated. With TB-1 fixed, rule 4 gets shorter.
+
+### Closing condition
+
+By comparison, no new pass: (a) TB-1: the two tests, red on `0b642302`, and rule 4 of the plan changed with the code; (b) TB-2: the seven records as tests, of which the four right ones are red on `0b642302`; (c) TB-3 and TB-4: the sentences stand as above. TB-5 and TB-6 are free. If only (c) is done now, (a) and (b) go to the backlog, and TB-1 also to the known limits of the plan. If TB-1 is built before the batch, the frozen program changes: the suite and the rehearsal have to run on that commit.
+
+### Runs
+
+In an export of the commit, on `127.0.0.1:6397`, one process: my 37 cases passed; the four changed server test files, 1,908 passed; `test_facts_blocks` and `test_dry_run`, 71 passed. Work files: `scratch/opt-c/review-block/` (`no.py`, `leak.py`, `mine.py`, `placed.py`, `probe.log`, `dry_run.diff`, `tree/falkor-chat/server/tests/test_rb_probe.py`). **Not run:** the full suite, the rehearsal, a browser, a model.
