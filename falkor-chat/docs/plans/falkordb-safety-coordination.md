@@ -18,5 +18,6 @@ the stakeholder approves the steps (his word to start the design, 2026-12-31).
   `~/.local/state/graphmind-ai-lab/db-logs` to the values it refuses.
 - Stakeholder approved the 2 GB memory ceiling (2026-12-31). No second computer at present:
   GAL-I01-D0006-T01.
-- Stakeholder: whether the WSL2 computer is still in use (he noted that this machine is bare-metal Ubuntu),
-  and the time of the runbook.
+- Stakeholder: the WSL2 computer is still in use and must be covered as well as this laptop (2026-12-31;
+  no change to the plan). Its Docker setup is not yet reported.
+- Stakeholder: the time of the runbook.
