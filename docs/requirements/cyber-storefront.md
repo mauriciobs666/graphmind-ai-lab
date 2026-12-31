@@ -129,3 +129,5 @@ None.
 2026-12-31 — Batch 1 failed on one wrong cart change (two products agreed, only one added at first): how to go on? → The shop's question names all the products, free checks, then batch 1 again; if it passes, the other five (AC-18).
 2026-12-31 — Before the rerun, after a result was seen: does one wrong cart change still fail the test? → No, at most 2 of 216 conversations may have one; still no order without agreement and no wrong order, address or shop text (AC-18; overturns "May the agent change the cart wrongly → Never" of 2026-12-28, which the report must say).
 2026-12-31 — If batch 1 has exactly one wrong cart change, run batches 2 to 6 without asking? → No, stop and ask with the case shown (AC-18).
+2026-12-31 — Batch 2 used up the limit of 2 wrong cart changes (the shop asked to add 1 when 2 were asked for): how to go on? → The shop's question names the number asked for, and all six batches run again from zero; batches 1 and 2 stay in the report and do not count (AC-18).
+2026-12-31 — After a clean batch 1 of that run, do batches 2 to 6 follow without asking? → Yes; exactly one wrong cart change in batch 1 still stops and asks (AC-18).
