@@ -117,6 +117,10 @@
 - A guard over a data file is tried with the library that writes that file's format (`sqlite3.connect` for a database), not only with shell verbs and `open()`.
 - A `PreToolUse` hook that enforces a prohibition also blocks when it fails to run (`onFailure: "block"` or `|| exit 2`, whichever a probe shows blocks), and is tested with its script missing and crashing.
 - A shell hook that decides by printing JSON is run with a planted `BASH_ENV` that prints one line; the decision must still be the only thing on stdout.
+- A change that makes one record wait for another is run with each reason the other can never proceed,
+  and the waiting side's message names that reason and the action that ends the wait.
+- In a spec-update check, a sentence about a record's state during a wait is probed in each phase the record
+  can be in (its own write still in progress, its subject removed), not only the settled one.
 
 ## Do not report
 

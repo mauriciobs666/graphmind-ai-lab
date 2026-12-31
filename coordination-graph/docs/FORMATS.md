@@ -179,7 +179,8 @@ A component `BACKLOG.md` or an agent `kaizen/plan.md`.
   hash>`. `sectionHash` is sha256 of the stripped body. The KB mirror has no parser
   version: a mapped section is re-read only when its `sectionHash` or mode changes.
 - **Document title.** The heading (`whole`), or `<file stem> — <bullet lead>` for a bullets claim,
-  the bullet lead cut so the title stays within 200 characters.
+  the bullet lead cut so the title stays within 200 characters. It is set when the document is posted: a
+  document moved to another section keeps it (`docs/DESIGN.md` §9).
 - **Duplicates.** Two claims anywhere in the registry with the same normalised text are duplicates;
   the engine refuses to ingest either section.
 
@@ -278,11 +279,17 @@ Written into the mirror graph (not into falkor-chat).
 - `:KbSection` keyed by `key` = `safe_key(<file path>, <headingKey>)`: `path`, `heading`, `ord`,
   `mode` (`whole`\|`bullets`), `state` (`pending`\|`synced`), `sectionHash`, `documentIds`,
   `claimHashes`, `claimTitles` (parallel lists, one entry per mirrored claim), `needsResplit`
-  (a `whole` section that once mapped several documents), `syncedAt`.
+  (a `whole` section that once mapped several documents), `syncedAt`. While a section waits for another
+  (`docs/DESIGN.md` §9), the lists also hold the document of a claim that is now the other's.
+- **No `sectionHash`.** A row has none when its mapping is not that of a text: not yet swapped in; it gave or
+  received a moved document; it kept a cancelled submission's documents; it swapped in while waiting; or it was adopted
+  by a marker-stripped match. Such a row can be `synced`, and one that gave its documents away can have
+  empty lists.
 - **Lease.** `leaseToken`, `leaseUntil` (epoch ms, TTL 60 s): the section's compare-and-set lock.
 - **Pending.** While a changed section is awaiting embeds: `pendingSince`, `pendingSectionHash`,
   `pendingMode`, `pendingDocumentIds`, `pendingClaimHashes`, `pendingClaimTitles`,
-  `pendingKeepHashes` (hashes of unchanged old claims that survive the swap).
+  `pendingKeepHashes` (hashes of unchanged old claims that survive the swap). A row that gave a document away,
+  mapped or pending, loses `pendingSectionHash`.
 - **Retry.** The budget of one section text; when it is written, kept and cleared is in `docs/DESIGN.md` §9.
   `retrySectionHash` and `retryMode`: the hash and split mode of the text last submitted and not yet
   swapped in. `retryCount`: its re-submissions, absent while only its first submission was made.

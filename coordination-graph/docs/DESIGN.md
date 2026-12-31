@@ -438,7 +438,8 @@ present:
 | What is incomplete | The clause says |
 |---|---|
 | a coordination file, or a KB file or section that failed | it is retried automatically, or run the file's command once <dependency, else "the cause"> is back |
-| a pending KB section | `coordgraph kb-finish`, already launched, or the automatic retry completes it |
+| a pending KB section whose line does not say it waits | `coordgraph kb-finish`, already launched, or the automatic retry completes it |
+| a KB section that waits for another (§9) | its line says what ends the wait |
 | a KB section at its retry limit (§9), from the attempt that uses up the budget on | not retried: edit it, or run `kb-sync` with the settings its line names |
 | a refused KB section | it stays out until its duplicate claim text leaves the file |
 
@@ -516,19 +517,59 @@ written with producer `kb-mirror`.
   records them as pending, waits up to the budget (`COORDGRAPH_KB_BUDGET_S`, default 10 s, polling
   every 0.5 s) for every new chunk to carry an embedding, then deletes the old ids under a freshly
   renewed lease and swaps the mapping. Over budget the section stays `pending`: the old claim is still
-  served and `kb-status` flags it `pending`. Known cases where a claim is not served throughout:
-  GAL-F0078 (`docs/BACKLOG.md`). An edit during a pending submission deletes that submission first; the
-  same text already in flight is left to `kb-finish`.
-- **Receipt check.** falkor-chat auto-supersedes a current document with the same normalised text. A
-  receipt reporting `autoSuperseded` is accepted only when the victim is this section's own old
-  document, a vanished section's, one whose section's file text no longer carries that claim, or an
-  unmapped `kb-mirror` document of this very text (the twin of our own POST whose answer was lost, which
-  is then deleted). Any other victim aborts the section: delete everything this run submitted, keep the old
-  mapping, report `failed`.
+  served and `kb-status` flags it `pending`. An edit during a pending submission cancels that submission
+  first (next bullet); the same text already in flight is left to `kb-finish`, unless a move took a document
+  from the section since: the next sync then cancels that submission too and posts again what is not
+  searchable yet.
+- **A searchable document that is still wanted is moved or kept, not posted over.** A POST of the same text
+  would retire it before the new copy embeds. *Searchable* here: every chunk embedded, not superseded, and
+  carrying the claim's hash. It applies to documents a section maps or holds as pending.
+  - *Moved.* A claim found under another section (a renamed heading, a moved claim, headings exchanging claims,
+    also across files) takes its document along, without a POST. The document keeps the title it was posted
+    with. `kb-sync`, the hook, `kb-finish` (while a section is pending) and `kb-reconcile` move documents for
+    every registered section, whichever files were named. A `refused` section, and one with its own pending
+    submission, takes nothing over. A move leaves both sections without a `sectionHash` until their files are
+    synced, so `kb-status` reads `stale`; `unmirrored` for one left with no mapped document, `pending` for one
+    still holding a pending submission beside mapped ones, and `unregistered` for a renamed heading's old
+    record. If the holding section is leased, the receiving one posts nothing and reports `pending`.
+  - *Kept on cancel.* A searchable pending document stays, mapped, when the section maps no other document or
+    its claim is still in a registered file; a mapped document with the same claim text is then deleted.
+  - *Waiting.* A section keeps the document of a claim that is now another section's until that one maps a
+    document of it. The rest of its text is mirrored as usual. When the
+    section swaps while waiting, the outcome is `pending`: `waits for § <heading> (<path>) to take over a claim
+    now under it, the old document is kept until then: <what ends the wait>`, then the counts. What ends it:
+    fix the other section's refusal, then run `kb-sync`; or, when another actor holds that section, run
+    `kb-sync` again in a minute; else run `kb-sync`, a second time if it still waits. Such a section has no
+    `sectionHash`, so it reads `stale`, its mapped documents are matched by claim hash without being checked (a
+    missing or `failed` one is not repaired) and `kb-reconcile` does not verify it. While its own submission is
+    still embedding, the outcome is the ordinary `pending` one, with no wait named: nothing is swapped, the row
+    keeps the `sectionHash` it had and reads `pending`; `kb-finish` reports the wait when it swaps. A removed
+    section that is awaited keeps its record unchanged (`sectionHash` included) with all its documents, and
+    reads `unregistered`.
+  - *Moving a claim by hand in two edits:* add it in the new place first, then remove the old one. In between,
+    the new place is `refused` as a duplicate and the old document stays; the next sync of the old section's
+    file moves it.
+- **Where a claim can still lose its searchable copy.**
+  - It is removed first and added elsewhere later: the removal deletes the document, so the add posts a new
+    one.
+  - Its text changes as it moves: it is a new claim, and the old document can be deleted before the new one
+    is searchable.
+  - A stored document no section maps (a POST whose answer or record was lost) can be superseded by a later
+    POST of the same text before the new copy embeds.
+  - A submission that fails in part is deleted whole, its already embedded documents included, except when
+    `kb-finish` gives up one holding a document the section is waiting to hand over.
+- **Receipt check.** falkor-chat auto-supersedes a current document with the same normalised text. A receipt
+  reporting `autoSuperseded` is accepted only when the victim is this section's own old document, a vanished
+  section's, a mapped (not pending) one whose section's file text no longer carries that claim, or an unmapped
+  `kb-mirror` document of this very text (the twin of our own POST whose answer was lost, which is then
+  deleted). Any other victim aborts the section: delete everything this run submitted, keep the old mapping,
+  report `failed`.
 - **Refusals.** A section is `refused` when two of its claims, or a claim and another section's, have
-  the same normalised text (dedupe in the file).
-- **Removed section or file.** A heading gone from a registered file has its documents deleted and its
-  mapping dropped (`removed`). A file dropped from the registry first is not cleaned up by the engine.
+  the same normalised text (dedupe in the file). A claim that a section maps and whose text still carries it
+  is that section's: the other one is refused.
+- **Removed section or file.** A heading gone from a registered file has its remaining documents deleted and its
+  mapping dropped (`removed`), after the moves above; one that is awaited stays `pending`. A file dropped from
+  the registry first is not cleaned up by the engine.
 - **Section outcomes:** `synced`, `unchanged`, `degraded`, `pending`, `refused`, `failed`, `removed`.
   Incomplete are `pending`, `refused`, `failed` (exit codes: §5).
 - **Embedded means searchable, whatever the status.** A document is *ready* when it exists, has chunks and
@@ -538,10 +579,10 @@ written with producer `kb-mirror`.
     vanished, or is `failed` and not ready, fails the submission; otherwise one not ready keeps it waiting;
     otherwise the mapping is swapped and the outcome is `synced`, or `degraded` when a submitted document is
     `failed` (the detail names it).
-  - *Mapped documents* of an otherwise unchanged section: a `failed` one that is ready is **`degraded`**:
-    reported, never re-posted (that would retire it at once). One that is not ready is **`failed-doc`** and
-    is re-posted within the retry budget. This check does not read `currentVersion`: a superseded document
-    reads `degraded` too (GAL-F0038).
+  - *Mapped documents* of an otherwise unchanged section (its `sectionHash` is of the current text): a `failed`
+    one that is ready is **`degraded`**: reported, never re-posted (that would retire it at once). One that is
+    not ready is **`failed-doc`** and is re-posted within the retry budget. This check does not read
+    `currentVersion`: a superseded document reads `degraded` too (GAL-F0038).
 - **Retry budget.** It belongs to one section text: the section hash and the split mode (stored fields:
   FORMATS §9).
   - *An attempt* is a re-submission of a text already submitted without success; a mapped `failed-doc`
@@ -573,25 +614,29 @@ written with producer `kb-mirror`.
     `COORDGRAPH_KB_RETRY_RUN_CAP`.
 - **`kb-sync [PATH...]`** syncs every registered file (or the named ones; a name not in the registry is
   `failed`: `not a registered KB file`), section by section; an unreadable file is a `failed` outcome,
-  not an abort. When incomplete, stderr says so and, for each kind present: that `kb-finish` or the next
-  `kb-sync` completes it (pending or failed); that a section at its retry limit is not retried and how to
-  release it; that a refused section stays out until its duplicate claim text leaves the file.
+  not an abort. When incomplete, stderr (`kb-finish` prints the same) says so and, for each kind present:
+  that `kb-finish` or the next `kb-sync` completes it (pending or failed); that a section at its retry limit
+  is not retried and how to release it; that a section that waits says on its line what ends the wait (a
+  `waits for` outcome counts as this kind only); that a refused section stays out until its duplicate claim
+  text leaves the file; and, when a line names `kb-reconcile`, to run that instead of `kb-sync`.
   `--detach-finish` launches a detached `kb-finish` when any section is pending.
-- **`kb-finish [--once]`** completes or gives up each `pending` section under its own lease: all new
-  documents ready swaps, `synced` or `degraded` (old ids not kept are deleted first); a failed
-  submission, or a section pending longer than 15 minutes, deletes the submission and gives up
-  (`failed`), keeping the old mapping, the old `sectionHash` (so `kb-status` keeps flagging it stale)
-  and the attempt count; the detail names the command that submits the text again: `kb-reconcile` when it is
-  the mapped text (in either split mode) and any mapped document is missing or mismatched, even
-  beside a `failed-doc` one, else `kb-sync`. Without `--once` it loops (5 s between
-  passes) until none is pending. One instance at a time (`kb-finish.lock`); a second exits 0 saying so.
-- **`kb-reconcile`** (flag-only) runs `kb-finish --once`, then: a section with no mapping whose claims
-  all have a current document of the same hash is **adopted** without re-embedding (a marker-stripped
-  match is adopted and re-ingested by the next `kb-sync`); a synced section whose mapped id is missing
-  or hash-mismatched is **re-ingested** by the `kb-sync` flow, so it can also end `degraded`, `pending`
-  or held by the retry budget; a mapped `failed` document follows the `kb-sync` rule; a mapped document
-  with `currentVersion` false is reported `non-current` (never re-ingested); a
-  `kb-mirror` document no section maps is an `orphan`.
+- **`kb-finish [--once]`** completes or gives up each `pending` section under its own lease: all new documents
+  ready swaps, `synced` or `degraded` (old ids not kept are deleted first), or `pending` when the section still
+  waits (detail: the wait, then `<n> submitted document(s) now searchable`); a failed submission, or a section
+  pending longer than 15 minutes, deletes the submission and gives up (`failed`), keeping the old mapping, the
+  old `sectionHash` (so `kb-status` keeps flagging it stale) and the attempt count (when the section is waiting
+  to hand over one of the submitted documents, the searchable ones are kept as on a cancel, which leaves no
+  `sectionHash` if any is kept); the detail names the command that submits the text again: `kb-reconcile` when
+  it is the mapped text (in either split mode) and any mapped document is missing or mismatched, even beside a
+  `failed-doc` one, else `kb-sync`. Without `--once` it loops (5 s between passes) until none is pending. One
+  instance at a time (`kb-finish.lock`); a second exits 0 saying so.
+- **`kb-reconcile`** (flag-only) runs `kb-finish --once`, moves documents as above, then: a section with no
+  mapping whose claims all have a current document of the same hash is **adopted** without re-embedding (a
+  marker-stripped match is adopted and re-ingested by the next `kb-sync`); a synced section whose mapped id is
+  missing or hash-mismatched is **re-ingested** by the `kb-sync` flow, so it can also end `degraded`, `pending`
+  or held by the retry budget; a mapped `failed` document follows the `kb-sync` rule; a mapped document with
+  `currentVersion` false is reported `non-current` (never re-ingested); a `kb-mirror` document no section maps
+  is an `orphan`.
 - **`kb-status [--ids ID...]`** prints `KB mirror: last sync <time>` and one line per finding:
   `stale` (file text no longer matches the synced hash), `pending`, `unmirrored` (no document yet),
   `coarse` (one document for a section that once mapped several, informational), `degraded`

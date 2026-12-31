@@ -2,6 +2,17 @@
 
 > Dated log of actual changes to the `coordination-graph` component. Most recent first.
 
+## 2026-12-31 — A KB replacement keeps the searchable copy (GAL-F0078 delivered)
+
+`kb-sync` could take a claim from one searchable document to none when a section was edited during its first
+submission, a heading was renamed or a claim moved: the old document went before the new one was searchable,
+mostly retired by falkor-chat inside the POST. The engine now keeps the existing document instead of posting
+over it: it moves the document's mapping, holds searchable pending documents, and lets the old section wait.
+No falkor-chat change and no migration. Spec: `docs/DESIGN.md` §8.3, §9 and `docs/FORMATS.md` §6, §9. Reviews:
+`coordination-graph/docs/reviews/kb-replacement-searchable.md` and
+`coordination-graph/docs/reviews/kb-replacement-searchable-impl.md`. Commit `791c3233`. What remains open:
+GAL-F0084.
+
 ## 2026-12-23 — `kb-sync` keeps an embedded document whose extraction failed (GAL-I01-D0005 closed)
 
 With a chat model that failed every extraction, `kb-sync` deleted each new document although it was fully embedded, and

@@ -55,28 +55,38 @@ fix each, or record it as accepted.
 - **A held section fails its whole file in the hook.** Every edit of that file reports it as not synced, and
   `retry-failed` keeps trying the file (backoff up to 15 minutes), although nothing is posted.
 
-### GAL-F0078 — KB replacement can leave a claim with no searchable document
+### GAL-F0084 — KB mirror: what a kept or moved document still leaves open
 
-- **Status:** 🔵 proposed — filed 2026-12-23
-- **Priority:** medium
+- **Status:** 🔵 proposed — defaulted; owner confirms status
 - **Depends on:** none
-- **Touches:** file:coordination-graph/coordgraph/kbsync.py; file:coordination-graph/tests/test_kbsync.py; file:coordination-graph/docs/DESIGN.md
 
-`kb-sync` keeps the old document of a replaced section until the new one is searchable, but in these known cases the
-old copy goes first, and a failing embed then takes the claim from one searchable document to none:
+Gaps around the documents `coordgraph/kbsync.py` moves or keeps (rules and known loss cases: `docs/DESIGN.md` §9;
+evidence: `docs/reviews/kb-replacement-searchable.md` and
+`docs/reviews/kb-replacement-searchable-impl.md`). What remains: fix each, or record it as accepted.
 
-- **An edit during a first submission.** The pending document is already embedded but not yet mapped; the edit
-  cancels and deletes it before the new text is posted.
-- **A renamed heading.** It is a new section plus a removed one: the POST under the new heading supersedes the old
-  heading's document (same text), and the old section is then removed.
-- **A claim that moves to another section.** One way (a bullet moved from A to B: A ends `synced` and only B is
-  flagged), or two headings that exchange claims: the POST supersedes the other section's document.
-
-`kb-status` flags the receiving section (`unmirrored` or `stale`), and `kb-sync` retries within the retry budget, so
-at the limit the claim stays out of search until someone acts. What remains: choose how to keep or restore the old copy.
-In all but the first case falkor-chat retires it inside the POST, so ordering alone does not help; the options are
-remapping an existing document whose text is unchanged instead of posting it again, or a slow automatic retry after
-the limit.
+- **A waiting section does not repair a document deleted from outside.** It has no `sectionHash`, so `kb-reconcile`
+  skips it and `kb-sync` keeps its documents by claim hash: the claim stays out of search for as long as the wait
+  lasts. Fix pointer (m5 of the review): in `_sync_locked`, before `make_plan`, add `_to_reingest` of the observed
+  documents to `bad_ids` when the row has no `sectionHash`, with the review's probe as a test. A `failed`, unembedded
+  document would still not be retried while waiting (inferred).
+- **A moved document keeps its old title.** After a heading rename its title is out of date; after a move to another
+  family file, the sibling lookup by title prefix (`skills/agent-kb-retrieval/SKILL.md`) also misses it. A new title
+  needs a re-post or a falkor-chat change.
+- **A move makes the old section re-post what it has in flight.** `MOVE` clears the source's `pendingSectionHash`, even
+  when only a mapped document moved, so its next sync deletes a still-embedding document and posts the same text again.
+  Waste, not loss: fix, or accept.
+- **A submission that fails in part loses its embedded documents.** `_abort` and the `kb-finish` give-up delete them
+  with the failed one, though they were searchable.
+- **A document no section maps can be superseded.** After a lost POST answer or record, a later POST of the same text
+  retires it before the new copy embeds; only `kb-reconcile` adopts or reports it.
+- **Minor: a claim that moves while its first submission is not embedded fails the receiving section.** When the
+  receiver is synced before the old section (earlier in the same file, or `kb-sync` or the hook on its file only), its
+  POST retires the old section's pending document and the receipt check rejects that victim: `failed`, with no action
+  named, and the next try counts against the retry budget. If the retired document then embeds, `kb-finish` maps it to
+  the old section, and the claim has no searchable document until the next sync. A renamed heading is not affected.
+  No fix prototyped; a test should cover both orders.
+- **The KB maintainer's procedure does not say "add first, then remove"** for a claim moved by hand
+  (`skills/agent-maintenance/SKILL.md`, owner `cobb`).
 
 ### GAL-F0040 — Discovery classes a role-suffixed topic slug as a ledger
 
