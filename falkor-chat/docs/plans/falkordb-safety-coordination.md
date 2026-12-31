@@ -16,5 +16,7 @@ the stakeholder approves the steps (his word to start the design, 2026-12-31).
 - Implementation (plan units U1–U6) is `teco`'s, on the stakeholder's word. It carries review nit n1: run the
   rehearsal script once against port 6379 to show that it refuses, and add
   `~/.local/state/graphmind-ai-lab/db-logs` to the values it refuses.
-- Stakeholder: the memory ceiling (2 GB proposed), a second computer for the network test, the Docker setup of
-  the WSL2 computer, and the time of the runbook.
+- Stakeholder approved the 2 GB memory ceiling (2026-12-31). No second computer at present:
+  GAL-I01-D0006-T01.
+- Stakeholder: whether the WSL2 computer is still in use (he noted that this machine is bare-metal Ubuntu),
+  and the time of the runbook.
