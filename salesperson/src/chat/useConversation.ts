@@ -20,6 +20,9 @@ export interface ShownConversation {
    * visitor may be answering is on the page. Not "the agent spoke last": a turn can end
    * without an answer. */
   isUpToDate: boolean;
+  /** A turn is going on, or was, and its answer may be missing on the page. Not merely "not
+   * read since": a new visitor's chat has had no turn. */
+  isAnswerDue: boolean;
 }
 
 /** One count for the whole page: what a chat has read stays when it is drawn anew, and must
@@ -42,6 +45,8 @@ export function useConversation(session: ParticipantSession, isOpen: boolean): S
     setWasTurnOver(isTurnOver);
     if (!isTurnOver) setPause(nextPause());
   }
+  const [hasSeenTurn, setHasSeenTurn] = useState(false);
+  if (state && !isTurnOver && !hasSeenTurn) setHasSeenTurn(true);
 
   const { data, error, dataUpdatedAt, errorUpdatedAt } = useQuery<Conversation>({
     queryKey,
@@ -66,10 +71,20 @@ export function useConversation(session: ParticipantSession, isOpen: boolean): S
   }, [error]);
 
   const visit = state?.visit ?? null;
+  const isUpToDate = isTurnOver && data?.readInPause === pause;
   // Another conversation, or a turn that has just ended: read now, not at the next poll.
   useEffect(() => {
     void queryClient.invalidateQueries({ queryKey: queryKeys.messages(participantId) });
   }, [queryClient, participantId, visit, isTurnOver]);
+  // While the first reading is on its way, TanStack Query begins no other. If that one was
+  // sent before /state had said that no turn is going on, read again as soon as it is here.
+  const isFirstHere = data !== undefined;
+  useEffect(() => {
+    if (isFirstHere && isTurnOver && !isUpToDate) {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.messages(participantId) });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isFirstHere]);
 
   const newestId = data?.rows.at(-1)?.msgId;
   // A new message often ends the turn.
@@ -90,7 +105,8 @@ export function useConversation(session: ParticipantSession, isOpen: boolean): S
   return {
     conversation: isOver ? undefined : data,
     isCutOff: errorUpdatedAt > dataUpdatedAt,
-    isUpToDate: isTurnOver && !isOver && data?.readInPause === pause,
+    isUpToDate: isUpToDate && !isOver,
+    isAnswerDue: hasSeenTurn && !isUpToDate,
   };
 }
 

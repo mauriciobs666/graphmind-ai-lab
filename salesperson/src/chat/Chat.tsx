@@ -24,7 +24,7 @@ export interface ChatProps {
 /** Give it the visitor's id as `key`: another visitor has another chat. */
 export function Chat({ session, isOpen }: ChatProps) {
   const { t } = useTranslation();
-  const { conversation, isCutOff, isUpToDate } = useConversation(session, isOpen);
+  const { conversation, isCutOff, isUpToDate, isAnswerDue } = useConversation(session, isOpen);
   const { turn, visit } = useShownState() ?? {};
   // A reload may have come before it was known what became of the last message.
   const [text, setText] = useState(() => loadUnsent(session.participantId)?.text ?? '');
@@ -77,7 +77,7 @@ export function Chat({ session, isOpen }: ChatProps) {
       send(message, conversation);
     } else if (message !== '' && !isSending) {
       // An answer that is not on the page yet is still being given.
-      setHeld(conversation && turn && !isUpToDate ? 'busy' : 'early');
+      setHeld(conversation && isAnswerDue ? 'busy' : 'early');
     }
   }
 
@@ -103,7 +103,7 @@ export function Chat({ session, isOpen }: ChatProps) {
         outcome={held ?? outcome}
         isCutOff={isCutOff}
         isSlow={isSlow}
-        failedAt={newest && newest.msgId === conversation?.failedAt ? newest : undefined}
+        failedAt={isUpToDate && newest && newest.msgId === conversation?.failedAt ? newest : undefined}
         text={text}
       />
       <Composer

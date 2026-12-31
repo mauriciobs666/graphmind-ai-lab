@@ -352,6 +352,44 @@ describe('sending', () => {
     expect(requests.filter(isPost)).toHaveLength(1);
   });
 
+  describe('by a new visitor, whose messages come after the first word on the turn', () => {
+    /** `/state` answers while the first reading of the messages is on its way. No poll
+     * comes to help. */
+    function begin(isNextHeld: boolean) {
+      TIMES.poll = 600_000;
+      let begun = () => {};
+      const hasBegun = new Promise<void>((resolve) => (begun = resolve));
+      let reads = 0;
+      return openChat({
+        intercept: () => async (request) => {
+          if (isState(request)) await hasBegun;
+          if (!isRead(request)) return undefined;
+          reads += 1;
+          begun();
+          if (reads === 1) await new Promise((resolve) => setTimeout(resolve, 300));
+          else if (isNextHeld) await new Promise(() => {});
+          return undefined;
+        },
+      });
+    }
+
+    it('does not blame an answer that nobody is giving', async () => {
+      const { user, requests } = await begin(true);
+      await user.type(field(), 'Hello{Enter}');
+      expect(status()).toHaveTextContent(NOT_READY);
+      expect(status()).not.toHaveTextContent('answering');
+      expect(requests.filter(isPost)).toHaveLength(0);
+    });
+
+    it('is possible at once, not after the next poll', async () => {
+      const { user, requests } = await begin(false);
+      await user.type(field(), 'Hello');
+      await waitFor(() => expect(sendButton()).toHaveAttribute('aria-disabled', 'false'), { timeout: 3000 });
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(requests.filter(isPost)).toHaveLength(1));
+    });
+  });
+
   it('sends no empty message, and none twice', async () => {
     let release = () => {};
     const { user, requests } = await openChat({
@@ -545,6 +583,43 @@ describe('sending', () => {
       await canSend();
       await user.keyboard('{Enter}');
       await waitFor(() => expect(requests.filter(isPost)).toHaveLength(2));
+    });
+
+    it('calls it an answer also when the page was loaded in the middle of its turn', async () => {
+      let isSlow = false;
+      const { user, shop, visitor } = await openChat({
+        before: (shop, visitor) => {
+          shop.say(visitor, 'user', 'one');
+          visitor.turn = 'thinking';
+        },
+        intercept: () => (request) => (isSlow && isRead(request) ? new Promise(() => {}) : undefined),
+      });
+      await waitFor(() => expect(status()).toHaveTextContent('is answering'));
+      isSlow = true;
+      shop.reply(visitor, 'Shall I place this order?');
+      await waitFor(() => expect(status()).not.toHaveTextContent('is answering'));
+      await user.type(field(), 'yes{Enter}');
+      expect(status()).toHaveTextContent(NOT_YET);
+    });
+
+    it('says so, too, when an older turn had failed and this one has as well', async () => {
+      let isDown = false;
+      const { user, shop, visitor } = await openChat({
+        before: (shop, visitor) => {
+          shop.say(visitor, 'user', 'one');
+          shop.fail(visitor);
+        },
+        intercept: () => (request) => (isDown && isRead(request) ? lostConnection() : undefined),
+      });
+      await waitFor(() => expect(status()).toHaveTextContent('No answer came'));
+      isDown = true;
+      visitor.turn = 'thinking'; // asked in another tab
+      await waitFor(() => expect(status()).toHaveTextContent('is answering'));
+      shop.fail(visitor);
+      await waitFor(() => expect(status()).not.toHaveTextContent('is answering'));
+      await user.type(field(), 'two{Enter}');
+      expect(status()).toHaveTextContent(NOT_YET);
+      expect(status()).not.toHaveTextContent('No answer came');
     });
 
     // Nothing but the answer to that request says that a turn has begun: no reading comes after it.
