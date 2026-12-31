@@ -638,7 +638,7 @@ class MeasuredTests(TallyCase):
     def test_extra_messages_by_the_shops_question_before_them(self):
         texts = tally.TEXTS["en"]
         for question, name in ((texts["ask_order"], "ask_order"), ("Delivery address: 1 A St\n" + texts["ask_order"], "ask_order"),
-                               (texts["ask_add"].format(name="Smart Home Hub"), "ask_add"),
+                               (texts["ask_add"].format(quantity=2, name="Smart Home Hub"), "ask_add"),
                                (texts["ask_again"].format(have=1, name="Smart Home Hub", quantity=2), "ask_again"),
                                (texts["ask_how_many"].format(name="Smart Home Hub"), "ask_how_many"),
                                ("Shall I add 1 × Smart Home Hub and 1 × Webcam HD 1080p to your cart?", "ask_add"),

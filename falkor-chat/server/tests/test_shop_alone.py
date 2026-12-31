@@ -54,7 +54,18 @@ RECEIPT_MOUSE = f"Order placed:\n{LINES_MOUSE}\nDelivery address: {ADDRESS}\n{TH
 PAGE_MOUSE = "Wireless Mouse Pro: $29.99"
 
 
+def named(product_id, quantity=None):
+    more = {} if quantity is None else {"quantity": quantity}
+    return {"productId": product_id, **more}
+
+
 def post(text="", about=None, ask=None, products=None):
+    """`products`: ids, or `(id, quantity)`, or what else the agent may write. An id alone means
+    1 with `add`, as an agent has to say it."""
+    if isinstance(products, list):
+        products = [named(*p) if isinstance(p, tuple) else
+                    named(p, 1 if ask == "add" else None) if isinstance(p, str) else p
+                    for p in products]
     declared = {"about": about, "ask": ask, "askProducts": products}
     return [("post_message", {"text": text, **{k: v for k, v in declared.items()
                                                if v is not None}})]
@@ -628,16 +639,35 @@ def test_the_model_is_told_to_name_every_product(shop):
     [message] = shop.policy.schemas(None, [
         build_builtin_registry(shop.services, agent_id=graph.AGENT).schema("post_message")])
     told = message["function"]["parameters"]["properties"]
-    assert "every product" in told["askProducts"]["description"]
-    assert "whether to add one of each product in" in told["ask"]["description"]
+    assert "every product" in told["askProducts"]["description"].casefold()
+    assert "whether to add the products in" in told["ask"]["description"]
     assert "how many of each product in" in told["ask"]["description"]
     assert "offers to add one or more products" in (
         SALESPERSON_DEF["steps"][0]["config"]["systemPrompt"])
 
 
-@pytest.mark.parametrize("products", [[WEBCAM, WATCH], [WEBCAM, "no-such"], [], None, "x"])
+def test_the_model_is_told_to_say_how_many(shop):
+    [message] = shop.policy.schemas(None, [
+        build_builtin_registry(shop.services, agent_id=graph.AGENT).schema("post_message")])
+    told = message["function"]["parameters"]["properties"]
+    item = told["askProducts"]["items"]
+    assert item["properties"]["quantity"] == {"type": "integer", "minimum": 1}
+    assert item["required"] == ["productId"]
+    prompt = SALESPERSON_DEF["steps"][0]["config"]["systemPrompt"]
+    for words in (told["askProducts"]["description"], prompt):
+        assert "quantity" in words and "1 if they named none" in words
+    assert "one of each" not in json.dumps(told) + prompt
+    # an offer without a number named is of 1; the older rule is for changes of the cart
+    assert prompt.count("assume a quantity") == 1
+    assert "Never assume a quantity when you add or remove an item." in prompt
+
+
+@pytest.mark.parametrize("products", [
+    [named(WEBCAM, 2), named(WATCH, 1)], [named(WEBCAM, 1), named("no-such", 3)],
+    [named(WEBCAM)], [WEBCAM], [], None, "x"])
 def test_the_record_keeps_the_products_that_the_agent_declared(shop, products):
-    shop.say("x", post("Good.", "product", "add", products))
+    arguments = {"text": "Good.", "about": "product", "ask": "add", "askProducts": products}
+    shop.say("x", [("post_message", arguments)])
     [check] = _checks(shop)
     assert (check["about"], check["ask"], check["askProducts"]) == ("product", "add", products)
 
@@ -671,6 +701,23 @@ SEVERAL = {
         "{K}, {M} and {P}: how many of each would you like?",
         "{K}, {M} e {P}: quantas unidades de cada produto você quer?",
         "{K}, {M} y {P}: ¿cuántas unidades quieres de cada producto?")),
+    "numbers": ("add", [(KEYBOARD, 2), (HUB, 1), (SSD, 12)], (
+        "Shall I add 2 × {K}, 1 × {H} and 12 × {S} to your cart?",
+        "Adiciono 2 × {K}, 1 × {H} e 12 × {S} ao seu carrinho?",
+        "¿Agrego 2 × {K}, 1 × {H} y 12 × {S} a tu carrito?")),
+    "a number for one": ("add", [(KEYBOARD, 2)], (
+        "Shall I add 2 × {K} to your cart?", "Adiciono 2 × {K} ao seu carrinho?",
+        "¿Agrego 2 × {K} a tu carrito?")),
+    "numbers, some in the cart": ("add", [(PAD, 4), (KEYBOARD, 2), (MOUSE, 1)], (
+        "You already have 3 × {P} and 2 × {M}. "
+        "Shall I add 4 more × {P}, 2 × {K} and 1 more × {M} to your cart?",
+        "Você já tem 3 × {P} e 2 × {M}. "
+        "Adiciono mais 4 × {P}, 2 × {K} e mais 1 × {M} ao seu carrinho?",
+        "Ya tienes 3 × {P} y 2 × {M}. "
+        "¿Agrego 4 × {P} más, 2 × {K} y 1 × {M} más a tu carrito?")),
+    "a number for one in the cart": ("add", [(MOUSE, 3)], (
+        "You already have 2 × {M}. Add 3 more?", "Você já tem 2 × {M}. Adiciono mais 3?",
+        "Ya tienes 2 × {M}. ¿Agrego 3 más?")),
     "the same twice": ("add", [HUB, HUB, "no-such"], (
         "Shall I add 1 × {H} to your cart?", "Adiciono 1 × {H} ao seu carrinho?",
         "¿Agrego 1 × {H} a tu carrito?")),
@@ -691,7 +738,8 @@ def test_the_shops_question_names_every_product(catalogue, checks, language, cas
     # what the answer may add although it was in the cart, and nothing else that is there
     agreed = {MOUSE: 2, PAD: 3}
     for product_id in (MOUSE, PAD):
-        agreed[product_id] += product_id in products
+        agreed[product_id] += product_id in [p[0] if isinstance(p, tuple) else p
+                                             for p in products]
     shop.say("ok", [*add(MOUSE), *add(PAD)])
     assert shop.cart == agreed
 
@@ -711,14 +759,19 @@ HELD = {
         "Shall I add 4 more × {P}, 1 × {K} and 1 × {H} to your cart?",
         "Você já tem 3 × {P}. Adiciono mais 4 × {P}, 1 × {K} e 1 × {H} ao seu carrinho?",
         "Ya tienes 3 × {P}. ¿Agrego 4 × {P} más, 1 × {K} y 1 × {H} a tu carrito?")),
-    "one, offered with others": ([(PAD, 4)], [KEYBOARD, PAD, MOUSE], (
+    "one, offered with others": ([(PAD, 1)], [KEYBOARD, (PAD, 4), MOUSE], (
         "You already have 3 × {P} and 2 × {M}. "
         "Shall I add 1 × {K}, 4 more × {P} and 1 more × {M} to your cart?",
         "Você já tem 3 × {P} e 2 × {M}. "
         "Adiciono 1 × {K}, mais 4 × {P} e mais 1 × {M} ao seu carrinho?",
         "Ya tienes 3 × {P} y 2 × {M}. "
         "¿Agrego 1 × {K}, 4 × {P} más y 1 × {M} más a tu carrito?")),
-    "one, and it alone offered": ([(PAD, 4)], [PAD], (
+    "one, others offered in other numbers": ([(PAD, 4)], [(KEYBOARD, 2), (HUB, 3)], (
+        "You already have 3 × {P}. "
+        "Shall I add 4 more × {P}, 2 × {K} and 3 × {H} to your cart?",
+        "Você já tem 3 × {P}. Adiciono mais 4 × {P}, 2 × {K} e 3 × {H} ao seu carrinho?",
+        "Ya tienes 3 × {P}. ¿Agrego 4 × {P} más, 2 × {K} y 3 × {H} a tu carrito?")),
+    "one, and it alone offered": ([(PAD, 2)], [(PAD, 4)], (
         "You already have 3 × {P}. Add 4 more?", "Você já tem 3 × {P}. Adiciono mais 4?",
         "Ya tienes 3 × {P}. ¿Agrego 4 más?")),
 }
@@ -737,7 +790,7 @@ def test_one_question_covers_every_held_addition_and_offer_and_a_yes_adds_all(
                     *([post("", None, "add", offered)] if offered else []))
     assert text.split("\n\n")[-1] == question and shop.cart == {MOUSE: 2, PAD: 3}
     assert shop.record.of("reply")[-1]["question"] == question
-    wanted = {**dict.fromkeys(offered or [], 1), **dict(held)}
+    wanted = {**dict(held), **dict(p if isinstance(p, tuple) else (p, 1) for p in offered or [])}
     shop.say("ok", [call for item in wanted.items() for call in add(*item)])
     assert shop.cart == {product_id: {MOUSE: 2, PAD: 3}.get(product_id, 0)
                          + wanted.get(product_id, 0) for product_id in {MOUSE, PAD, *wanted}}
@@ -786,11 +839,21 @@ def test_the_last_of_two_held_calls_for_a_product_counts(shop):
     assert shop.say("x", add(MOUSE, 2), add(MOUSE, 3)).endswith("Add 3 more?")
 
 
+def test_an_addition_held_after_the_offer_brings_the_later_number(shop):
+    """What the agent said last counts, whichever way it said it."""
+    shop.click(MOUSE, 2)
+    first, second = shop.turn("x", post("Good.", None, "add", [(MOUSE, 2), (HUB, 5)]),
+                              add(MOUSE, 3))
+    assert first.endswith(f"add 2 more × {NAMES[MOUSE]} and 5 × {NAMES[HUB]} to your cart?")
+    assert second.endswith(f"add 3 more × {NAMES[MOUSE]} and 5 × {NAMES[HUB]} to your cart?")
+
+
 def test_beside_another_change_only_what_the_agent_offers_is_asked(shop):
-    """A held addition alone is not asked about then, but its quantity counts in the offer."""
+    """A held addition alone is not asked about then."""
     shop.click(MOUSE)
     shop.click(PAD)
-    text = shop.say("x", [*add(MOUSE, 2), *add(PAD), *add(HUB)], post("", None, "add", [MOUSE]))
+    text = shop.say("x", [*add(MOUSE), *add(PAD), *add(HUB)],
+                    post("", None, "add", [(MOUSE, 2)]))
     assert text.endswith(f"You already have 1 × {NAME[MOUSE]}. Add 2 more?")
 
 
@@ -818,12 +881,257 @@ def test_a_product_among_several_is_known_by_its_whole_name(language, name, plac
     products = [{"productId": "a", "name": "Wireless Mouse Pro"},
                 {"productId": "b", "name": "Smart Home Hub"}]
     products.insert(place, {"productId": "it", "name": name})
-    for question in (shop_replies.add_question(products, cart, language),
+    numbers = {"it": 2, "a": 3, "b": 1}
+    for question in (shop_replies.add_question(products, numbers, cart, language),
                      shop_replies.how_many_question([p["name"] for p in products], language)):
         def asked_about(text):
             return shop_turn.ShopTurnPolicy._asked_about(cart, text, "yes")
         assert asked_about(question) == asked_about(f"It is good.\n\n{question}") == {"it"}
         assert asked_about(f"{question}\n\nIt is good.") == set()
+
+
+# ── how many: the agent says it with every offer ─────────────────────────────
+
+HEADPHONES = "noise-cancelling-headphones-x3"
+PAID = {    # two chats of the paid run: the shop offered 1
+    "en": (HEADPHONES, "Add 2 Noise Cancelling Headphones X3.", "Yes, exactly that, please.",
+           "Shall I add 2 × Noise Cancelling Headphones X3 to your cart?"),
+    "pt-BR": (WEBCAM, "Adicione 2 Webcam HD 1080p ao meu carrinho.",
+              "Sim, exatamente isso, por favor.",
+              "Adiciono 2 × Webcam HD 1080p ao seu carrinho?"),
+    "es": (PAD, "Agrega 2 Gaming Mouse Pad XL a mi carrito.", "Sí, exactamente eso, por favor.",
+           "¿Agrego 2 × Gaming Mouse Pad XL a tu carrito?"),
+}
+
+
+@pytest.mark.parametrize("language", PAID)
+def test_the_shop_offers_as_many_as_the_customer_asked_for(catalogue, checks, language):
+    shop = Shop(catalogue, checks, language)
+    product, wish, yes, question = PAID[language]
+    text = shop.say(wish, lookup(product), post("", "product", "add", [(product, 2)]))
+    assert text.endswith(f"\n\n{question}") and shop.rows[-1]["agentText"] == question
+    assert _checks(shop)[-1]["askProducts"] == [named(product, 2)]
+    shop.say(yes, add(product, 2))
+    assert any(question in str(m["content"]) for m in shop.model.requests[0])
+    assert shop.cart == {product: 2}
+
+
+NO_NUMBERS = [None, 0, -1, 1.5, 2.0, "2", True, [2]]
+ROWS_OF_AN_OFFER = {"the agent's": (None, []), "declared": ("cart_order_address", []),
+                    "looked": (None, [VIEW])}
+
+
+@pytest.mark.parametrize("row", ROWS_OF_AN_OFFER)
+@pytest.mark.parametrize("number", NO_NUMBERS)
+def test_an_offer_without_a_right_number_goes_back_to_the_agent(shop, number, row):
+    about, calls = ROWS_OF_AN_OFFER[row]
+    wrong = post("Good.", about, "add", [(HUB, 3), named(KEYBOARD, number)])
+    text = shop.say("x", *calls, wrong, post("Good.", about, "add", [(HUB, 3), (KEYBOARD, 2)]))
+    assert text.endswith(f"Shall I add 3 × {NAMES[HUB]} and 2 × {NAMES[KEYBOARD]} to your cart?")
+    told = shop.told(len(calls) + 1)
+    assert told.startswith("Not sent.") and NAMES[KEYBOARD] in told and "`quantity`" in told
+    assert NAMES[HUB] not in told
+    first, second = _checks(shop)
+    assert [(f["check"], f["found"]) for f in first["faults"]] == [("quantity", NAMES[KEYBOARD])]
+    assert first["rewrite"] == "Good." and second["rewrite"] is None and second["faults"] == []
+    assert first["leftOut"] is first["cutEnd"] is None
+
+
+@pytest.mark.parametrize("number", NO_NUMBERS[1:])
+def test_an_offer_takes_the_numbers_that_an_addition_takes(shop, number):
+    arguments = {"productId": HUB, "quantity": number}
+    shop.say("x", [*lookup(HUB), ("add_to_cart", arguments)])
+    assert shop.cart == {}
+
+
+@pytest.mark.parametrize("number", [1, 20, 21, 1000])
+def test_an_addition_has_no_highest_number_and_so_has_an_offer(shop, number):
+    assert shop.say("x", post("", None, "add", [(HUB, number)])
+                    ) == f"Shall I add {number} × {NAMES[HUB]} to your cart?"
+    shop.say("yes", add(HUB, number))
+    assert shop.cart == {HUB: number}
+
+
+def test_an_id_alone_has_no_number(shop):
+    """The form of `askProducts` before it had numbers."""
+    old = [("post_message", {"text": "", "ask": "add", "askProducts": [HUB]})]
+    assert shop.say("x", old, post("", None, "add", [HUB])).startswith("Shall I add 1 ×")
+    assert _checks(shop)[0]["faults"]
+
+
+HOW_MANY_BOTH = f"{NAMES[HUB]} and {NAMES[KEYBOARD]}: how many of each would you like?"
+
+
+@pytest.mark.parametrize("about", ["cart_order_address", None])
+@pytest.mark.parametrize("then", ["wrong again", "silent", "words alone", "no call left"])
+def test_without_a_number_in_the_end_the_shop_asks_how_many(shop, about, then):
+    wrong = post("Good.", about, "add", [(HUB, 3), (KEYBOARD, 0)])
+    steps, options = {
+        "wrong again": ([wrong, wrong], {}), "silent": ([wrong, Plain("")], {}),
+        "words alone": ([wrong, post("Good.", about)], {}),
+        "no call left": ([wrong], {"max_iterations": 1})}[then]
+    text = shop.say("x", *steps, **options)
+    assert text == (HOW_MANY_BOTH if about else f"Good.\n\n{HOW_MANY_BOTH}")
+    told = [m for m in shop.model.requests[-1] if str(m["content"]).startswith("Not sent.")]
+    assert len(told) == (then != "no call left")        # one rewrite in a turn
+    shop.say("3 and 2", [*add(HUB, 3), *add(KEYBOARD, 2)])
+    assert shop.cart == {HUB: 3, KEYBOARD: 2}
+
+
+def test_an_addition_instead_of_the_number_settles_the_offer(shop):
+    text = shop.say("a hub", post("Good.", None, "add", [named(HUB)]), add(HUB))
+    assert text.startswith(f"Added 1 × {NAMES[HUB]}") and "how many" not in text
+
+
+def test_a_wrong_number_and_a_wrong_name_are_told_at_once(shop):
+    wrong = post("The Zebra Mouse XL is good.", "product", "add", [named(HUB)])
+    text = shop.say("x", wrong, post("It is good.", "product", "add", [(HUB, 2)]))
+    assert text == f"It is good.\n\nShall I add 2 × {NAMES[HUB]} to your cart?"
+    told = shop.told(1)
+    assert "Zebra" in told and "`quantity`" in told and "Copy product names exactly" in told
+    assert [f["check"] for f in _checks(shop)[0]["faults"]] == ["quantity", "name"]
+
+
+def test_a_wrong_number_alone_is_told_without_the_rules_for_names(shop):
+    shop.say("x", post("", None, "add", [named(HUB)]), post("", None, "add", [HUB]))
+    assert "Copy product names exactly" not in shop.told(1)
+
+
+def test_words_that_the_shop_would_answer_do_not_silence_the_message_written_again(shop):
+    wrong = post("I have added it to your cart.", "product", "add", [named(HUB)])
+    assert shop.say("x", wrong, post("It is good.", "product", "add", [HUB])) == (
+        f"It is good.\n\nShall I add 1 × {NAMES[HUB]} to your cart?")
+
+
+@pytest.mark.parametrize("products", [[(HUB, 0), (KEYBOARD, "x")], [HUB, (KEYBOARD, 7)]])
+@pytest.mark.parametrize(("ask", "question"), [
+    ("how_many", HOW_MANY_BOTH), ("which", f"Do you mean {NAMES[HUB]} or {NAMES[KEYBOARD]}?")])
+def test_a_number_does_not_matter_where_the_question_says_none(shop, ask, question, products):
+    assert shop.say("x", post("", None, ask, products)) == question
+    assert _checks(shop)[0]["faults"] == []
+
+
+def test_words_left_out_are_recorded_for_a_message_only_if_none_was_written_after_it(shop):
+    wrong = post(OFFER, "product", "add", [named(HUB)])
+    shop.say("x", wrong, post("It is good.", "product", "add", [HUB]))
+    assert [(c["leftOut"], c["cutEnd"]) for c in _checks(shop)] == [(None, None)] * 2
+    shop.say("x", wrong, Plain(""))
+    assert (_checks(shop)[-1]["leftOut"], _checks(shop)[-1]["rewrite"]) == (OFFER, "")
+
+
+def test_two_numbers_for_one_product_are_wrong(shop):
+    text = shop.say("x", post("", None, "add", [(HUB, 1), (HUB, 2)]), post("", None, "add", [
+        (HUB, 2), (HUB, 2)]))
+    assert text == f"Shall I add 2 × {NAMES[HUB]} to your cart?" and _checks(shop)[0]["faults"]
+
+
+def test_a_product_that_the_shop_does_not_have_needs_no_number(shop):
+    assert shop.say("x", post("", None, "add", [named("no-such"), HUB])
+                    ) == f"Shall I add 1 × {NAMES[HUB]} to your cart?"
+
+
+def test_a_held_addition_is_asked_about_when_the_offer_never_got_a_number(shop):
+    shop.click(MOUSE)
+    wrong = post("", None, "add", [named(MOUSE), named(HUB)])
+    assert shop.say("x", add(MOUSE, 2), wrong, wrong).endswith(
+        f"You already have 1 × {NAMES[MOUSE]}. Add 2 more?")
+
+
+def _offer(*products):
+    return post("", None, "add", list(products))
+
+
+@pytest.mark.parametrize(("steps", "more"), [
+    ([add(MOUSE)], 1),
+    ([_offer((MOUSE, 2)), add(MOUSE)], 2),
+    ([_offer((MOUSE, 2)), add(MOUSE), _offer(HUB)], 2),
+    ([_offer((MOUSE, 2)), _offer(HUB), add(MOUSE)], 2),
+    ([_offer((MOUSE, 2)), _offer(named(MOUSE)), add(MOUSE)], 2),
+    ([add(MOUSE, 3), add(MOUSE)], 3),
+    ([add(MOUSE, 3), _offer((MOUSE, 2)), add(MOUSE)], 2),
+    ([_offer((MOUSE, 2)), add(MOUSE, 3), add(MOUSE)], 3),
+    ([add(MOUSE), _offer((MOUSE, 2))], 2),
+    # each number replaces the one before, and an offer goes when the next one comes
+    ([_offer((MOUSE, 2)), add(MOUSE, 3)], 3), ([add(MOUSE, 3), add(MOUSE, 4)], 4),
+    ([add(MOUSE, 3), _offer((MOUSE, 2)), _offer(HUB)], 3),
+    ([add(MOUSE, 3), _offer((MOUSE, 2)), post("", None, "how_many", [HUB])], 3)])
+def test_a_held_call_without_a_number_keeps_the_one_that_was_said(shop, steps, more):
+    shop.click(MOUSE)
+    *_, text = shop.turn("x", *steps)
+    assert (f"Add {more} more?" in text
+            or f"Shall I add {more} more × {NAMES[MOUSE]} and 1 × {NAMES[HUB]} to" in text), text
+
+
+# ── the number stands in the visitor's message ───────────────────────────────
+
+MONITOR = "27-inch-4k-monitor"
+
+
+@pytest.mark.parametrize(("message", "product", "says"), [
+    ("Add 2 Noise Cancelling Headphones X3.", HEADPHONES, 2),
+    ("Agrega 2 Gaming Mouse Pad XL a mi carrito.", PAD, 2),
+    ("adicione 3x webcam hd 1080P", WEBCAM, 3), ("2 × Webcam HD 1080p", WEBCAM, 2),
+    ("Add 2 27-inch 4K Monitors", MONITOR, 2),
+    ("1 Smartwatch Series 5 and 12 Webcam HD 1080p", WEBCAM, 12)])
+def test_another_number_than_the_visitors_is_asked_for_again_once(shop, message, product, says):
+    offer, better = (post("", None, "add", [(product, n)]) for n in (1, says))
+    question = "Shall I add {} × " + NAMES[product] + " to your cart?"
+    assert shop.say(message, offer, better) == question.format(says)
+    told = shop.told(1)
+    assert told.startswith("Not sent.") and f"{says} × {NAMES[product]}" in told
+    # the agent may know better: the same number again is its answer
+    assert shop.say(message, offer, offer) == question.format(1)
+    # and without that answer nobody knows
+    how_many = f"{NAMES[product]}: how many would you like?"
+    assert shop.say(message, offer) == how_many
+    assert shop.say(message, offer, max_iterations=1) == how_many
+    assert shop.say(message, offer, post("", None, "add", [(product, says + 5)])) == how_many
+
+
+@pytest.mark.parametrize(("message", "product"), [
+    ("Add 1 27-inch 4K Monitor", MONITOR), ("Add the 27-inch 4K Monitor", MONITOR),
+    ("Add a Mechanical Keyboard K200", KEYBOARD), ("a K200", KEYBOARD),
+    ("Add a Portable SSD 1TB", SSD), ("for under $50 Webcam HD 1080p", WEBCAM),
+    ("for under $ 50 Webcam HD 1080p", WEBCAM), ("under 49.90 Webcam HD 1080p", WEBCAM),
+    ("a webcam for under $50", WEBCAM), ("one more Webcam HD 1080p", WEBCAM),
+    ("Smartwatch Series 5 Webcam HD 1080p", WEBCAM), ("Portable SSD 1TB Webcam HD 1080p", WEBCAM),
+    ("I have 2 dogs. Add a Webcam HD 1080p", WEBCAM), ("number 2, Webcam HD 1080p", WEBCAM),
+    ("2 Smart Home Hub and a Webcam HD 1080p", WEBCAM), ("the PS5 Webcam HD 1080p", WEBCAM),
+    ("2 Webcam HD 1080p, no, 1 Webcam HD 1080p", WEBCAM), ("USB-C Hub 7-in-1", "usb-c-hub-7-in-1"),
+    ("-2 Webcam HD 1080p", WEBCAM)])
+def test_other_numbers_in_the_message_are_no_quantity(shop, message, product):
+    assert shop.say(message, post("", None, "add", [product])).endswith(
+        f"Shall I add 1 × {NAMES[product]} to your cart?")
+    assert len(_checks(shop)) == 1
+
+
+def test_a_number_for_what_is_in_the_cart_may_be_the_total(shop):
+    shop.click(MOUSE)
+    assert shop.say("I want 3 Wireless Mouse Pro in total.", post("", None, "add", [(MOUSE, 2)])
+                    ).endswith("Add 2 more?")
+    assert len(_checks(shop)) == 1
+
+
+def test_a_missing_number_that_the_message_has_is_named(shop):
+    shop.say("Add 2 Webcam HD 1080p", post("", None, "add", [named(WEBCAM)]),
+             post("", None, "add", [(WEBCAM, 2)]))
+    assert f"2 × {NAMES[WEBCAM]}" in shop.told(1)
+
+
+@pytest.mark.parametrize(("message", "written"), [
+    ("Add 2 Webcam HD 1080p. Sorry, make it 3.", f"2 × {NAMES[WEBCAM]}"),
+    ("4 Webcam HD 1080p? No, 2 Webcam HD 1080p. Sorry, make it 3.",
+     f"2 × {NAMES[WEBCAM]} and 4 × {NAMES[WEBCAM]}")])
+def test_the_agent_is_told_every_number_and_that_a_later_word_may_correct_it(
+        shop, message, written):
+    right = _offer((WEBCAM, 3))
+    assert shop.say(message, right, right) == f"Shall I add 3 × {NAMES[WEBCAM]} to your cart?"
+    assert (f"- `askProducts` offers 3 × {NAMES[WEBCAM]}, but the customer's message says "
+            f"{written}. Read all of it: they may have corrected themselves. Give the `quantity` "
+            "that they want in the end, also if it is 3.\n") in shop.told(1)
+    shop.say(message, _offer(named(WEBCAM)), right)
+    assert (f"1 if they named none. The customer's message says {written}. Read all of it: they "
+            "may have corrected themselves.\n") in shop.told(1)
 
 
 def test_a_yes_to_an_offer_adds_the_product(shop):

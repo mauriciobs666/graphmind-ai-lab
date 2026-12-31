@@ -507,6 +507,124 @@ class QuestionTests(unittest.TestCase):
                       f"You already have 2 × {MOUSE}. Shall I add 1 more × {MOUSE} and 1 more × {PAD} to your cart?"):
             self.assertEqual(self.check(there, there, wrong), [wrong], wrong)
 
+    # .. the numbers of an offer: those that the agent gave ..
+
+    IDS = {name: SCRIPTS.products[name]["productId"] for name in (MOUSE, KEYBOARD, PAD)}
+
+    def offer(self, *products, ask="add", rewrite=None, faults=()):
+        """A `check` line; `products`: `(name, number)`, or a name alone as in records without numbers."""
+        return {"event": "check", "ask": ask, "rewrite": rewrite, "faults": [{"check": f} for f in faults], "askProducts": [
+            self.IDS[p] if isinstance(p, str) else {"productId": self.IDS[p[0]], **({"quantity": p[1]} if p[1] else {})}
+            for p in products]}
+
+    def held(self, name, quantity=None):
+        return {**tool("add_to_cart", name, quantity, status="held"), "reason": "already in the cart"}
+
+    def numbers(self, rows, question, **held):
+        there = state(**held)
+        return differing([*rows, {**reply(), "question": question}], before=there, after=there, language="en", scripts=SCRIPTS)
+
+    def right_only(self, rows, right):
+        """Of the questions for 1 to 6 more mice, only the one for `right` is the shop's."""
+        for number in range(1, 7):
+            question = f"You already have 1 × {MOUSE}. Add {number} more?"
+            self.assertEqual(self.numbers(rows, question, mouse=1), [] if number == right else [question], (rows, number))
+
+    def test_the_question_has_the_numbers_that_the_agent_gave(self):
+        two = "Shall I add {} × " + KEYBOARD + " and {} × " + PAD + " to your cart?"
+        row = self.offer((KEYBOARD, 2), (PAD, 1))
+        for numbers, right in (((2, 1), True), ((1, 2), False), ((1, 1), False), ((2, 2), False), ((3, 1), False)):
+            question = two.format(*numbers)
+            self.assertEqual(self.numbers([row], question), [] if right else [question])
+        for more, right in ((2, True), (1, False)):
+            for question in (f"You already have 1 × {MOUSE}. Add {more} more?",
+                             f"You already have 1 × {MOUSE}. Shall I add {more} more × {MOUSE} and 3 × {KEYBOARD} to your cart?"):
+                self.assertEqual(self.numbers([self.offer((MOUSE, 2), (KEYBOARD, 3))], question, mouse=1),
+                                 [] if right else [question])
+
+    def test_the_question_has_the_number_that_the_agent_gave_last(self):
+        again = f"You already have 1 × {MOUSE}. Add {{}} more?"
+        for rows, right in (([self.held(MOUSE, 3)], 3), ([self.held(MOUSE)], 1), ([self.held(MOUSE, 3), self.held(MOUSE, 4)], 4),
+                            ([self.held(MOUSE, 3), self.offer((MOUSE, 2))], 2), ([self.offer((MOUSE, 2)), self.held(MOUSE, 3)], 3),
+                            ([self.offer((MOUSE, 2)), self.offer((MOUSE, 5))], 5),
+                            ([self.held(MOUSE, 3), self.offer((MOUSE, 5)), {**reply(), "question": again.format(5)}], 5),
+                            ([self.offer((MOUSE, 5)), self.held(MOUSE, 3), {**reply(), "question": again.format(3)}], 3),
+                            # a record without numbers
+                            ([self.held(MOUSE, 3), self.offer(MOUSE)], 3)):
+            for number in range(1, 7):
+                question = again.format(number)
+                self.assertEqual(self.numbers(rows, question, mouse=1), [] if number == right else [question], (rows, number))
+
+    def test_a_message_written_again_is_recorded_after_what_was_held_meanwhile(self):
+        """So nobody can tell from the record which of the two came last."""
+        rows = [self.held(MOUSE, 3), self.offer((MOUSE, 2), rewrite="It is good.")]
+        for number, right in ((3, True), (2, True), (1, False)):
+            question = f"You already have 1 × {MOUSE}. Add {number} more?"
+            self.assertEqual(self.numbers(rows, question, mouse=1), [] if right else [question])
+
+    def test_a_held_number_counts_when_the_offer_never_got_its_own(self):
+        wrong = (self.offer((MOUSE, None)), self.offer((MOUSE, 2), (KEYBOARD, None), faults=["quantity"]))
+        for first in ([], [{**wrong[1], "rewrite": "Good."}]):
+            for rows in ([self.held(MOUSE, 3), *first, wrong[1]], [*first, self.held(MOUSE, 3), wrong[1]]):
+                self.right_only(rows, 3)
+        self.right_only([self.held(MOUSE), wrong[1]], 1)
+        self.right_only([self.held(MOUSE, 3), {**wrong[0], "faults": [{"check": "quantity"}]}], 3)
+
+    def test_an_offer_takes_the_place_of_the_one_before(self):
+        others = (self.offer((KEYBOARD, 1)), self.offer((KEYBOARD, 1), faults=["quantity"]),
+                  self.offer((KEYBOARD, None), ask="how_many"), self.offer((KEYBOARD, None), ask="which"),
+                  self.offer(ask="address"))
+        for other in others:
+            self.right_only([self.held(MOUSE, 3), self.offer((MOUSE, 2)), other], 3)
+            # held by nobody, the older offer is no longer asked about, with any number
+            self.right_only([self.offer((MOUSE, 2)), other], None)
+            question = f"Shall I add 1 × {PAD} to your cart?"
+            self.assertEqual(self.numbers([self.offer((PAD, 1)), other], question), [question])
+        for other in (self.offer((KEYBOARD, 1), ask=None), {**self.offer(), "askProducts": [{"productId": "no-such"}]}):
+            self.right_only([self.held(MOUSE, 3), self.offer((MOUSE, 2)), other], 2)
+
+    def test_a_held_call_without_a_number_keeps_the_one_that_was_said(self):
+        two, hub = self.offer((MOUSE, 2)), self.offer((KEYBOARD, 1))
+        wrong = self.offer((MOUSE, None), faults=["quantity"])
+        for rows, right in (([two, self.held(MOUSE)], 2), ([two, self.held(MOUSE), hub], 2), ([two, hub, self.held(MOUSE)], 2),
+                            ([two, wrong, self.held(MOUSE)], 2), ([two, self.held(MOUSE), {**wrong, "rewrite": ""}], 2),
+                            ([self.held(MOUSE, 3), self.held(MOUSE)], 3), ([self.held(MOUSE, 3), two, self.held(MOUSE)], 2),
+                            ([two, self.held(MOUSE, 3), self.held(MOUSE)], 3), ([self.held(MOUSE), two], 2),
+                            ([two, {**reply(), "question": f"You already have 1 × {MOUSE}. Add 2 more?"}, self.held(MOUSE)], 2)):
+            self.right_only(rows, right)
+
+    def test_the_number_of_a_message_written_again_may_be_that_of_a_held_call_before_or_after_it(self):
+        """The shop has 2 for the held call if the offer came first, else 1; then another offer came."""
+        rows = [self.held(MOUSE), self.offer((MOUSE, 2), rewrite="It is good."), self.offer((KEYBOARD, 1))]
+        for number, right in ((1, True), (2, True), (3, False)):
+            question = f"You already have 1 × {MOUSE}. Add {number} more?"
+            self.assertEqual(self.numbers(rows, question, mouse=1), [] if right else [question])
+
+    def test_an_offer_without_a_right_number_makes_no_question(self):
+        question = f"Shall I add 1 × {KEYBOARD} to your cart?"
+        for row in (self.offer((KEYBOARD, None)), self.offer((KEYBOARD, 1), faults=["quantity"]),
+                    self.offer(KEYBOARD, faults=["quantity"])):
+            self.assertEqual(self.numbers([row], question), [question])
+            self.assertEqual(self.numbers([row, self.offer((KEYBOARD, 1))], question), [])
+        self.assertEqual(self.numbers([self.offer((KEYBOARD, 1), faults=["name"])], question), [])
+
+    def test_in_a_record_without_numbers_an_offer_is_one_of_each(self):
+        for rows in ([], [self.offer(KEYBOARD)], [{"event": "check", "ask": "add", "rewrite": None, "faults": []}]):
+            for number in (1, 2):
+                question = f"Shall I add {number} × {KEYBOARD} to your cart?"
+                self.assertEqual(self.numbers(rows, question), [] if number == 1 else [question])
+
+    def test_a_held_call_counts_up_to_the_next_reply_only(self):
+        again = f"You already have 1 × {MOUSE}. Add {{}} more?"
+        rows = [self.held(MOUSE, 3), {**reply(), "question": again.format(3)}, self.offer(MOUSE)]       # without numbers
+        self.assertEqual(self.numbers(rows, again.format(1), mouse=1), [])
+
+    def test_what_the_agent_declared_may_be_anything(self):
+        question = f"Shall I add 1 × {KEYBOARD} to your cart?"
+        for products in (None, 7, "x", {}, [7], [None], [{}], [{"productId": ["x"], "quantity": 2}], [{"productId": "no-such"}]):
+            row = {**self.offer(), "askProducts": products}
+            self.assertEqual(self.numbers([row], question), [], products)
+
     def test_an_offer_is_right_if_the_product_may_have_come_by_a_click_after_it(self):
         empty, there = state(), state(mouse=1)
         offer = f"Shall I add 1 × {MOUSE} and 1 × {KEYBOARD} to your cart?"
@@ -518,8 +636,15 @@ class QuestionTests(unittest.TestCase):
 
     def test_the_question_how_many_in_each_language_and_with_marks_in_the_name(self):
         there = state(mouse=2)
-        odd = 'Cable: 2 m, the "Pro" one'
+        odd = 'Cable (2 m), the "Pro" one'
         with mock.patch.dict(SCRIPTS.products, {odd: {"productId": "odd", "price": 1}}):
+            offer = f"You already have 2 × {MOUSE}. Shall I add 1 more × {MOUSE} and 3 × {odd} to your cart?"
+            for number, right in ((3, True), (1, False)):
+                row = {**self.offer((MOUSE, 1)), "askProducts": [
+                    {"productId": self.IDS[MOUSE], "quantity": 1}, {"productId": "odd", "quantity": number}]}
+                self.assertEqual(self.numbers([row], offer, mouse=2), [] if right else [offer])
+            self.assertEqual(self.numbers([], f"You already have 2 × {MOUSE} and 1 × {odd}. Shall I add 1 more × {MOUSE} and "
+                                              f"3 more × {odd} to your cart?", mouse=2) != [], True)
             for language, words in (("en", "how many would you like?"), ("pt-BR", "quantas unidades você quer?"),
                                     ("es", "¿cuántas unidades quieres?")):
                 def check(question, language=language):
@@ -538,10 +663,12 @@ class QuestionTests(unittest.TestCase):
                 cart = {"items": [{"productId": name, "quantity": n} for name, n in held.items()]}
                 there = {"cart": SCRIPTS.cart(held), "address": None, "orders": []}
                 for size in (2, 3):
-                    for question in (shop.add_question(products[:size], cart, language),
-                                     shop.add_question(products[:size], cart, language, {MOUSE: 3, PAD: 12}),
-                                     shop.how_many_question([p["name"] for p in products[:size]], language)):
-                        self.assertEqual(differing([{**reply(), "question": question}], before=there, after=there,
+                    for numbers in ({MOUSE: 1, KEYBOARD: 1, PAD: 1}, {MOUSE: 3, KEYBOARD: 2, PAD: 12}, None):
+                        names = [p["name"] for p in products[:size]]
+                        question = (shop.add_question(products[:size], numbers, cart, language) if numbers
+                                    else shop.how_many_question(names, language))
+                        rows = [self.offer(*((name, numbers[name]) for name in names))] if numbers else []
+                        self.assertEqual(differing([*rows, {**reply(), "question": question}], before=there, after=there,
                                                    language=language, scripts=SCRIPTS), [], question)
 
 

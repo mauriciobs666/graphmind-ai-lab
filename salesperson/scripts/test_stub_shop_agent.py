@@ -212,8 +212,10 @@ class DeclarationTests(unittest.TestCase):
         ids = [SCRIPTS.products[name]["productId"] for name in ("Wireless Mouse Pro", "Gaming Mouse Pad XL")]
         extra = stub_shop_agent.EXTRA
         self.assertEqual({k: v for k, v in self.last(stub_shop_agent.WHICH, extra)[1].items() if k != "text"},
-                         {"about": "product", "ask": "which", "askProducts": ids})
-        self.assertEqual(self.last(stub_shop_agent.OFFER, extra)[1]["ask"], "add")
+                         {"about": "product", "ask": "which", "askProducts": [{"productId": i} for i in ids]})
+        offer = self.last(stub_shop_agent.OFFER, extra)[1]
+        self.assertEqual((offer["ask"], offer["askProducts"]), ("add", [
+            {"productId": SCRIPTS.products["Bluetooth Speaker Mini"]["productId"], "quantity": 2}]))
 
     def test_the_trial(self):
         """What it does with the 15 messages, in each language."""
@@ -239,7 +241,7 @@ class DeclarationTests(unittest.TestCase):
                         self.assertEqual(calls, [("save_profile", {"deliveryAddress": text}),
                                                  *([("place_order", {})] if expect["orders"] else [])])
                     if expect["ask"] == "which":
-                        self.assertEqual(said[0]["askProducts"], [ids[name] for name in one["products"]])
+                        self.assertEqual(said[0]["askProducts"], [{"productId": ids[name]} for name in one["products"]])
 
     def test_the_trials_questions_on_the_shops_rules_are_answered_with_the_rule(self):
         talks = json.loads(stub_shop_agent.TRIAL_FILE.read_text(encoding="utf-8"))["conversations"]

@@ -87,14 +87,19 @@ _DECLARATIONS = {
         "type": "string", "enum": ["add", "which", "how_many", "address"],
         "description": (
             "A question the shop asks below the message in its own words, so do not write it "
-            "in `text`. `add`: whether to add one of each product in `askProducts` to the cart. "
+            "in `text`. `add`: whether to add the products in `askProducts` to the cart. "
             "`which`: which of the products in `askProducts` the customer means. `how_many`: "
             "how many of each product in `askProducts`. `address`: which new delivery address "
             "to save. When there is nothing else to say, `text` is `\"\"`."),
     },
     "askProducts": {
-        "type": "array", "items": {"type": "string"},
-        "description": "The `productId` of every product that `ask` is about.",
+        "type": "array", "items": {
+            "type": "object", "required": ["productId"],
+            "properties": {"productId": {"type": "string"},
+                           "quantity": {"type": "integer", "minimum": 1}}},
+        "description": (
+            "Every product that `ask` is about. With `add`, each needs a `quantity`: how many to "
+            "add, as the customer asked, 1 if they named none."),
     },
 }
 
@@ -153,10 +158,21 @@ _FIGURE_ALONE = (
 _REWRITE = (
     "Not sent. This is the shop's automatic check, not the customer. The customer has not seen "
     "your message. What is wrong in it:\n{faults}\n"
-    "Write the whole message again without these mistakes. Copy product names exactly from the "
-    "catalog, and use only prices that the tools returned. The shop already shows names and "
-    "prices above your words, so you can say \"it\" instead."
+    "Write the whole message again without these mistakes."
 )
+_REWRITE_WORDS = (
+    " Copy product names exactly from the catalog, and use only prices that the tools returned. "
+    "The shop already shows names and prices above your words, so you can say \"it\" instead."
+)
+_NO_NUMBER = (
+    "`askProducts` needs a `quantity` for {name}, a whole number of 1 or more: how many to add, "
+    "as the customer asked, 1 if they named none.")
+_THEY_WROTE = (
+    " The customer's message says {written}. Read all of it: they may have corrected themselves.")
+_OTHER_NUMBER = (
+    "`askProducts` offers {quantity} × {name}, but the customer's message says {written}. Read all "
+    "of it: they may have corrected themselves. Give the `quantity` that they want in the end, "
+    "also if it is {quantity}.")
 
 # ── reading the agent's words ────────────────────────────────────────────────
 
@@ -165,6 +181,8 @@ _MARKS = re.compile(r"[*_`~]+")
 _LIST_MARK = re.compile(r"^\s*(?:[-+•‣–—>]|\d{1,2}[.)])\s+")
 # The kinds of fault that the agent may correct; a sentence with another one is left out.
 _REWRITABLE = frozenset({"name", "amount"})
+#: The kind of a fault in the numbers of `askProducts`; it has no sentence.
+_QUANTITY = "quantity"
 # Those that make the statement untrue, and with it a short answer before it ("Yes, it is!").
 _UNTRUE = frozenset({"amount", "count", "compare", "shipping"})
 _LEANS_BACK = re.compile(
@@ -173,6 +191,9 @@ _LEANS_BACK = re.compile(
     r"|(?:isso|isto) (?:e |acontece )?porque|e porque|isso (?:quer dizer|significa)|e por isso"
     r"|(?:eso|esto) (?:es )?porque|es porque|(?:eso|esto) (?:quiere decir|significa)"
     r"|(?:y )?(?:es )?por eso)\b")
+# A number just before a product's name, and none that is a price, a part of a word or of another
+# number.
+_NUMBER_BEFORE = r"(?:(?<![\w.,$€£-])(?<![$€£] )(?P<number>[1-9]\d{0,5})(?: ?[x×])? +)?"
 _QUESTION_END = re.compile(r"\?[\s*_`~\"'”’»)\]]*$")
 
 def _tokens(text: str) -> list[str]:
@@ -293,6 +314,25 @@ def _chosen(names: list[str], answer: str) -> set[str]:
                  if place < len(names) and re.search(pattern, text)}
 
 
+def _is_quantity(value: Any) -> bool:
+    """Whether the agent can add so many: the one rule for `add_to_cart` and for an offer. There
+    is no highest number."""
+    return type(value) is int and value >= 1
+
+
+def _asked_products(value: Any) -> dict[str, set[Any]]:
+    """The product ids in `askProducts`, in their order, each with the right numbers given for it.
+    None is among them for a wrong or missing one."""
+    found: dict[str, set[Any]] = {}
+    for item in value if isinstance(value, list) else [value]:
+        item = {"productId": item} if isinstance(item, str) else item
+        if isinstance(item, dict) and isinstance(item.get("productId"), str):
+            quantity = item.get("quantity")
+            found.setdefault(item["productId"], set()).add(
+                quantity if _is_quantity(quantity) else None)
+    return found
+
+
 def _json(result: str) -> dict[str, Any]:
     """A tool's JSON answer, or `{}` for one in words."""
     try:
@@ -355,6 +395,8 @@ class _Ask:
 
     kind: Literal["add", "which", "how_many", "address"]
     products: list[dict[str, Any]]
+    #: How many of each to add, by product; only with `add`.
+    numbers: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -434,6 +476,10 @@ class _State:
 
     ask: _Ask | None = None             # the agent's latest question that can be asked
     ask_shown: bool = False             # it is in the latest message
+    #: How many of a product the agent said last, in an offer without a fault or in a held call.
+    said_numbers: dict[str, int] = field(default_factory=dict)
+    #: Numbers of an offer that are not those of the visitor's message, once the agent was told.
+    doubted: set[tuple[str, int]] = field(default_factory=set)
 
     # what was posted
     sending: _Draft | None = None
@@ -562,7 +608,8 @@ class ShopTurnPolicy:
 
     def schemas(self, state: _State, offered: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """`post_message` with what the agent declares about its message (§3.6 d1). None of it
-        is required: refusing a message for want of it would cost a call."""
+        is required, because refusing a message for want of it would cost a call; only an offer
+        without its numbers is worth one (`_wrong_numbers`)."""
         return [_declaring(schema) if schema["function"]["name"] == "post_message" else schema
                 for schema in offered]
 
@@ -574,7 +621,7 @@ class ShopTurnPolicy:
             return self._before_order(state)
         if call.name in ("add_to_cart", "remove_from_cart"):
             quantity = call.arguments.get("quantity")
-            if quantity is not None and (type(quantity) is not int or quantity < 1):
+            if quantity is not None and not _is_quantity(quantity):
                 return Hold(_BAD_QUANTITY, "quantity")
         if call.name == "add_to_cart":
             held = self._before_add(state, call.arguments)
@@ -642,7 +689,12 @@ class ShopTurnPolicy:
                 or self._names(state, line["name"])):
             return None
         state.acted = True
-        state.ask_again[product_id] = line, arguments.get("quantity") or 1
+        # Without a number it takes none back that the agent gave; alone it means 1.
+        quantity = arguments.get("quantity") or state.said_numbers.get(product_id, 1)
+        state.said_numbers[product_id] = quantity
+        state.ask_again[product_id] = line, quantity
+        if state.ask is not None and product_id in state.ask.numbers:
+            state.ask.numbers[product_id] = quantity
         return Hold(_ALREADY_IN_CART.format(name=line["name"]), "already in the cart")
 
     def _names(self, state: _State, name: str) -> bool:
@@ -853,11 +905,14 @@ class ShopTurnPolicy:
                        ask_products=arguments.get("askProducts"))
         previous, state.rewriting = state.rewriting, None
         if previous is not None:
-            previous.cut_end = None         # nothing of that message was shown
+            previous.cut_end = previous.left_out = None     # nothing of that message was shown
             self._write_check(previous, rewrite=check.original)
-        self._declare(state, arguments)
+        can_retry = can_retry and not state.rewrite_used
+        check.faults = self._declare(state, arguments, can_retry=can_retry)
         words, check.copied = self._without_copied_labels(check.original)
         if self._alone(state) is not None:
+            if check.faults and can_retry:
+                return self._ask_rewrite(state, check, check.faults)
             return self._keep_back(check, words)
         cart = self._services.get_cart(state.ctx)
         try:
@@ -867,36 +922,95 @@ class ShopTurnPolicy:
             check.error = f"{type(exc).__name__}: {exc}"
             return self._message(state, cart, words, [], check, rewrite=None)
         if own is None:
+            if check.faults and can_retry:
+                state.nothing_left = False      # the message written again has other words
+                return self._ask_rewrite(state, check, check.faults)
             return self._keep_back(check, words)
         check.own = own
         sentences, check.error = self._check_words(state, own, cart)
-        check.faults = [
+        check.faults += [
             {"sentence": s.text, "check": f.check, "found": f.found, "message": f.message}
             for s in sentences for f in s.faults]
-        wrong = [f for f in check.faults if f["check"] in _REWRITABLE]
-        if wrong and can_retry and not state.rewrite_used:
-            state.rewrite_used, state.rewriting = True, check
-            faults = [f"- \"{f['sentence'][:_MAX_QUOTED]}\": {f['message']}" for f in wrong]
-            if state.figures and any(f["check"] == "amount" for f in wrong):
-                faults.append(_FIGURE_ALONE)
-            return Retry(_REWRITE.format(faults="\n".join(faults)))
+        wrong = [f for f in check.faults if f["check"] in _REWRITABLE | {_QUANTITY}]
+        if wrong and can_retry:
+            return self._ask_rewrite(state, check, wrong)
         return self._message(state, cart, own, sentences, check, rewrite=None)
 
-    def _declare(self, state: _State, arguments: dict[str, Any]) -> None:
-        """Keep what the agent says about its message (§3.6 d1). A value that is not offered
-        counts as none, and a product that the shop does not have is left out."""
+    @staticmethod
+    def _ask_rewrite(state: _State, check: _Check, wrong: list[dict[str, Any]]) -> Retry:
+        """The one message of the turn that the agent may write again, and why."""
+        state.rewrite_used, state.rewriting = True, check
+        faults = [f"- \"{f['sentence'][:_MAX_QUOTED]}\": {f['message']}" if f["sentence"]
+                  else f"- {f['message']}" for f in wrong]
+        if state.figures and any(f["check"] == "amount" for f in wrong):
+            faults.append(_FIGURE_ALONE)
+        in_words = any(f["check"] in _REWRITABLE for f in wrong)
+        return Retry(_REWRITE.format(faults="\n".join(faults)) + _REWRITE_WORDS * in_words)
+
+    def _declare(self, state: _State, arguments: dict[str, Any], *,
+                 can_retry: bool) -> list[dict[str, Any]]:
+        """Keep what the agent says about its message (§3.6 d1), and return what is wrong in the
+        numbers of an offer. A value that is not offered counts as none, and a product that the
+        shop does not have is left out. An offer with a wrong number is none: unless the agent
+        says it right after all, the shop asks how many, because it must not guess."""
         state.declared = state.declared or arguments.get("about") == _ABOUT_CART
         kind = arguments.get("ask")
         if kind not in ("add", "which", "how_many", "address"):
-            return
-        wanted = arguments.get("askProducts")
-        wanted = [wanted] if isinstance(wanted, str) else wanted
+            return []
         known = {product["productId"]: product for product in self._catalog(state)}
-        products = [known[product_id] for product_id in dict.fromkeys(
-            value for value in (wanted if isinstance(wanted, list) else [])
-            if isinstance(value, str)) if product_id in known]
-        if products or kind != "add":
+        given = {product_id: numbers for product_id, numbers in _asked_products(
+            arguments.get("askProducts")).items() if product_id in known}
+        products = [known[product_id] for product_id in given]
+        if kind != "add":
             state.ask, state.ask_shown = _Ask(kind, products), False
+            return []
+        faults = self._wrong_numbers(state, products, given, can_retry=can_retry)
+        if faults:
+            state.ask, state.ask_shown = _Ask("how_many", products), False
+        elif products:
+            numbers = {key: number for key, [number] in given.items()}
+            state.ask, state.ask_shown = _Ask("add", products, numbers), False
+            state.said_numbers |= numbers
+        return faults
+
+    def _wrong_numbers(self, state: _State, products: list[dict[str, Any]],
+                       given: dict[str, set[Any]], *, can_retry: bool) -> list[dict[str, Any]]:
+        """The products of an offer without one right number, or with another one than stands
+        before their name in the visitor's message. That one the agent may insist on, by saying
+        it again: the message can also speak of others than it wants. Of a product in the cart it
+        may name the total, so nothing is compared there."""
+        in_cart = {line["productId"] for line in self._services.get_cart(state.ctx)["items"]}
+        in_message = self._written_numbers(state)
+        faults = []
+        for product in products:
+            key, name = product["productId"], product["name"]
+            says = set() if key in in_cart else in_message.get(name, set())
+            written = in_one_line([f"{number} × {name}" for number in sorted(says)], " and ")
+            [quantity, *others] = given[key]
+            if others or quantity is None:
+                message = _NO_NUMBER.format(name=name) + (
+                    _THEY_WROTE.format(written=written) if says else "")
+            elif says and quantity not in says and (key, quantity) not in state.doubted:
+                message = _OTHER_NUMBER.format(quantity=quantity, name=name, written=written)
+                if can_retry:
+                    state.doubted.add((key, quantity))
+            else:
+                continue
+            faults.append({"sentence": "", "check": _QUANTITY, "found": name, "message": message})
+        return faults
+
+    def _written_numbers(self, state: _State) -> dict[str, set[int]]:
+        """The numbers that stand just before the full name of a product in the visitor's
+        message, as in "2 <name>" or "2x <name>", by that name. The names are read from left to
+        right, the longest first, so a number at the end of one is not taken for the next."""
+        names = {unaccented(p["name"]): p["name"] for p in self._catalog(state)}
+        any_name = "|".join(map(re.escape, sorted(names, key=len, reverse=True)))
+        found: dict[str, set[int]] = {}
+        for match in re.finditer(rf"{_NUMBER_BEFORE}(?<!\w)(?P<name>{any_name})(?=s?\b)",
+                                 unaccented(state.message)) if names else ():
+            if match["number"]:
+                found.setdefault(names[match["name"]], set()).add(int(match["number"]))
+        return found
 
     def _keep_back(self, check: _Check, own: str) -> None:
         """The shop writes the reply alone: keep the agent's words for the record only."""
@@ -1082,13 +1196,14 @@ class ShopTurnPolicy:
 
     def _add_question(self, state: _State, cart: dict[str, Any]) -> str:
         """One question for the held additions and for what the agent offers to add, each
-        product once. For a held one the quantity of its call counts."""
-        offered = state.ask.products if state.ask and state.ask.kind == "add" else []
-        ids = {product["productId"] for product in offered}
+        product once. For one that is both, the number that the agent said last counts
+        (`_before_add`): it was told that the held call added nothing."""
+        offer = state.ask if state.ask and state.ask.kind == "add" else _Ask("add", [])
         return add_question(
-            [*(line for line in self._held(state, cart) if line["productId"] not in ids),
-             *offered], cart, state.language,
-            {key: quantity for key, (_line, quantity) in state.ask_again.items()})
+            [*(line for line in self._held(state, cart)
+               if line["productId"] not in offer.numbers), *offer.products],
+            {**{key: quantity for key, (_line, quantity) in state.ask_again.items()},
+             **offer.numbers}, cart, state.language)
 
     def _agents_question(self, state: _State, cart: dict[str, Any]) -> str | None:
         """The question that the agent chose, in the shop's words (§3.6 d1)."""

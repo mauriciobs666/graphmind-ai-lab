@@ -116,6 +116,11 @@ def _like(pattern: str, line: str) -> bool:
     return bool(re.fullmatch(re.sub(r"\\{\w+\\}", ".+", re.escape(pattern)), line))
 
 
+def _is_number(fault) -> bool:
+    """Is it a fault in the numbers of `askProducts`? It has no sentence, and if it stays the shop asks how many."""
+    return isinstance(fault, dict) and fault.get("check") == "quantity"
+
+
 def _held(state: dict) -> dict:
     return {i["name"]: i["quantity"] for i in ((state.get("cart") or {}).get("items") or [])}
 
@@ -270,9 +275,10 @@ def _compare_turn(problems: _Problems, where: str, message_id: str, rows: dict, 
         if "askProducts" in c:                      # not in older records
             problems.same(where, "the products that the agent declared", c["askProducts"], arguments.get("askProducts"))
         problems.same(where, "rewrite", c["rewrite"], (texts[n + 1:] or [""])[0] if rewritten else None)
-        problems.same(where, "fault for which a rewrite was asked", bool(c["faults"]), rewritten or bool(c["removedSentences"]))
+        problems.same(where, "fault for which a rewrite was asked", bool(c["faults"]),
+                      rewritten or bool(c["removedSentences"]) or any(map(_is_number, c["faults"])))
         problems += [f"{where}: a fault without its sentence" for f in c["faults"]
-                     if not (isinstance(f, dict) and f.get("sentence") and _flat(f["sentence"]) in _flat(c["original"]))]
+                     if not _is_number(f) and not (isinstance(f, dict) and f.get("sentence") and _flat(f["sentence"]) in _flat(c["original"]))]
         labels = [line.strip() for line in c["original"].splitlines() if line.lstrip().startswith("Shop (")]
         problems.same(where, "copied labels", c["copiedLabels"], labels)
         problems.same(where, "words left out, and an end cut off", None not in (c["leftOut"], c["cutEnd"]), False)

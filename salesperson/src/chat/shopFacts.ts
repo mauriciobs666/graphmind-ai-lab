@@ -36,7 +36,7 @@ export const SHOP_SENTENCES = {
     no_address: 'No delivery address is saved.',
     thanks: 'Thank you for your order! If you need anything else, just write.',
     checkout: "Let's complete your order.",
-    ask_add: 'Shall I add 1 × {name} to your cart?',
+    ask_add: 'Shall I add {quantity} × {name} to your cart?',
     ask_add_more: 'You already have {have}. Shall I add {products} to your cart?',
     ask_how_many: '{name}: how many would you like?',
     ask_how_many_each: '{names}: how many of each would you like?',
@@ -74,7 +74,7 @@ export const SHOP_SENTENCES = {
     no_address: 'Nenhum endereço de entrega está salvo.',
     thanks: 'Agradecemos o seu pedido! Se precisar de mais alguma coisa, é só escrever.',
     checkout: 'Vamos concluir o seu pedido.',
-    ask_add: 'Adiciono 1 × {name} ao seu carrinho?',
+    ask_add: 'Adiciono {quantity} × {name} ao seu carrinho?',
     ask_add_more: 'Você já tem {have}. Adiciono {products} ao seu carrinho?',
     ask_how_many: '{name}: quantas unidades você quer?',
     ask_how_many_each: '{names}: quantas unidades de cada produto você quer?',
@@ -112,7 +112,7 @@ export const SHOP_SENTENCES = {
     no_address: 'No hay ninguna dirección de entrega guardada.',
     thanks: '¡Gracias por tu pedido! Si necesitas algo más, solo escribe.',
     checkout: 'Vamos a completar tu pedido.',
-    ask_add: '¿Agrego 1 × {name} a tu carrito?',
+    ask_add: '¿Agrego {quantity} × {name} a tu carrito?',
     ask_add_more: 'Ya tienes {have}. ¿Agrego {products} a tu carrito?',
     ask_how_many: '{name}: ¿cuántas unidades quieres?',
     ask_how_many_each: '{names}: ¿cuántas unidades quieres de cada producto?',
@@ -123,9 +123,12 @@ export const SHOP_SENTENCES = {
 };
 type Sentences = (typeof SHOP_SENTENCES)['en'];
 
-/** The regular expression for a sentence: `.+` for each `{…}`. */
+/** The regular expression for a sentence: a number for `{quantity}`, `.+` for any other `{…}`. */
 const like = (sentence: string) =>
-  sentence.replace(/[.?*+^$()|[\]\\]/g, '\\$&').replace(/\{\w+\}/g, '.+');
+  sentence
+    .replace(/[.?*+^$()|[\]\\]/g, '\\$&')
+    .replace(/\{quantity\}/g, '\\d+')
+    .replace(/\{\w+\}/g, '.+');
 
 /** The parts of a message, between its blank lines. */
 function patternsOf(words: Sentences) {

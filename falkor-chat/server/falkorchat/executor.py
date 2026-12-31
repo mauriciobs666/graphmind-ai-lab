@@ -246,7 +246,7 @@ class TurnPolicy(Protocol):
 
     def schemas(self, state: Any, offered: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """The tool schemas the model gets this turn, from the tools' own. What the policy adds
-        is for its `compose` to read; nothing it adds is refused when it is missing."""
+        is for its `compose` to read, which alone says what is wrong in it."""
 
     def before_call(self, state: Any, call: ToolCall) -> Hold | dict[str, Any] | None:
         """Hold the call, or hand the tool arguments the model has no part in, or neither."""

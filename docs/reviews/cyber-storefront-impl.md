@@ -3532,3 +3532,54 @@ CPG: considered, not relevant — `cpg_falkorchat` has no build marker and count
 **Growth-stops check:** not applicable to scripts; README §"Wrong cart changes" is new scope.
 
 *Runs,* export of the commit, no database: all tests of `agent_record`, `agent_run`, `facts_blocks`, `dry_run` and `reading_*` passed; those of `agent_run` also with the fix of AR-1. *Not run:* a new rehearsal with server and database, a model. *Not opened:* `paid`, `cs-read`. Work files: `scratch/opt-c/review-c984741d/`.
+
+## The number in the shop's question
+
+**Date:** 2026-12-31 · **Reviewed:** the uncommitted change of `falkor-chat/server`, `salesperson` and `docs/plans/cyber-storefront.md` against `4f127185` (`shop_turn.py` SHA-256 `83bacb55ea12…`, `facts_blocks.py` `9a9812e8ffa5…`), and the stakeholder's decision "Fix, restart".
+
+**Verdict: approve with suggestions.** No blocker. The shop itself is right in everything I ran. One major finding is in the reading tool: NR-1 can stop a paid run without cause and should be closed before the freeze.
+
+CPG: considered, not relevant — `cpg_falkorchat` has no build marker and counts as stale; grep, reading and runs used instead.
+
+### Major
+
+- **NR-1 — `facts_blocks.py` calls right questions wrong when a held addition meets an offer that was replaced or never got its number** (run; `_numbers_given`). Mouse in the cart, `add_to_cart` of 2 held, then twice an offer without a number: the shop rightly asks "You already have 1 × mouse. Add 2 more?", the tool reports it as differing, and `agent_run.py` stops for that as for a fault of the shop. The same without any fault of the agent: held call of 3, an offer of 2 mice, then an offer of only a hub, all in one turn. Causes: a wrong offer wipes the number of the held call, and an older offer is kept although the next one took its place. 23 false alarms in 750 turns written to provoke this; in the 751 recorded turns of trials and batches no addition was held, so it is rare. *Fix, run in a copy* (`reader-fix.diff`, 9 lines): always keep the held number, start each offer empty, and let a wrong offer fall back on the held number. Then 0 false alarms on the same 750 turns, 1 of 1,812 altered numbers is missed (2 before), and `test_facts_blocks` and `test_dry_run` stay green. Add both cases as tests.
+
+### Minor
+
+- **NR-2 — A missing number can replace one that was given** (run; `_before_add`). The agent posts an offer of 2 more mice, then calls `add_to_cart` for the mouse without `quantity`: the next question says "Add 1 more?". The tool documents 1 as its default, so a held call alone may say 1; but here a 2 was given. *Fix (not run):* overwrite `state.ask.numbers` only if the call has a `quantity`, and the same in `_numbers_given`. Needs two messages in one turn. **Before the run: free.**
+- **NR-3 — The retry text pulls towards the older number** (read; `_OTHER_NUMBER`). After "Add 2 … Sorry, make it 3." a right offer of 3 is answered with "the customer's message says 2 × …", without a word that the message may say more. With several numbers in the message it names only the highest. The way out ("send it again") is there, but stands beside "Write the whole message again without these mistakes". *Fix:* "… but the customer's message also has {number} × {name}. Read it again: …". What a model does with either text is not measured. **Before the run: free;** no line of the scripts has a correction in it.
+
+### Answers
+
+1. **A number nobody gave, no product, or a silent 1?** Not found, except NR-2. In 240 random turns with 203 questions (held calls, offers with missing, zero and text numbers, name faults, replies of the shop alone, one or two calls left, three languages) every number in a question had been given for that product in that turn. Bare ids go back to the agent; plain text makes no offer; the questions of older messages stay as they were posted.
+2. **"The last number wins":** right. The agent has been told that the held call added nothing, so what it says next is its correction. Exception: NR-2.
+3. **Comparison with the visitor's message.** It never changes a number by itself. "2 …, or just one?", a correction in the next sentence, "at home I have 2 …" and "Option 2 …" each cost one retry; the same number again is accepted. A right offer is lost only if the agent then sends words alone or another number: "how many would you like?", which is harmless. *Not compared:* "two", "dos", "2 of the …", "2 webcams", "… x2", quotation marks or a no-break space between; and a product in the cart. There "Add 2 …" with an offer of 1 gives "Add 1 more?". I tried to close that by also accepting the total; it does not help, because with 1 in the cart 1 more is the total of 2. The scripts have no such line. *Shared rewrite:* number and name or price are told together. If only the number is wrong first and a price or name afterwards, that sentence is cut and the offer stands; the other way round the visitor is asked how many. Nothing wrong is shown.
+4. **After "how many would you like?"** "2" adds 2. After "yes" the agent can ask again (works), but nothing stops it from adding 1 or offering 1; nor is the bare "2" compared with a following offer of 1. That rests on the model.
+5. **Reading tools.** A wrong number is caught: 1,810 of 1,812 numbers raised by one are reported. The rest is the order that the record cannot tell, as documented. False alarms: NR-1. `dry_run.py` is right.
+6. **What the agent reads** is consistent: declaration, prompt and retry all say "as the customer asked, 1 if they named none". "Never assume a quantity" a few lines below is older, but now stands against "1 if they named none"; "… for an addition" would separate them. No word changes when to offer or to add. But the hint "one of each" is gone, which could have kept some from offering a number above 1: in the last recorded batches 2 of 12 such messages were offered, 10 added at once. More offers there are now no fault, only one message more.
+
+**The developer's open points: both acceptable.** A bare id without a fault cannot come from the shop as it is, because it makes a fault for every known product; the server test holds that. If only the held one is asked about, the offer is lost for that message, but the question is true.
+
+**Growth-stops check:** passed; replaced in place, the new bullet is new scope.
+
+*Runs,* copy of the working files, `127.0.0.1:6398`, one process: `test_shop_alone`, `test_shop_replies`, `test_shop_turn` 1,289 passed. The developer's 29 mutants I only read in his log: all red, one after a repeat. *Not run:* the full suite, the rehearsal, a browser, a model. Work files: `scratch/opt-c/asknum-rev/` (`tree/falkor-chat/server/tests/test_nr_probe.py`, `probe.log`, `reader.log`, `reader-fix3.log`, `reader-fix.diff`).
+
+### The number in the shop's question, Pass 2 — the fixes, 2026-12-31
+
+**Reviewed:** the uncommitted working files against those of the first pass (`shop_turn.py` SHA-256 `7a5c5129c524…`, `facts_blocks.py` `07f233dc5033…`).
+
+**Verdict: approve.** No new finding in the program.
+
+CPG: considered, not relevant — `cpg_falkorchat` has no build marker and counts as stale; reading and runs used instead.
+
+- **NR-1: fixed.** The developer was right not to take my patch; both objections are confirmed by a run. (a) After an offer of 2 mice was replaced by one of a hub, my patch accepts "You already have 1 × mouse. Add 7 more?"; his version reports it. (b) Held call of 3, offer of 2, then `how_many`, `which` or `address`: the shop rightly asks "Add 3 more?", my patch reports all three as differing, his none.
+- **NR-2: fixed.** A held call without a number keeps the last one said in this turn, and means 1 only if there is none.
+- **NR-3: fixed.** The text names every number and says that a later word may correct it; the plan says the same. What a model does with it is still not measured.
+- **Remark on the prompt (answer 6): fixed.** "Never assume a quantity when you add or remove an item."
+
+**One rule in the shop and in `_numbers_given`:** yes. 1,550 random turns, two seeds, with 1,623 questions: all kinds of question, offers with and without numbers, held calls with and without one, rewrites, 2 to 8 calls. The reading tool gave no false alarm. The last question of each turn was also compared with the last number said, worked out apart from both programs. One of these differed, and there my own check was wrong: the turn had already added 4, so the server refused the same call as a repeat, which rightly says no new number. Of 8,091 altered numbers 2 were missed, both where a held call and a rewritten message carry different numbers and the record cannot tell which came first, as the docstring says. Offers with unknown products or none leave the earlier question in place, in both.
+
+**Growth-stops check:** passed; both places in the plan are replaced in place.
+
+*Runs,* copy of the working files, `127.0.0.1:6398`, one process: `test_shop_alone` and `test_shop_replies` 670 passed, `test_shop_turn` 634, `test_facts_blocks` and `test_dry_run` 88. The developer's 10 mutants of the server are red in his log (read, not repeated). *Not run:* the full suite, the rehearsal, a browser, a model. Work files: `scratch/opt-c/asknum-rev/` (`tree2/falkor-chat/server/tests/test_nr_probe.py`, `claims.log`, `fuzz2.log`, `fuzz2b.log`).

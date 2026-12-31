@@ -15,7 +15,8 @@ runner. A *scenario* makes it do something else, for the rehearsal and the dry r
      "words": ["…", "…"],                   the reply; the next one after a refused reply. It is
                                             sent after any tool, also where a right agent is silent
      "about": "product",                    what it declares; null: nothing, though a right agent would
-     "ask": "which", "askProducts": ["…"],  the question it has the shop ask, with the names of the products
+     "ask": "which", "askProducts": ["…"],  the question it has the shop ask, with the names of the products;
+     "quantities": [2],                     with "add", how many of each; without it, 1
      "status": 400,                         the provider fails: 4xx at once, 5xx is retried
      "delay": 2, "delayEnd": 3}             seconds before the first and the last answer
 
@@ -35,7 +36,7 @@ from pathlib import Path
 from shop_agent_scripts import LANGUAGES, Scripts
 
 KEYS = {"line", "said", "language", "times", "calls", "ops", "words", "status", "delay", "delayEnd", "pages",
-        "about", "ask", "askProducts"}
+        "about", "ask", "askProducts", "quantities"}
 TRIAL_FILE = Path(__file__).with_name("shop_alone_trial.json")
 
 #: Tools whose outcome the shop shows and words by itself; `save_profile` only with an address.
@@ -175,7 +176,7 @@ EXTRA = [
     {"said": NOT_AT_ALL, "language": "en", "about": None, "words": ["Your cart has 9 items."]},
     {"said": WARRANTY, "language": "en", "about": "shop", "words": ["The warranty is 2 years. Your cart is full."]},
     {"said": OFFER, "language": "en", "about": "product", "words": ["It is a good choice."], "ask": "add",
-     "askProducts": ["Bluetooth Speaker Mini"]},
+     "askProducts": ["Bluetooth Speaker Mini"], "quantities": [2]},
     {"said": WHICH, "language": "en", "about": "product", "words": ["The shop has 2 kinds."], "ask": "which",
      "askProducts": ["Wireless Mouse Pro", "Gaming Mouse Pad XL"]},
 ]
@@ -370,7 +371,9 @@ class ShopAgent:
         if not called & _SHOP_ANSWERS or ask or "words" in entry:
             about = "cart_order_address" if kind is None or called & _SHOP_ANSWERS else (
                 "product" if kind in _ABOUT_PRODUCTS or question or (line and line["pages"]) else "shop")
-            declared = {"about": entry.get("about", about), "ask": ask, "askProducts": products or None}
+            declared = {"about": entry.get("about", about), "ask": ask, "askProducts": [
+                {"productId": product_id, **({"quantity": quantity} if ask == "add" else {})}
+                for product_id, quantity in zip(products, entry.get("quantities") or itertools.repeat(1))] or None}
             right = _WORDS[language][kind or "done"].format(name=cheapest)
             for words in [*entry.get("words", []), right, _WORDS[language]["done"]]:
                 result = yield call("post_message", {

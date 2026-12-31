@@ -52,7 +52,9 @@ marked "open" is this module's proposal; if U5b writes something else, change it
    because its own part was the whole answer; `cutEnd` has the end that was cut from a reply that
    shows the rest. Never both, and what was not shown is nobody's fault. `about`, `ask` and
    `askProducts` are as the agent declared them, null if it did not; `askProducts` is missing in
-   records from before it was kept, and no reader needs it.
+   records from before it was kept. Each product in it is `{"productId", "quantity"}`, the second with
+   `ask: add`; in older records it is the id alone. `facts_blocks.py` compares the numbers of the shop's
+   question with them. A fault with `check: "quantity"` is a missing or wrong number; it has no sentence.
    `alone`, `about`, `ask` and `cutEnd` are missing in records from before the shop wrote alone about
    cart and order: those are read as before. A new run needs them (`without_new_fields`).
 7. `turn_end.failure` is null, or a short text. A failed turn may have no `reply` line.

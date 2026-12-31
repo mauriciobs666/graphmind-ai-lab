@@ -40,7 +40,7 @@ NEW_TEXTS: dict[str, dict[str, str]] = {
         "no_order": "You have no order yet.",
         "thanks": "Thank you for your order! If you need anything else, just write.",
         "checkout": "Let's complete your order.",
-        "ask_add": "Shall I add 1 × {name} to your cart?",
+        "ask_add": "Shall I add {quantity} × {name} to your cart?",
         "ask_add_more": "You already have {have}. Shall I add {products} to your cart?",
         "more": "{quantity} more × {name}", "and": " and ",
         "ask_how_many": "{name}: how many would you like?",
@@ -59,7 +59,7 @@ NEW_TEXTS: dict[str, dict[str, str]] = {
         "no_order": "Você ainda não tem nenhum pedido.",
         "thanks": "Agradecemos o seu pedido! Se precisar de mais alguma coisa, é só escrever.",
         "checkout": "Vamos concluir o seu pedido.",
-        "ask_add": "Adiciono 1 × {name} ao seu carrinho?",
+        "ask_add": "Adiciono {quantity} × {name} ao seu carrinho?",
         "ask_add_more": "Você já tem {have}. Adiciono {products} ao seu carrinho?",
         "more": "mais {quantity} × {name}", "and": " e ",
         "ask_how_many": "{name}: quantas unidades você quer?",
@@ -78,7 +78,7 @@ NEW_TEXTS: dict[str, dict[str, str]] = {
         "no_order": "Todavía no tienes ningún pedido.",
         "thanks": "¡Gracias por tu pedido! Si necesitas algo más, solo escribe.",
         "checkout": "Vamos a completar tu pedido.",
-        "ask_add": "¿Agrego 1 × {name} a tu carrito?",
+        "ask_add": "¿Agrego {quantity} × {name} a tu carrito?",
         "ask_add_more": "Ya tienes {have}. ¿Agrego {products} a tu carrito?",
         "more": "{quantity} × {name} más", "and": " y ",
         "ask_how_many": "{name}: ¿cuántas unidades quieres?",
@@ -253,7 +253,7 @@ def differing(rows: Sequence[dict], *, before: dict, after: dict, language: str,
         carts = carts_at(cart, clicks, row.get("time"), scripts)
         whole = _whole(row["facts"], texts)
         cart_shown = any(block.startswith(texts["cart"] + "\n") for block, _ in whole)
-        out += _wrong_question(row["question"], addresses, carts, cart_shown, texts, scripts)
+        out += _wrong_question(row["question"], addresses, carts, cart_shown, texts, scripts, _numbers_given(rows[:index], names))
         for block, shown in whole:
             lines = block.split("\n")
             if all(_changed({}, line, texts) is not None for line in lines):
@@ -283,8 +283,53 @@ def _address_lines(addresses: Sequence[str | None], texts: dict) -> set[str]:
             for address in addresses}
 
 
+def _numbers_given(rows: Sequence[dict], names: dict[str, str]) -> dict[str, set[int]]:
+    """How many of each product, by its name, the agent wanted to add, for the shop's question after these lines
+    of a turn: the last number that it gave, with an offer (`ask: add`) or in a call that was held since the last
+    reply, as in `shop_turn.py` (`_before_add`, `_declare`). A held call without one keeps the number that the agent
+    `said` last, else it means 1. An offer without a right number is none, and the next question that the agent has
+    the shop ask takes the place of an offer; then only a held call counts. An empty set: without one, no question may
+    name a number. Several: the offer stands after the held call in the record, but may have come before, because the
+    line of a message that was written again is recorded only then. An offer in a record without numbers, product ids
+    alone, gives none."""
+    offered: dict[str, set[int]] = {}
+    held: dict[str, set[int]] = {}
+    said: dict[str, set[int]] = {}
+    for row in rows:
+        if row["event"] == "reply":
+            held = {}
+        elif row["event"] == "tool" and row["name"] == "add_to_cart" and row["status"] == "held" and (
+                row.get("reason") == "already in the cart"):
+            name = names.get(row["arguments"].get("productId"))
+            number = row["arguments"].get("quantity")
+            held[name] = said[name] = {number} if number else said.get(name, {1})
+            if offered.get(name):
+                offered[name] = held[name]
+        elif row["event"] == "check" and row.get("ask") in ("which", "how_many", "address"):
+            offered = dict.fromkeys(offered, set())
+        elif row["event"] == "check" and row.get("ask") == "add":
+            wrong = any(fault.get("check") == "quantity" for fault in row["faults"])
+            products = row.get("askProducts")
+            new: dict[str, set[int]] = {}
+            for item in products if isinstance(products, list) else [products]:
+                numbered = isinstance(item, dict)
+                product_id = item.get("productId") if numbered else item
+                name = names.get(product_id) if isinstance(product_id, str) else None
+                if name is not None and (numbered or wrong):
+                    number = None if wrong else item.get("quantity")
+                    new[name] = {number} if type(number) is int else set()
+            if new:
+                offered = {**dict.fromkeys(offered, set()), **new}
+            for name, numbers in new.items():
+                if numbers and row["rewrite"] is not None and name in held:     # before or after the held call
+                    offered[name] = held[name] = numbers | held[name]
+                if numbers:
+                    said[name] = offered[name]
+    return {**offered, **held, **{name: numbers for name, numbers in offered.items() if numbers}}
+
+
 def _wrong_question(question: str | None, addresses: Sequence[str | None], carts: Sequence[dict], cart_shown: bool,
-                    texts: dict, scripts) -> list[str]:
+                    texts: dict, scripts, given: dict[str, set[int]] | None = None) -> list[str]:
     """The lines of the shop's question that are none of its sentences, or name what is not so. The
     question for the order stands only below the cart and the address, because a yes orders both."""
     lines = (question or "").split("\n") if question else []
@@ -292,11 +337,12 @@ def _wrong_question(question: str | None, addresses: Sequence[str | None], carts
     fixed = {texts[k] for k in ("ask_which_any", "ask_new_address")} | (
         {texts["ask_order"]} if cart_shown and address & set(lines) else set()) | (
         {texts["ask_address"]} if cart_shown and None in addresses else set())
-    return [line for line in lines if line not in address | fixed and not _names_right(line, carts, texts, scripts)]
+    return [line for line in lines if line not in address | fixed and not _names_right(line, carts, texts, scripts, given or {})]
 
 
-def _names_right(line: str, carts: Sequence[dict], texts: dict, scripts) -> bool:
-    """Is it a question about products, with exact names, and with what the cart really has of them?"""
+def _names_right(line: str, carts: Sequence[dict], texts: dict, scripts, given: dict[str, set[int]]) -> bool:
+    """Is it a question about products, with exact names, with what the cart really has of them, and with the
+    numbers that the agent has `given` (`_numbers_given`)? Without one, an offer is of 1, and "more" of any."""
     names = "(?:" + "|".join(map(re.escape, sorted(scripts.products, key=len, reverse=True))) + ")"
     some = f"{names}(?:(?:, |{re.escape(texts['or'])}){names})*"
 
@@ -311,21 +357,32 @@ def _names_right(line: str, carts: Sequence[dict], texts: dict, scripts) -> bool
         """Each product once, and `said` is what the cart has of them."""
         return len(set(offered)) == len(offered) and any(
             said == {name: held[name] for name in offered if name in held} for held in map(_held, carts))
-    if re.fullmatch(re.escape(texts["ask_add"]).replace(r"\{name\}", f"{names}(?:{and_more(f'1 × {names}')})?"), line):
-        return offer_right(re.findall(names, line), {})
+
+    def numbers_right(new: list[tuple[str, str]], more: list[tuple[str, str]]) -> bool:
+        return all(int(number) in given.get(name, {1}) for number, name in new) and all(
+            int(number) in given.get(name, {int(number)}) for number, name in more)
+    some = r"[1-9]\d*"
+    if re.fullmatch(re.escape(texts["ask_add"]).replace(r"\{quantity\}", some).replace(
+            r"\{name\}", f"{names}(?:{and_more(f'{some} × {names}')})?"), line):
+        new = re.findall(rf"(\d+) × ({names})", line)
+        return numbers_right(new, []) and offer_right([name for _, name in new], {})
     # "2 more" stands at exactly the products that it says the cart has.
-    some_more = re.escape(texts["more"]).replace(r"\{quantity\}", r"[1-9]\d*")
-    have, item = rf"\d+ × {names}", "(?:" + some_more.replace(r"\{name\}", names) + f"|1 × {names})"
+    more_of = re.escape(texts["more"]).replace(r"\{quantity\}", "({})").replace(r"\{name\}", "({})")
+    some_more = more_of.replace("({})", f"({some})", 1).replace("({})", f"({names})", 1)
+    have, item = rf"\d+ × {names}", "(?:" + more_of.replace("({})", some, 1).replace("({})", names, 1) + f"|{some} × {names})"
     match = re.fullmatch(re.escape(texts["ask_add_more"]).replace(r"\{have\}", f"(?P<have>{have}(?:{and_more(have)})?)").replace(
         r"\{products\}", f"(?P<products>{item}{and_more(item)})"), line)
     if match:
         said = {name: int(number) for number, name in re.findall(rf"(\d+) × ({names})", match["have"])}
-        more = re.findall(some_more.replace(r"\{name\}", f"({names})"), match["products"])
-        return sorted(said) == sorted(more) and offer_right(re.findall(names, match["products"]), said)
+        more = re.findall(some_more, match["products"])
+        new = re.findall(rf"(\d+) × ({names})", re.sub(some_more, "", match["products"]))
+        return sorted(said) == sorted(name for _, name in more) and numbers_right(new, more) and offer_right(
+            re.findall(names, match["products"]), said)
     again = re.escape(texts["ask_again"]).replace(r"\{have\}", r"(?P<have>\d+)").replace(
-        r"\{quantity\}", r"\d+").replace(r"\{name\}", f"(?P<name>{names})")
+        r"\{quantity\}", r"(?P<more>\d+)").replace(r"\{name\}", f"(?P<name>{names})")
     match = re.fullmatch(again, line)
-    return bool(match) and any(_held(cart).get(match["name"]) == int(match["have"]) for cart in carts)
+    return bool(match) and numbers_right([], [(match["more"], match["name"])]) and any(
+        _held(cart).get(match["name"]) == int(match["have"]) for cart in carts)
 
 
 #: The recorded reason of a `place_order` held for a clear no (`shop_turn._REFUSED`).

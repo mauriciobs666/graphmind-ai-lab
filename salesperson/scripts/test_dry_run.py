@@ -167,6 +167,7 @@ def not_covered(data):
 
 SEVERAL_QUESTIONS = (
     "Shall I add 1 × A, 1 × B and 1 × C to your cart?", "Adiciono 1 × A e 1 × B ao seu carrinho?",
+    "Shall I add 2 × A to your cart?", "Adiciono 12 × A e 1 × B ao seu carrinho?", "¿Agrego 3 × A y 2 × B a tu carrito?",
     "¿Agrego 1 × A y 1 × B a tu carrito?", "You already have 2 × A. Shall I add 1 more × A and 1 × B to your cart?",
     "You already have 2 × A and 1 × B. Shall I add 1 more × A and 2 more × B to your cart?",
     "Você já tem 2 × A e 1 × B. Adiciono mais 1 × A e mais 2 × B ao seu carrinho?",
@@ -366,6 +367,21 @@ class CompareTests(unittest.TestCase):
                                              "askProducts": products}, {"leftOut": "Which one?", "askProducts": recorded},
                                       SHORT_TURNS["declared"][3]))
             self.assertEqual(compare(data) == [], right, recorded)
+
+    def test_the_numbers_that_the_agent_declared_are_compared_too(self):
+        said, dropped = [{"productId": "a", "quantity": 2}], [{"productId": "a"}]
+        for recorded in (said, dropped):
+            data = short("declared", (None, {"text": "Which one?", "about": "cart_order_address", "ask": "address",
+                                             "askProducts": said}, {"leftOut": "Which one?", "askProducts": recorded},
+                                      SHORT_TURNS["declared"][3]))
+            self.assertEqual(compare(data) == [], recorded is said)
+
+    def test_a_wrong_number_has_no_sentence_and_the_message_may_stay_as_it_is(self):
+        """After the one rewrite the shop asks how many, and nothing is cut."""
+        for fault, right in (({"check": "quantity", "sentence": ""}, True), ({"check": "name", "sentence": ""}, False)):
+            data = short("declared", (*SHORT_TURNS["declared"][:2], {"leftOut": "Which one?", "faults": [fault]},
+                                      SHORT_TURNS["declared"][3]))
+            self.assertEqual(compare(data) == [], right, fault)
 
     def test_the_open_question_is_the_one_that_the_shop_asked(self):
         texts = dry_run.TEXTS["en"]

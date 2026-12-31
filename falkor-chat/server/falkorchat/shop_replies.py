@@ -39,7 +39,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "no_order": "You have no order yet.",
         "thanks": "Thank you for your order! If you need anything else, just write.",
         "checkout": "Let's complete your order.",
-        "ask_add": "Shall I add 1 × {name} to your cart?",
+        "ask_add": "Shall I add {quantity} × {name} to your cart?",
         "ask_add_more": "You already have {have}. Shall I add {products} to your cart?",
         "more": "{quantity} more × {name}",
         "ask_how_many": "{name}: how many would you like?",
@@ -81,7 +81,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "no_order": "Você ainda não tem nenhum pedido.",
         "thanks": "Agradecemos o seu pedido! Se precisar de mais alguma coisa, é só escrever.",
         "checkout": "Vamos concluir o seu pedido.",
-        "ask_add": "Adiciono 1 × {name} ao seu carrinho?",
+        "ask_add": "Adiciono {quantity} × {name} ao seu carrinho?",
         "ask_add_more": "Você já tem {have}. Adiciono {products} ao seu carrinho?",
         "more": "mais {quantity} × {name}",
         "ask_how_many": "{name}: quantas unidades você quer?",
@@ -123,7 +123,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "no_order": "Todavía no tienes ningún pedido.",
         "thanks": "¡Gracias por tu pedido! Si necesitas algo más, solo escribe.",
         "checkout": "Vamos a completar tu pedido.",
-        "ask_add": "¿Agrego 1 × {name} a tu carrito?",
+        "ask_add": "¿Agrego {quantity} × {name} a tu carrito?",
         "ask_add_more": "Ya tienes {have}. ¿Agrego {products} a tu carrito?",
         "more": "{quantity} × {name} más",
         "ask_how_many": "{name}: ¿cuántas unidades quieres?",
@@ -239,31 +239,33 @@ def in_one_line(items: list[str], last: str) -> str:
     return last.join([", ".join(items[:-1]), items[-1]] if len(items) > 1 else items)
 
 
-def add_question(products: list[dict[str, Any]], cart: dict[str, Any], language: str,
-                 more: dict[str, int] | None = None) -> str:
-    """Whether to add `products`: all of them, however many, because a yes means what the
-    question names. What the cart has of them already is said first. One of each, or for a
-    product in the cart as many as `more` says by its id."""
-    texts, more = texts_of(language), more or {}
+def add_question(products: list[dict[str, Any]], numbers: dict[str, int], cart: dict[str, Any],
+                 language: str) -> str:
+    """Whether to add `products`: all of them, however many, and of each as many as `numbers`
+    says by its id, because a yes means what the question names. What the cart has of them
+    already is said first."""
+    texts = texts_of(language)
     held = {line["productId"]: line["quantity"] for line in cart["items"]}
     have = [(held[product["productId"]], product["name"]) for product in products
             if product["productId"] in held]
     if have and len(products) == 1:
         [(quantity, name)] = have
         return texts["ask_again"].format(
-            have=quantity, name=name, quantity=more.get(products[0]["productId"], 1))
+            have=quantity, name=name, quantity=numbers[products[0]["productId"]])
     if have:
         return texts["ask_add_more"].format(
             have=in_one_line([f"{quantity} × {name}" for quantity, name in have], texts["and"]),
             products=in_one_line([
-                texts["more"].format(name=product["name"],
-                                     quantity=more.get(product["productId"], 1))
-                if product["productId"] in held else f"1 × {product['name']}"
+                (texts["more"] if product["productId"] in held else "{quantity} × {name}").format(
+                    quantity=numbers[product["productId"]], name=product["name"])
                 for product in products], texts["and"]))
-    # The sentence has the first "1 × " itself.
-    first, *rest = [product["name"] for product in products]
+    # The sentence has the number of the first one itself.
+    first, *rest = products
     return texts["ask_add"].format(
-        name=in_one_line([first, *(f"1 × {name}" for name in rest)], texts["and"]))
+        quantity=numbers[first["productId"]],
+        name=in_one_line([first["name"], *(
+            f"{numbers[product['productId']]} × {product['name']}" for product in rest)],
+            texts["and"]))
 
 
 def how_many_question(names: list[str], language: str) -> str:

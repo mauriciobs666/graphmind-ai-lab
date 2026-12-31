@@ -209,8 +209,9 @@ def test_the_address_of_the_next_order(language, address, sentence):
 
 
 @pytest.mark.parametrize(("key", "sentences"), [
-    ("ask_add", ("Shall I add 1 × {name} to your cart?", "Adiciono 1 × {name} ao seu carrinho?",
-                 "¿Agrego 1 × {name} a tu carrito?")),
+    ("ask_add", ("Shall I add {quantity} × {name} to your cart?",
+                 "Adiciono {quantity} × {name} ao seu carrinho?",
+                 "¿Agrego {quantity} × {name} a tu carrito?")),
     ("ask_how_many", ("{name}: how many would you like?", "{name}: quantas unidades você quer?",
                       "{name}: ¿cuántas unidades quieres?")),
     ("ask_add_more", ("You already have {have}. Shall I add {products} to your cart?",

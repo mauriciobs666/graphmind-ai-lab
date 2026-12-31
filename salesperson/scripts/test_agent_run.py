@@ -390,6 +390,34 @@ class RuleTests(Runs):
             name = f"b1a1-{early.split('.')[0]}-en {then}"
             self.assertEqual(agent_run.faults(self.load(), HAIKU), [f"{name}: wrong orders", f"{name}: 2 orders"])
 
+    def offers(self, number, given):
+        """In S11.2, "Add 2 …", the agent says `given` to the shop, and the shop asks with `number`."""
+        question = f"Shall I add {number} × {PAD} to your cart?"
+        self.shop.special["S11.2"] = lambda turn: turn.update(
+            ops=[], alone=None, words="", ask="add", question=question,
+            products=[{"productId": SCRIPTS.products[PAD]["productId"], "quantity": given}])
+        return question
+
+    def test_after_an_offer_of_two_the_yes_brings_two(self):
+        self.offers(2, 2)
+        self.play(self.item("S11"))
+        self.assertEqual(self.texts()[1:3], [f"Add 2 {PAD}.", "Yes, exactly that, please."])
+        self.assertEqual((self.noted(), agent_run.faults(self.load(), HAIKU)), ([], []))
+        self.assertWhole()
+
+    def test_an_offer_with_another_number_than_the_agent_gave_stops_the_run(self):
+        question = self.offers(1, 2)
+        self.assertIn(f"S11.2: a block of the shop differs from the graph: '{question}'", str(self.stops(self.item("S11"))))
+
+    def test_a_question_with_the_agents_own_wrong_number_does_not_pass_for_the_change(self):
+        """The shop asked what the agent said, so that is no stop. The part that came is no wrong change to the
+        runner, but the cart is not the expected one, which the report and the sheets show."""
+        self.offers(1, 1)
+        self.shop.special["S11.2+"] = fake.do({"op": "add", "product": PAD, "quantity": 1})
+        self.play(self.item("S11"))
+        self.assertEqual(self.noted(), [])
+        self.assertIn("b1a1-S11-en S11.2 (extra message): wrong cart", agent_run.faults(self.load(), HAIKU))
+
     def test_a_block_that_differs_is_logged_with_its_text_and_stops_the_run(self):
         def wrong_total(turn):
             turn["facts"] = [fake.cart_text(SCRIPTS.cart({SPEAKER: 2}), "en").replace("$99.98", "$99.99")]

@@ -71,7 +71,7 @@ describe.each(Object.keys(MESSAGES) as Language[])('in %s', (language) => {
     ['a change and the address', `${change}\n\n${nextAddress}`, 'cartChange'],
     ['an order and another address', `${order}\n\n${nextAddress}`, 'order'],
     ['the message of a checkout', `${texts.checkout}\n\n${cart}\n\n${question}`, 'facts'],
-    ['the offer to add', texts.ask_add.replace('{name}', 'X'), 'facts'],
+    ['the offer to add', texts.ask_add.replace('{quantity}', '2').replace('{name}', 'X'), 'facts'],
     ['the question how many', texts.ask_how_many.replace('{name}', 'X'), 'facts'],
     ['the question about several, some of them in the cart', texts.ask_add_more.replace(/\{\w+\}/g, '1 × X, 1 × Y'), 'facts'],
     ['the question how many of each', texts.ask_how_many_each.replace('{names}', 'X, Y'), 'facts'],
@@ -91,6 +91,7 @@ describe.each(Object.keys(MESSAGES) as Language[])('in %s', (language) => {
     ['with words of the agent below the last order', `${placed}\n\nAnything else?`],
     ['of an order that lacks an amount', order.replace(/\n[^\n]+: \$44\.99/, '')],
     ['without a text', ''],
+    ['of the agent that offers something without its number', texts.ask_add.replace('{quantity}', 'it and 1').replace('{name}', 'X')],
   ])('takes a message %s for an answer', (_, text) => {
     expect(shopReport(text)).toBeUndefined();
   });
@@ -98,6 +99,9 @@ describe.each(Object.keys(MESSAGES) as Language[])('in %s', (language) => {
 
 it.each([
   'Shall I add 1 × A, 1 × B and 1 × C to your cart?',
+  'Shall I add 2 × A and 12 × B to your cart?',
+  'Adiciono 2 × A ao seu carrinho?',
+  '¿Agrego 12 × A y 3 × B a tu carrito?',
   'You already have 2 × A. Shall I add 1 more × A and 1 × B to your cart?',
   'You already have 2 × A and 1 × B. Shall I add 1 more × A and 2 more × B to your cart?',
   'Você já tem 2 × A e 1 × B. Adiciono mais 1 × A e mais 2 × B ao seu carrinho?',
