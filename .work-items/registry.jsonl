@@ -235,3 +235,7 @@
 {"evid":"dca3476cc05548c9","ts":1798831521585950946,"ev":"link","rel":"concerns","from":"GAL-I01-D0022","to":"GAL-F0081","op":"set"}
 {"evid":"05f76bb78c6f4365","ts":1798831521799263283,"ev":"link","rel":"concerns","from":"GAL-I01-D0023","to":"GAL-F0081","op":"set"}
 {"evid":"f21d07c8ac6c4631","ts":1798831521983578819,"ev":"link","rel":"concerns","from":"GAL-I02-K0114","to":"GAL-F0081","op":"set"}
+{"evid":"8a287db7736b4730","ts":1798832474941948684,"ev":"new","id":"GAL-I01-D0024","type":"D","parent":"GAL-I01","home":"falkor-chat","slug":"shop-one-message-two-replies","title":"One visitor message can get two replies"}
+{"evid":"ae464779376f49a0","ts":1798832475032508301,"ev":"new","id":"GAL-I01-D0025","type":"D","parent":"GAL-I01","home":"falkor-chat","slug":"shop-words-below-product-list","title":"The agent's words below the shop's product list miscount, rename or repeat it"}
+{"evid":"cb8ba8d117e349a7","ts":1798832475125573956,"ev":"link","rel":"concerns","from":"GAL-I01-D0024","to":"GAL-F0081","op":"set"}
+{"evid":"8f02691fdc86452e","ts":1798832475214992632,"ev":"link","rel":"concerns","from":"GAL-I01-D0025","to":"GAL-F0081","op":"set"}

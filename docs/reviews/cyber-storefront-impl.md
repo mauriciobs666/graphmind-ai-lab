@@ -3778,3 +3778,61 @@ CPG: considered, not relevant — a report checked against run records.
 - **RP-10 — Defect 7 reads as two events** (read). "Once in 216 conversations, and once in the 18 long chats" is one event counted two ways. *Fix:* "once: 1 of 216 conversations, 1 of the 18 long chats that ask which product is cheapest".
 
 **Growth-stops check:** not applicable to a test report. The proposed `REVIEW.md` line of Pass 1 stands as a proposal.
+
+## The acceptance report's paid items (TP-208, TP-209), Pass 1 — 2027-01-01
+
+**Reviewed:** the uncommitted diff of `docs/test-reports/cyber-storefront-acceptance-report.md` against `u8-paid/` (the three `tp208` texts, `turns.jsonl` of both items, `load.json`, `collect.txt`, `spend-log.jsonl`), `docs/plans/cyber-storefront.md`'s executor path, and the figures the rows take from `docs/test-reports/cyber-storefront-report.md`. No model call, no service touched, no database read.
+
+**Verdict: needs changes.** No blocker: the pass rows hold and the figures are right. Three things would mislead the owner (AP-1 to AP-3). All are text edits; no paid run again.
+
+CPG: considered, not relevant — a report checked against run records.
+
+### The rows that now read pass
+
+| Row | Judgment |
+|---|---|
+| AC-3, AC-13, AC-14, AC-15 | earned. AC-13: 6 of 6 orders hold the cart's products. AC-14: one total on the page, returns and warranty 6 of 6 |
+| AC-4 | earned. The visitor's clicks survived in all three languages; addition by chat is shown in Portuguese and Spanish. In English the shop only asked, so the cart held exactly the visitor's changes |
+| AC-8 | earned; the language lock and the click before the change rest on the free part, as the cell says of the lock |
+| AC-6, AC-16, AC-18 | earned, on the paid measurement: same commit `0d0ec3af`; 45, 45, 44 of 45 and 30 of 30; 54 of 54; 0 and 1 of 216. AC-16 with D9 rests on AC-18's limit |
+| AC-19 | first half earned. "Another model can be chosen and the same checks run" was not tried: read "partly shown" (the cell already names the gap) |
+
+### Major
+
+- **AP-1 — "Yes" to "Shall I add …?" was never given on the page, in any language** (texts and record read). The report limits what was not shown to English. Haiku asked 4 times (English 3, Portuguese 1) and no "yes" followed any of them; Spanish never asked. The Portuguese addition came from a second request, not from a "yes". This is the usual path: 60% of requests to add in the measured run. *Fix:* "In no language was a 'yes' to this question given on the page; the paid measurement covers it through the server, not the page." Carry it to "Not covered".
+- **AP-2 — The verdict paragraph says more than the walk showed.** "Answered all 43 messages … with right amounts and product answers": one of the 43 is D8, a wrong product list. It also omits that in English the script left the shop's question unanswered, and that the shop asks for a second "yes" (`GAL-I02-K0113`, priority high), which a demo audience will notice more than D6 to D9. "50 visitors at once" only greeted and asked for the products. *Fix:* "…with right amounts, and right product answers except one list (D8). The shop often asks again before it adds (known); the script did not answer that, so adding after 'yes' was not seen on the page." Say "in the chat's language" (English messages in Portuguese and Spanish chats were answered in those), and "50 visitors who only chatted".
+- **AP-3 — A visible fault is missing: the catalogue printed twice in one reply** (record, all replies to the product question). In 3 replies of TP-209 the agent's sentence repeats all 15 names under the shop's 15-line list: `9a8149` (a second 15-line list, with categories), `774206` and `6a8e27` (all 15 in a sentence, the latter after "por ejemplo"). All Spanish. The visitor gets the catalogue twice. The report names `774206` only for its closing question. *Fix:* add a defect row, low, "3 of the replies to 'What products do you have?' among the 50 visitors".
+
+### Minor
+
+- **AP-4 — D6 is real; say how rare, why, and that no page showed it.** Record, turn `32337d06…`: two `reply` events with two reply ids, "15 produtos" then "14 produtos". Cause (record and code traced): Haiku called `post_message` twice in one turn and each call posts. `executor.py` guards a second post only for the plain-text fallback (`not emissions`); the shop's policy composes each call anew. Replies about cart and order are written once by the shop (`compose` returns `None`), so this touches the agent's own sentences (inferred). Frequency on `0d0ec3af` (counted): 1 in 1,538 paid turns (0 of 1,394 in the measurement, 0 of 43 in TP-208, 1 of 101 here). Medium is defensible; low fits the frequency better. The load script renders no page, so "two replies" is the server's record. *Fix:* put these three facts in the row; file it with the fix "one posted message per turn".
+- **AP-5 — The waits are coarser than they read.** The load script looks every 2 s (`run.md`), so 6.2, 12.1 and 12.2 s are upper figures in 2 s steps (shortest 2.0 s). One clause.
+- **AP-6 — "One Portuguese reply says 'headphones'"** under "Language" is one of D9's two replies (`eeb9d3`). Drop it there.
+
+### Checked and right
+
+- **Figures** (recomputed from the records): 117 calls US$0.074981; 253 calls US$0.150258; together US$0.225; record US$5.5749, 9,349 calls, 2 unknown, up US$0.225 from before TP-208. 43 of 43, 1.8 to 7.7 s. 101 of 101, no failed turn, no `429`; 6.2, 12.1, 12.2 s; without the queue 2.2, 4.4, 5.0 s.
+- The table "With Claude Haiku" matches the three texts; "asked first" 4 of 9 is right; D7 (2 replies), D8 and D9 (2 replies) are as described. The server ran `0d0ec3af` (its own record line).
+
+No `REVIEW.md` line proposed. **Growth-stops check:** not applicable to a test report.
+
+## The acceptance report's paid items, Pass 2 — the fixes, 2027-01-01
+
+**Reviewed:** the report's uncommitted diff again, whole, with the new lines read against each other and against Pass 1's evidence.
+
+**Verdict: approve with suggestions.** The report can go to the owner. AP-1 to AP-6 are fixed; the two points below change no result.
+
+CPG: considered, not relevant — a report checked against run records.
+
+- **AP-1: fixed.** "In no language …" stands under the table and in "Not covered"; the English list of unshown steps no longer claims this one for English alone.
+- **AP-2: fixed.** The verdict paragraph names D8, the unanswered question, the asking again, "in the chat's language" and "who only chatted".
+- **AP-3: fixed.** D10 says 3 of 50, all Spanish, one list and two sentences, as in the record; it is in the AC-3 row, the TP-209 row and the count "D6 to D10".
+- **AP-4: fixed.** Low, with 1 of 1,538 (1,394 + 43 + 101), the cause, and that no page showed it.
+- **AP-5: fixed.** "Upper figures", 2 s.
+- **AP-6: fixed.** The "headphones" remark is gone.
+- **AC-19 row: fixed.** "partly shown", with what was not tried; see AP-7.
+
+**New, minor**
+
+- **AP-7 — "Still open" omits AC-19's second half** (read). The row now reads "partly shown", but the verdict paragraph lists as open only the look, the demo's removal and TP-207, so the owner would think all else is shown. *Fix:* add "and that another model can be chosen by configuration and checked, which was not tried".
+- **AP-8 — D10 and D6 are filed under AC-3** (read), which is about opening the chat, keeping the conversation and a silent model. Neither fault breaks it, and the AC-3 row reads as if they did. *Fix:* D10 under AC-16 (how products are listed), D6 under no criterion ("—"), and move both out of the AC-3 row's "Open" cell. Take or leave.

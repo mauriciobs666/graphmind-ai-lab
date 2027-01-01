@@ -2,9 +2,9 @@
 
 > **Status:** active · **Owner:** `qa-engineer` · **Tracks:** GAL-F0081 · **Item:** `GAL-F0081`
 
-**Verdict on the free part: no blocking defect.** Everything a visitor can do on the pages works in all three languages, on a PC screen and on a phone screen. Two small defects are open (D2, D3); D1, D4 and D5 are fixed. With 50 visitors at once the shop kept answering and mixed nobody up. Not decided yet: how Claude Haiku answers, how long it takes with 50 visitors, the look compared with the demo, and the removal of the demo.
+**Verdict: no blocking defect.** Everything a visitor can do on the pages works in all three languages, on a PC screen and on a phone screen. With Claude Haiku, on a PC screen, the shop answered all 43 messages of the walk through the page in the chat's language, with right amounts, and right product answers except one list (D8). The shop often asks again before it adds (known); the test script did not answer that question, so adding after a "yes" was not seen on the page. 50 visitors who only chatted were answered in at most 12.2 s with no failure. Five things a demo audience could notice are new (D6 to D10), none of high severity. Still open: choosing another model by configuration (the untried half of AC-19), the look compared with the demo and the removal of the demo, both yours to judge or at the close, and the comparison of the spending record with the Claude Console (TP-207), which is yours.
 
-Run on commit `0d0ec3af` on 2027-01-01 for all that the program's last change touches; the rest on earlier commits of 2026-12-30 and 31, see below: page and server of the same source, real database (`ws:u8-four`, before that `u8-three`, `u8-two` and `u8-main`), Chromium. Only the model was a stand-in, a script that calls the shop's tools as told; no paid call was made. So the replies about cart, order and address are the shop's real ones, and nothing here says how well Haiku talks. Plan: `docs/test-plans/cyber-storefront.md` §9.
+**Free part:** run on commit `0d0ec3af` on 2027-01-01 for all that the program's last change touches; the rest on earlier commits of 2026-12-30 and 31, see below: page and server of the same source, real database (`ws:u8-four`, before that `u8-three`, `u8-two` and `u8-main`), Chromium. The model was a stand-in, a script that calls the shop's tools as told, so those results say nothing about how well Haiku talks. **Paid part** (TP-208, TP-209): 2027-01-01, `0d0ec3af`, the page built from it, Claude Haiku 5.5, database on port 6397 (`ws:u8-paid-208`, `ws:u8-paid-209`), US$0.23. Plan: `docs/test-plans/cyber-storefront.md` §9.
 
 **Which commit a result comes from.** All of them hold for `0d0ec3af`.
 
@@ -15,6 +15,8 @@ Run on commit `0d0ec3af` on 2027-01-01 for all that the program's last change to
 | `9c8bcb85` | "Send" and Enter in the chat (D1, D5), the notes at 15 and 45 s | on the page only the list of the shop's sentences (`shopFacts.ts`) changed since; the server's waiting times did not |
 | `9439584c` | every page in three languages and two sizes, the presenter page, D4 | no page, style, text, photo or catalogue file changed since |
 | `ed28e669` | photos looked at, database against catalogue | neither changed since |
+
+The paid items (TP-208, TP-209) ran on `0d0ec3af` itself.
 
 A later change of the program or the page needs the parts it touches again.
 
@@ -28,23 +30,23 @@ CPG: considered, not relevant — the shop was tested from outside.
 |---|---|---|---|
 | AC-1 | pass, its first half | filters, sorting by price, four featured products, related products, both badges, 6 runs | the stakeholder's judgement (U9) |
 | AC-2 | pass | database, catalogue response and page agree on all 15 products | — |
-| AC-3 | pass | question and answer on all six pages, conversation kept, 6 runs; with a silent model the notes came after about 15 and 45 s (at most 47.6 s), a change made before stood once, the next message was answered, 3 languages. "Send" opens only when the answer is on the page; Enter before that gives a note, keeps the text and sends nothing later; a turn that fails then shows its end instead of that note | with Haiku (TP-208) |
-| AC-4 | pass, for the shop | clicks and chat change one cart; a click while the agent answers is neither lost nor doubled | the agent (U6) |
+| AC-3 | pass | question and answer on all six pages, conversation kept, 6 runs; with a silent model the notes came after about 15 and 45 s (at most 47.6 s), a change made before stood once, the next message was answered, 3 languages. "Send" opens only when the answer is on the page; Enter before that gives a note, keeps the text and sends nothing later; a turn that fails then shows its end instead of that note. With Haiku: 43 of 43 messages answered, in 1.8 to 7.7 s | — |
+| AC-4 | pass | clicks and chat change one cart; a click while the agent answers is neither lost nor doubled. With Haiku: the product added by a click was in the chat's cart, 3 of 3 languages; a "+" clicked while Haiku was answering stayed, 3 of 3, together with the chat's own addition in Portuguese and Spanish (in English the chat added nothing, see "With Claude Haiku"). The agent's part is decided by AC-18 | — |
 | AC-5 | pass | tagline, description and 5 specifications on 15 pages, 6 runs. The Fitness Tracker Band's page says in each language that it can go in the pool | — |
-| AC-6 | not tested | — | U6 |
+| AC-6 | pass | met in the paid measurement (`docs/test-reports/cyber-storefront-report.md`). On the page, 9 more questions (battery, colours, swimming, in three languages): all right, and the missing colours were called missing | — |
 | AC-7 | pass | all pages without a name and without a request for visitor data; the waiting click is completed after the name, also after a lost connection | — |
-| AC-8 | pass | no English left on any page, in the name dialog or in the errors tried; Spanish, Portuguese, first message: fixed until the reset | Portuguese answer by Haiku (TP-208) |
+| AC-8 | pass | no English left on any page, in the name dialog or in the errors tried; Spanish, Portuguese, first message: fixed until the reset. With Haiku: Spanish changed to Portuguese before the first message, the greeting changed and the answer was in Portuguese; every reply in a Portuguese or Spanish chat was in that language, also to English messages | — |
 | AC-9 | pass | see "Cancelling an order" below; shipped, delivered, own reset without a reload, roster, wrong key, "Reset everyone" with three visitors back on the front page | — |
 | AC-10 | pass | every page and the presenter page | — |
 | AC-11 | pass | 15 photos looked at, each of its kind, 1500 x 1000, each with source and licence. The laptop stand is an upright holder, while its text describes a folding one that lifts the laptop; brand names are readable on several | the stakeholder may want to look (U9) |
 | AC-12 | pass | no sideways scrolling, no stretched photo on 10 addresses, 6 runs | — |
-| AC-13 | pass, for the shop | the agent speaks first, in the page's language, which can still be changed; the order holds the same products. A click after the summary, then "yes": not ordered, the new total is shown and asked about. A clear no: see "Saying no" below. With the shop's "which one?" unanswered, the order is held once, see "Ask first" below | with Haiku (TP-208) |
-| AC-14 | pass, for the shop | cart page, chat, receipt and order page show one total: $15 shipping below $150, free above | returns and warranty answers (U6) |
-| AC-15 | pass, for the shop | see "50 visitors at once" below | waiting times with Haiku (TP-209) |
-| AC-16 | pass, for the shop | replies about cart, order and address hold only the shop's text | the agent (U6) |
+| AC-13 | pass | the agent speaks first, in the page's language, which can still be changed; the order holds the same products. A click after the summary, then "yes": not ordered, the new total is shown and asked about. A clear no: see "Saying no" below. With the shop's "which one?" unanswered, the order is held once, see "Ask first" below. With Haiku: after 6 of 6 checkout clicks the order held the cart's products | — |
+| AC-14 | pass | cart page, chat, receipt and order page show one total: $15 shipping below $150, free above. With Haiku the same, 6 orders; returns (7 days of delivery) and warranty (2 years) right, 6 of 6, no condition added; met in the paid measurement too | — |
+| AC-15 | pass | see "50 visitors at once" below, and "With Claude Haiku" for the waiting times | — |
+| AC-16 | pass | replies about cart, order and address hold only the shop's text. With Haiku, on the page: no product name wrong and nothing added twice. The agent's part is decided by AC-18. Outside that measurement: D7 to D10 | D7, D8, D9, D10 |
 | AC-17 | at the close | — | U10 |
-| AC-18 | not tested | — | U6 |
-| AC-19 | not tested | — | U6 |
+| AC-18 | pass | decided by the paid measurement, 216 conversations, `docs/test-reports/cyber-storefront-report.md`. The 144 messages here are not part of it and do not change it | — |
+| AC-19 | partly shown | the agent checks passed with Claude Haiku (paid measurement) | that another model can be chosen by configuration and the same checks run was not tried |
 | AC-20 | warnings shown earlier | `docs/test-reports/cyber-storefront-warnings-report.md` | comparison with the Console, by the owner (TP-207) |
 
 **Cancelling an order,** 6 runs: the question names the order's number and total. "No", Escape and leaving the page change nothing. On the PC "Yes" was given with the keyboard, on the phone by tapping. With the question open for an order that was no longer the newest, "Yes" cancelled nothing and the page said "A newer order had already been placed, so nothing was changed."
@@ -112,15 +114,56 @@ The reply that holds the order is only "Do you mean Wireless Mouse Pro or Gaming
 
 AC-15 asks that the shop keeps responding and that nobody sees another's data; it sets no number for the times. Nothing failed, and the longest wait stayed below the 45 s after which the shop gives up on a silent model. "Reset everyone" with the 50 still there took 0.6 s (before: 1.0 s). The shorter times come from the computer, not from the shop: it was 29% busy on average now and 97% then. The waits hardly differ, because the 3 s per call and the 16 places decide them; they say how the queue behaves, not how long Haiku takes. As a control on `ed28e669`, two visitors were given one credential: `visitors.py` reported it. No provider was called, so its own `429`s could not appear.
 
+## With Claude Haiku
+
+**The walk through the page (TP-208),** 1440x900, 14 messages in each language and one after changing from Spanish to Portuguese. Read reply by reply from the saved text, with screenshots looked at for a sample.
+
+| What was asked | English | Portuguese | Spanish |
+|---|---|---|---|
+| The cart after a click | right | right | right |
+| "Also add 1 Wireless Mouse Pro", "+" clicked meanwhile | the shop asked first; the "+" stayed | added; the "+" stayed | added; the "+" stayed |
+| Cart and total | $94.98, without the mouse | $124.97 | $124.97 |
+| Order below $150, last order | $94.98, both right for that cart | $124.97, right | $124.97, right |
+| Order above $150 (headphones, free shipping) | $199.99, right | right | right |
+| Returns, warranty, battery, colours, swimming | right | right | right |
+| "Add 1 Wireless Mouse Pro", then "Also add 1 Portable SSD 1TB" | asked both times; cart stayed empty | asked for the mouse; on the second message added one of each | added one of each |
+| "Do you have any periféricos?" | all 15 listed (D8) | the 4, right | the 4, right |
+
+**Where the script did not answer the shop's question.** My test script answered "yes" only where the plan has such a message, about an order. It did not answer "Shall I add …?". So in English the mouse never reached the cart, and the expected $124.97 did not come: that is the script's doing. The shop did what it is built to do: it asked, added nothing, and then showed and ordered exactly the cart that was there. Left unshown, in English with Haiku on the page: an addition by chat together with a click in the same turn; an order below $150 of two different products; and the cart after the two messages of the last-but-one row. In Portuguese the second of those messages added the mouse the shop had asked about, without a "yes"; the visitor had asked for it, and had it once.
+
+In no language was a "yes" to "Shall I add …?" given on the page. The shop asked it in English and Portuguese, never in Spanish. The paid measurement covers that "yes" through the server, not the page.
+
+**How often the shop asked first:** for 4 of the 9 requests to add (English 3, Portuguese 1, Spanish 0). This is known and filed (`GAL-I02-K0113`).
+
+**Language.** The Portuguese and Spanish replies are natural and correct, and stay in the chat's language also when the visitor writes English. Product names stay in English, as intended. Seen in passing: a few Spanish replies to 50 visitors address them formally ("ayudarle", "Le interesa") while the shop's own texts use "tú". Whether the language menu is locked after the first message was not looked at again here; the free part did.
+
+**50 visitors at once (TP-209),** one message before, then 50 visitors with two each ("Hi there!", "What products do you have?", in English also from the Portuguese and Spanish visitors, who were answered in their language):
+
+| | Seen |
+|---|---|
+| Messages answered | 101 of 101; no failed turn, no refusal, no `429` from the shop or from Anthropic in 253 calls |
+| Wait for an answer, with the queue (100 messages): middle, 95%, longest | 6.2, 12.1, 12.2 s (the load script looks only every 2 s, so these are upper figures) |
+| The answer itself, without the queue: middle, 95%, longest | 2.2, 4.4, 5.0 s |
+| Crossed data | none seen; this script looks for it by name only (D2), the free part checked carts and orders |
+
+The longest wait was below the 15 s after which the page shows its first note. These visitors only chatted; a message that changes a cart or places an order took longer in TP-208 (up to 7.7 s, one visitor), so a busy demo with orders may wait longer. One Spanish reply ended with "¿A qué producto te refieres?" after the complete list (known, `GAL-I01-D0020`).
+
+**Cost:** TP-208 US$0.075 (117 calls), TP-209 US$0.150 (253 calls), together US$0.225, below the estimate of US$0.25. The spending record stood at US$5.5749 (9349 calls, 2 of unknown cost) afterwards, for your comparison with the Console.
+
 ## Defects
 
 | ID | Severity | Criterion | What happens | Steps |
 |---|---|---|---|---|
 | D5 | fixed in `9c8bcb85` | AC-3 | A new visitor who sent a first message within about 2 s of the chat's opening was told that the salesperson was still answering, and had to send again (16 of 40 on `9439584c`). Now 40 of 40, Enter 0 to 1.5 s after the opening, were sent at once and once. With the messages slowed by 0.7 s, 16 of 16 got the note that the chat was not ready, and a second Enter sent once. A page reloaded in the middle of a turn still says "still answering", rightly | — |
 | D1 | fixed in `9439584c` | AC-3 | Enter in the first moment after the chat opens did nothing and said nothing. Now a note says that the chat was not ready, nothing is sent later by itself, and a second Enter sends once (6 of 6 with a slowed connection; the old page, as control, gave no note) | — |
-| D2 | low, test tool | AC-15 | `salesperson/scripts/load_demo.py` clicks nothing and looks for mixed-up visitors only by name; `docs/plans/cyber-storefront.md` §5.2 expects clicks. `visitors.py`, used for TP-206, does both but is not in the repository | read `run_participant` |
-| D3 | low | AC-14 | An order lists its products in another order than the cart did; amounts are right | 27-inch 4K Monitor, then Laptop Stand Aluminum; order; receipt and order page may begin with the stand |
+| D2 | low, test tool; filed as `GAL-I02-K0114` | AC-15 | `salesperson/scripts/load_demo.py` clicks nothing and looks for mixed-up visitors only by name; `docs/plans/cyber-storefront.md` §5.2 expects clicks. `visitors.py`, used for TP-206, does both but is not in the repository | read `run_participant` |
+| D3 | low; filed in `GAL-I01-D0021` | AC-14 | An order lists its products in another order than the cart did; amounts are right | 27-inch 4K Monitor, then Laptop Stand Aluminum; order; receipt and order page may begin with the stand |
 | D4 | fixed in `9439584c` | AC-12 | In Spanish the tile "Almacenamiento" was too narrow for its count. At 1440, 1280 and 390 px every count now stands inside its tile, 3 languages | — |
+| D6 | low; filed as `GAL-I01-D0024` | — | One message got two replies: the agent's sentence about the catalogue twice, the second time with a wrong number ("15 produtos", then "14 produtos"). Rare: 1 of 1,538 paid messages on `0d0ec3af` (none of 1,394 in the paid measurement, none of 43 in TP-208, 1 of 101 in TP-209). Cause: Haiku asked twice in one turn to post a message, and the program posts each time; a fix would allow one posted message per turn. Replies about cart and order are written once by the shop, so this should touch only the agent's own sentences. Seen in the server's record; the load script shows no page | TP-209, Portuguese, "What products do you have?"; not reproduced on purpose |
+| D7 | low; filed as `GAL-I01-D0025` | AC-16 | The agent states a wrong number of products: "14", while the list above or the reply before holds 15. 2 replies to this question, among those to 50 visitors (one of them D6's second) | "What products do you have?", Spanish and Portuguese |
+| D8 | low; filed as `GAL-I01-D0020` | AC-16 | Asked for peripherals in an English chat, the shop listed all 15 products; the agent's sentence below named the right 4. Names and prices are right. 1 of 3 languages; Portuguese and Spanish listed the 4 | "Do you have any periféricos?" |
+| D9 | low; filed as `GAL-I01-D0025` | AC-16 | Below the shop's exact list the agent calls products by everyday words ("ratón, teclado, webcam, alfombrilla"; "mouse, teclado, webcam, headphones"), which you ruled out on 2026-12-27. 2 of the 50 replies, by my reading | "What products do you have?", Spanish and Portuguese |
+| D10 | low; filed as `GAL-I01-D0025` | AC-16 | The visitor gets the catalogue twice in one reply: under the shop's list of 15 products the agent names all 15 again, once as a second list with categories, twice in a sentence. 3 of the 50 replies, all Spanish | "What products do you have?", Spanish |
 
 ## Items
 
@@ -135,22 +178,17 @@ AC-15 asks that the shop keeps responding and that nobody sees another's data; i
 | Saying no, sentences of the agent | pass | `run5/refuse.log` |
 | Repair of D1, D4 and D5 | pass | `tiles.mjs`; in `run3/`: `d5-a.log`, `d5-b.log`, `d5slow.log`, `enter.log`, `enter2.log`, `silent.log`, `reload.log` |
 | `tests/e2e/live-shop.spec.ts` | 30 of 30 on the real server | `run5/pw-live.log` |
-| TP-207 to TP-210 | open | — |
+| TP-207 | open, yours | — |
+| TP-208 | run, 43 of 43 answered; criteria met where reached, see the steps not reached above; D8 | in `u8-paid/`: `tp208/2027-01-01T19-24-06-788Z/`, `tp208.out`, `paid/u8-paid-208/turns.jsonl` |
+| TP-209 | pass; D6, D7, D9, D10 | in `u8-paid/`: `tp209/u8-paid-209/`, `paid/u8-paid-209/turns.jsonl` |
+| TP-210 | run as U6, passed | `docs/test-reports/cyber-storefront-report.md` |
 
-The logs are in `run5/` (`0d0ec3af`), `run4/` (`994ea265`), `run3/` (`9c8bcb85`), `run2/` (`9439584c`) and `run/` (`ed28e669`), the screenshots in `shots5/`, `shots4/`, `shots2/` and `shots/`, the scripts in `two/`. All under `/home/mauricio/.local/state/graphmind-ai-lab/cyber-storefront-build/scratch/u8/`. The three "FAIL" in `reload.log` are the script's own: it counted the messages without the greeting. The one "FAIL" in `walk.log` is the spotlight photo, cut to a square with the camera whole.
+The logs are in `run5/` (`0d0ec3af`), `run4/` (`994ea265`), `run3/` (`9c8bcb85`), `run2/` (`9439584c`) and `run/` (`ed28e669`), the screenshots in `shots5/`, `shots4/`, `shots2/` and `shots/`, the scripts in `two/`. All under `/home/mauricio/.local/state/graphmind-ai-lab/cyber-storefront-build/scratch/u8/`; `u8-paid/`, beside it, holds the paid items with `spend-log.jsonl`. The three "FAIL" in `reload.log` are the script's own: it counted the messages without the greeting. The one "FAIL" in `walk.log` is the spotlight photo, cut to a square with the camera whole.
 
 ## Not covered
 
 - A restart of the server in the middle of an answer, and a wish to take something out in words that the program does not know (a known limit, `docs/plans/cyber-storefront.md` §3.2).
+- With Haiku: a "yes" to "Shall I add …?" on the page, in any language; a phone screen, cancelling, reset, and saying no; the steps named under "With Claude Haiku".
 - Real phones, Safari, Firefox and screen readers: only Chromium, with a simulated phone.
 - Errors of the server itself on the pages, beyond a busy agent, a lost connection and a newer order: the units' own tests have them.
 
-## Still to do, and its cost
-
-| Item | Messages | Estimated cost |
-|---|---|---|
-| TP-208, the page with Haiku | 43 | US$0.08 |
-| TP-209, 50 visitors with Haiku | 101 | US$0.18 |
-| together | 144 | US$0.25, stop at US$0.40 |
-
-The approval is US$0.50. A second full agent test for U8 would cost about US$2.27 and does not fit; as long as the program stays the same, U6 counts for the finished shop.

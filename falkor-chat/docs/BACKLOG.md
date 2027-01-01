@@ -1089,7 +1089,7 @@ the stakeholder's decision.
 
 ### GAL-I01-D0020 — The shop: some replies do not fit what the visitor asked
 
-- **Status:** 🔵 proposed — filed 2027-01-01 from `docs/test-reports/cyber-storefront-report.md` (defects 3, 4, 8 and 9)
+- **Status:** 🔵 proposed — filed 2027-01-01 from `docs/test-reports/cyber-storefront-report.md` (defects 3, 4, 8 and 9) and `docs/test-reports/cyber-storefront-acceptance-report.md` (D8)
 - **Priority:** medium
 - **Depends on:** none
 - **Touches:** `falkor-chat/server/falkorchat/proof_defs.py`, `falkor-chat/server/falkorchat/shop_turn.py`
@@ -1099,8 +1099,10 @@ the stakeholder's decision.
   question about a product. A "yes" to "Add 1 more?" there would add one that nobody asked for.
 - A lead-in ends with a colon and nothing follows ("Here they are:" below the list it means).
 - "What was the very first thing I asked you?" gets the cart.
+- "Do you have any periféricos?" in an English chat can list all 15 products, because the agent asks the
+  catalogue for no category; its own sentence below names the right four.
 
-- **Done when:** replays of these cases show no closing question that offers or asks what the visitor did not raise, no reply ending on a bare lead-in, and an honest answer to the question about the first message.
+- **Done when:** replays of these cases show no closing question that offers or asks what the visitor did not raise, no reply ending on a bare lead-in, an honest answer to the question about the first message, and a list of only the peripherals for the mixed-language question.
 - **Owner:** `architect`, then `coder`.
 
 ### GAL-I01-D0021 — The shop pages: reset during a slow answer, unnamed conversation, order-line order
@@ -1121,6 +1123,41 @@ the stakeholder's decision.
 
 - **Done when:** the page and the server agree on whether a reset happened; receipt and order page list products as the cart did; a message from before a reset is refused and a repeated one is stored once; the note below a failed turn is right for the quoted sentences.
 - **Owner:** `frontend-engineer` (pages), `coder` (server).
+
+### GAL-I01-D0024 — The shop: one visitor message can get two replies
+
+- **Status:** 🔵 proposed — filed 2027-01-01 from `docs/test-reports/cyber-storefront-acceptance-report.md` (D6)
+- **Priority:** low
+- **Depends on:** none
+- **Touches:** `falkor-chat/server/falkorchat/shop_turn.py`, `falkor-chat/server/falkorchat/executor.py`
+
+The agent can ask to post a message twice in one turn, and each one is posted: the sentence about the
+catalogue appeared twice, the second time with a wrong number of products. Seen in 1 of 1,538 paid
+messages. Replies about cart and order are written once by the shop, so only the agent's own sentences
+are concerned.
+
+- **Done when:** a turn in which the agent posts twice shows the visitor one reply, and nothing the shop has to show is lost with the second.
+- **Owner:** `tdd-engineer`.
+
+### GAL-I01-D0025 — The shop: the agent's words below the product list miscount, rename or repeat it
+
+- **Status:** 🔵 proposed — filed 2027-01-01 from `docs/test-reports/cyber-storefront-acceptance-report.md` (D7, D9, D10)
+- **Priority:** low
+- **Depends on:** none
+- **Touches:** `falkor-chat/server/falkorchat/proof_defs.py`, `falkor-chat/server/falkorchat/shop_turn.py`, `falkor-chat/server/falkorchat/shop_checks.py`
+
+Under the shop's exact list, asked "What products do you have?", the agent's own sentences can:
+
+- give a wrong number of products ("14" for 15);
+- call products by everyday words ("ratón, teclado, webcam, alfombrilla"), which the stakeholder's
+  decision of 2026-12-27 does not allow there (FR-16, AC-16);
+- name all 15 again, as a second list or inside a sentence.
+
+The shop drops only lines that copy its own list, and its checks pass the wrong number and the everyday
+words.
+
+- **Done when:** under a list from the shop the visitor reads no count that differs from it, no product under another name and no second listing, in English, Portuguese and Spanish.
+- **Owner:** `architect`, then `coder`.
 
 ### GAL-I01-D0022 — The shop: the agent's add has no upper limit and a huge cart slows the reply checks
 
