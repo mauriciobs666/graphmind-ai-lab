@@ -1,5 +1,5 @@
 # Cyber storefront — Feature Requirements
-> **Status:** Ready for design · **Owner:** `tico` · **Tracks:** — · **Last updated:** 2026-12-31 · **Item:** `GAL-F0081`
+> **Status:** Ready for design · **Owner:** `tico` · **Tracks:** — · **Last updated:** 2027-01-01 · **Item:** `GAL-F0081`
 
 ## Intent
 The stakeholder likes the design of the cyber shop demo (`cyber-shop-demo/`, `docs/requirements/cyber-shop-demo.md`) and wants the salesperson shop to become a storefront with that design.
@@ -135,3 +135,4 @@ None.
 2026-12-31 — May the paid total cross the US$5 stop, and up to what? → Yes, up to US$6.
 2026-12-31 — Should the program itself hold an order while "which item should I remove?" is unanswered? → Yes (FR-13, AC-18).
 2026-12-31 — The order was held once for the unanswered removal question; the visitor ignores it again, presses checkout, sees the whole cart and says yes: place the order or first say the removal is unanswered? → Place the order (FR-13, AC-18).
+2027-01-01 — If the paid total needs to pass the US$6 stop (replaying one batch), is the extra cost approved? → Yes; taken as up to US$6.50 (overturns the US$6 of 2026-12-31).
