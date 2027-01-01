@@ -4,15 +4,14 @@
 
 **Verdict on the free part: no blocking defect.** Everything a visitor can do on the pages works in all three languages, on a PC screen and on a phone screen. Two small defects are open (D2, D3); D1, D4 and D5 are fixed. With 50 visitors at once the shop kept answering and mixed nobody up. Not decided yet: how Claude Haiku answers, how long it takes with 50 visitors, the look compared with the demo, and the removal of the demo.
 
-Run on commit `0d0ec3af` on 2027-01-01 for all that the program's last change touches, but the 50 visitors; the rest on earlier commits of 2026-12-30 and 31, see below: page and server of the same source, real database (`ws:u8-four`, before that `u8-three`, `u8-two` and `u8-main`), Chromium. Only the model was a stand-in, a script that calls the shop's tools as told; no paid call was made. So the replies about cart, order and address are the shop's real ones, and nothing here says how well Haiku talks. Plan: `docs/test-plans/cyber-storefront.md` §9.
+Run on commit `0d0ec3af` on 2027-01-01 for all that the program's last change touches; the rest on earlier commits of 2026-12-30 and 31, see below: page and server of the same source, real database (`ws:u8-four`, before that `u8-three`, `u8-two` and `u8-main`), Chromium. Only the model was a stand-in, a script that calls the shop's tools as told; no paid call was made. So the replies about cart, order and address are the shop's real ones, and nothing here says how well Haiku talks. Plan: `docs/test-plans/cyber-storefront.md` §9.
 
-**Which commit a result comes from.** All but the 50 visitors hold for `0d0ec3af`.
+**Which commit a result comes from.** All of them hold for `0d0ec3af`.
 
 | Run on | Results | Why they hold for `0d0ec3af` |
 |---|---|---|
-| `0d0ec3af` | "ask first", a yes to an offer, the shop's questions, saying no, sentences of the agent, the whole way with order, "Cancel order" and reset (English and Spanish at 1440x900, Portuguese at 390x844), totals above $150, a click after the summary, errors and lost connections, `live-shop.spec.ts` | — |
+| `0d0ec3af` | "ask first", a yes to an offer, the shop's questions, saying no, sentences of the agent, the whole way with order, "Cancel order" and reset (English and Spanish at 1440x900, Portuguese at 390x844), totals above $150, a click after the summary, errors and lost connections, `live-shop.spec.ts`, 50 visitors | — |
 | `994ea265` | the whole way in the other three combinations | the page did not change since, and the program's change was tried in all six by the other chats |
-| `994ea265` | 50 visitors | not claimed: to be repeated when the computer is quiet |
 | `9c8bcb85` | "Send" and Enter in the chat (D1, D5), the notes at 15 and 45 s | on the page only the list of the shop's sentences (`shopFacts.ts`) changed since; the server's waiting times did not |
 | `9439584c` | every page in three languages and two sizes, the presenter page, D4 | no page, style, text, photo or catalogue file changed since |
 | `ed28e669` | photos looked at, database against catalogue | neither changed since |
@@ -94,24 +93,24 @@ The reply that holds the order is only "Do you mean Wireless Mouse Pro or Gaming
 
 **Sentences of the agent:** "The shop does not sell toasters, so I can't add one to your cart." is shown as its first half, and an answer on returning "my order" is shown whole, 3 languages.
 
-**50 visitors at once** (on `994ea265`), two runs one after the other, 3 s for each call of the stand-in model, 16 answers at a time:
+**50 visitors at once,** two runs one after the other, 3 s for each call of the stand-in model, 16 answers at a time:
 
 | | Browse, click, chat, check out, order (`visitors.py`) | before, on `ed28e669` | Chat, 5 messages each (`load_demo.py`) | before, on `ed28e669` |
 |---|---|---|---|---|
 | Messages answered | 150 of 150 | 150 of 150 | 250 of 250 | 250 of 250 |
-| Wait for an answer: middle, 95%, longest | 26.6, 34.5, 36.4 s | 28.0, 34.2, 37.4 s | 18.3, 22.5, 24.6 s | 18.6, 22.7, 24.9 s |
+| Wait for an answer: middle, 95%, longest | 26.5, 34.8, 36.4 s | 28.0, 34.2, 37.4 s | 18.2, 24.4, 26.6 s | 18.6, 22.7, 24.9 s |
 | of it the answer itself, middle (the rest is the queue) | 9.1 s, 3 model calls | 9.3 s | 6.1 s, 2 model calls | 6.2 s |
-| Reading the state: middle, 95%, longest | 17, 28, 50 ms | 31, 141, 606 ms | 23, 73, 120 ms | 35, 124, 232 ms |
-| Click in the cart | 12, 24, 46 ms | 162, 396, 472 ms | none | none |
-| Catalogue | 11, 28, 51 ms | 39, 288, 332 ms | 13, 35, 40 ms | 37, 77, 79 ms |
-| Photo | 7, 20, 25 ms | 395, 507, 593 ms | none | none |
-| Sending a message (`load_demo.py`: also joining) | 17, 33, 50 ms | 60, 252, 425 ms | 35, 253, 267 ms | 61, 628, 665 ms |
-| Joining | 6, 14, 18 ms | 253, 342, 361 ms | see above | see above |
-| Checkout | 30, 68, 76 ms | 66, 300, 360 ms | none | none |
+| Reading the state: middle, 95%, longest | 15, 26, 75 ms | 31, 141, 606 ms | 20, 85, 166 ms | 35, 124, 232 ms |
+| Click in the cart | 13, 35, 53 ms | 162, 396, 472 ms | none | none |
+| Catalogue | 10, 23, 34 ms | 39, 288, 332 ms | 14, 27, 36 ms | 37, 77, 79 ms |
+| Photo | 6, 32, 43 ms | 395, 507, 593 ms | none | none |
+| Sending a message (`load_demo.py`: also joining) | 14, 32, 47 ms | 60, 252, 425 ms | 33, 329, 354 ms | 61, 628, 665 ms |
+| Joining | 7, 20, 28 ms | 253, 342, 361 ms | see above | see above |
+| Checkout | 29, 54, 65 ms | 66, 300, 360 ms | none | none |
 | `429`, other refusals, errors, failed answers | none | none | none | none |
 | Crossed data | none: every cart, message list and order was exactly the visitor's own; 50 orders with 50 numbers | none | none, by name | none |
 
-"Reset everyone" with the 50 still there took 0.4 s (before: 1.0 s). The shorter times come from the computer, not from the shop: it was 26% busy on average now and 97% then. The waits hardly differ, because the 3 s per call and the 16 places decide them; they say how the queue behaves, not how long Haiku takes. As a control on `ed28e669`, two visitors were given one credential: `visitors.py` reported it. No provider was called, so its own `429`s could not appear.
+AC-15 asks that the shop keeps responding and that nobody sees another's data; it sets no number for the times. Nothing failed, and the longest wait stayed below the 45 s after which the shop gives up on a silent model. "Reset everyone" with the 50 still there took 0.6 s (before: 1.0 s). The shorter times come from the computer, not from the shop: it was 29% busy on average now and 97% then. The waits hardly differ, because the 3 s per call and the 16 places decide them; they say how the queue behaves, not how long Haiku takes. As a control on `ed28e669`, two visitors were given one credential: `visitors.py` reported it. No provider was called, so its own `429`s could not appear.
 
 ## Defects
 
@@ -132,7 +131,7 @@ The reply that holds the order is only "Do you mean Wireless Mouse Pro or Gaming
 | TP-203 | pass, free part | `run2/walk.log` (lines "same as English"), `run5/errors.log` |
 | TP-204 | pass | `shots/photos.png` |
 | TP-205 | pass | `run3/silent.log` |
-| TP-206 | pass on `994ea265`, to be repeated | in `run4/`: `load-visitors-1820.json`, `load-demo-1820.json`, `load-vmstat.log`; before: `run/load-*-2108.json`, `run/load-crossed.json`; scripts `load/run4.sh`, `load/visitors.py` |
+| TP-206 | pass | in `run5/`: `load-visitors-0113.json`, `load-demo-0113.json`, `load-vmstat.log`; before: `run/load-*-2108.json`, `run/load-crossed.json`; scripts `load/run5.sh`, `load/visitors.py` |
 | Saying no, sentences of the agent | pass | `run5/refuse.log` |
 | Repair of D1, D4 and D5 | pass | `tiles.mjs`; in `run3/`: `d5-a.log`, `d5-b.log`, `d5slow.log`, `enter.log`, `enter2.log`, `silent.log`, `reload.log` |
 | `tests/e2e/live-shop.spec.ts` | 30 of 30 on the real server | `run5/pw-live.log` |
