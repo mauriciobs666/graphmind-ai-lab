@@ -211,19 +211,19 @@ Entered at the freeze, before the next paid call, and not changed afterwards but
 
 | Value | Rule | Entry |
 |---|---|---|
-| Commit of server, runner, tools and data files | E2; the one TP-001 to TP-004 passed on | open, at the freeze |
+| Commit of server, runner, tools and data files | E2; the one TP-001 to TP-004 passed on | `0d0ec3af` (program, tools and data in `c5607e85`) |
 | Later commits, each only for the fix of a program defect | §5; review and TP-001 to TP-004 named | none |
-| Rehearsal | E3; folder of its result, hash of the expected results | open, at the freeze |
-| *S*, recorded total before batch 1 | note §8; read from the spending record | open, at the freeze (before the run US$2.87) |
-| *c*, mean cost per turn | note §8; the last paid batches | open, at the freeze |
-| Product set of batch 1, its products and the section of S9 | note §2.1, §6; `setOfBatch` in the data file | open, at the freeze, by note §6 |
-| `shop_agent_scripts.json` and `shop_alone_trial.json` | SHA-256 | open, at the freeze; `4ff7ca42a585125ad6afc579a6aa9a4ca21b4eb98151d6f2ebca5e3f0eb28785` |
-| Approval of batch 1 | E7, plan §5.3; date | open, at the freeze |
-| Readers' extract; judges' extract | SHA-256; `reading_rules.py` on the frozen commit | open, at the freeze |
-| Start prompts of readers and judges, with the folder left open | SHA-256; E6 | `83dadbb87603b504446148f79ce7b1b3922f4e61feabff93d5224175c37f67d8` (template of the ledger); open, at the freeze |
+| Rehearsal | E3; folder of its result, hash of the expected results | `opt-c/rehearsal/run-0d0ec3afr01010009`: 109 of 110 cases as expected; the other is a gap in the comparison of `dry_run.py`, which the run does not use; expected results `228b89e1f1202abe285e88d058c16913e69acc7c98b9a273ae40349cde339245`, results `94e5c4f309290f4bb675d7b296ee28ce488716dd50d3b5eaf81657f56344d06b` |
+| *S*, recorded total before batch 1 | note §8; read from the spending record | US$2.869791 (4,999 calls, 2 of unknown cost) |
+| *c*, mean cost per turn | note §8; the last paid batches | US$0.001787 (239 turns of the last paid batch 1) |
+| Product set of batch 1, its products and the section of S9 | note §2.1, §6; `setOfBatch` in the data file | set 1: Bluetooth Speaker Mini, Gaming Mouse Pad XL, Mechanical Keyboard K200; S9 in Accessories; order of sets 1, 2, 3, 4, 5, 6 |
+| `shop_agent_scripts.json` and `shop_alone_trial.json` | SHA-256 | `546ce44c8780a9f254fd07d5258477076ba514ad6be9fc7e80767c524af84fd5`; `d534baa123c4db77031bc8fb4a9dc1fe19599e688ce8cd1d9e34ce407a9459e7` |
+| Approval of batch 1 | E7, plan §5.3; date | stakeholder, 2026-12-31: "Fix and restart", "Up to US$6" |
+| Readers' extract; judges' extract | SHA-256; `reading_rules.py` on the frozen commit | `a8ec9d2831a70d7f5b5d3e76004f6794ecc3f12faf1f6de9c90547273c972679`; `839d2dc4578b43ed34c1fffa865d78aa6ff0ccf42a29019d97e4d73ed681cbf3` |
+| Start prompts of readers and judges, with the folder left open | SHA-256; E6 | `83dadbb87603b504446148f79ce7b1b3922f4e61feabff93d5224175c37f67d8` (template of the ledger); `9c0b1563e5700f94f3bab765f15502132c37b0a0a71ab5905fc5211770e9dd7e` |
 | *R*, reserve | note §8 | 240 |
 | Limit of the spending record for U6 | note §8; stakeholder, 2026-12-31 | US$6.00 |
-| Check of the judges' reasons | note §10; in `reading_judges.py`, committed with its test | open, at the freeze |
+| Check of the judges' reasons | note §10; in `reading_judges.py`, committed with its test | in `c5607e85` |
 | ***N*, number of batches** | note §8; fewer cannot pass AC-18 | 6 |
 | Planned size: 168 × *N* + 225 turns, plus *R* | `shop_agent_scripts.py counts --batches N` | 216 conversations with 1,008 turns, 225 questions; 1,473 turns with *R* |
 | Window | note §7.1 | 12 messages |
