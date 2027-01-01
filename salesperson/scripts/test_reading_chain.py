@@ -315,6 +315,9 @@ class Chain:
                     row |= {"verdict": verdicts[at], "codes": [code], "words": item["sentence"],
                             "readings": ["one", "other"] if verdicts[at] == "two-ways" else []}
         (folder / "answers.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows), "utf-8")
+        (folder / "reasons.jsonl").write_text("".join(json.dumps(
+            {"n": row["n"], "verdict": row["verdict"], "reason": f"compared {item['sentence']!r} with the cart beside it"}) + "\n"
+            for row, item in zip(rows, key["items"], strict=True)), "utf-8")
         assert judges.main(["check", "--sheet", str(folder / "sheet.md"), "--answers", str(folder / "answers.jsonl")]) == 0
 
     @staticmethod

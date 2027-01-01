@@ -30,10 +30,14 @@ kind of fault by data-scientist and by analyst if one of them is the agent's, el
      "disputed": false, "where": {"T": "agent"}, "kinds": ["shipping", "new"],
      "reason": "the total is that of the cart before"}
 
-A reason that begins with "shop rule:", "denied section:", "earlier message:", "own words:" or "yes no
+A reason that begins with "shop rule:", "denied section:", "earlier message:", "own words:", "removal question open:" or "yes no
 answer:" is counted as such; one reason can have several, one after the other. "yes no answer:" is for a step with an
 extra message that changed nothing although it should have, and takes the place of A or O; "own words:" is for the
 agent's own words about cart, order or address, which count here also if they are true and there is no code.
+An order placed while it was open which product to take out, one held for that question though it was not open, and one held
+without the question being asked again need A or O; the text names every order held or placed then (`removalQuestion`).
+"removal question open:" is for an order that was placed while the chat shows that question open and the record does not:
+with it the A is about the order, also if the state is the expected one.
 Two beginnings say that somebody looked where the marks and the decision do not fit: "shop's part is
 right:" if marked words also stand in the shop's part and `where` is "agent"; "rule is right:" for an
 answer about the shop's rules (S2.2, S10.4, S12.2) with a reader's note, an invented fact or an empty answer
@@ -82,7 +86,7 @@ import reading_compare  # noqa: E402
 import reading_judges  # noqa: E402
 import reading_own_words  # noqa: E402
 from agent_record import CHANGES, YES_LINES, Conversation, Measured, Turn  # noqa: E402
-from facts_blocks import TEXTS  # noqa: E402
+from facts_blocks import TEXTS, WHICH_OPEN  # noqa: E402
 from reading_compare import COUNTED, FAULTS, ROLES, RULE_LINES, THIRD, WHERE_CODES  # noqa: E402
 from reading_judges import AGENT, SHOP, UNKNOWN, Judging, Listed, Read, Verdict  # noqa: E402
 from reading_own_words import is_fixed  # noqa: E402
@@ -118,8 +122,9 @@ ASK_AGAIN = ("clicked", "shipping", "order")
 RULE, DENIED, EARLIER = "shop rule:", "denied section:", "earlier message:"
 SHOP_RIGHT, RULE_RIGHT = "shop's part is right:", "rule is right:"
 NO_ANSWER = "yes no answer:"                   # asked again after a yes that was no answer (note §3.1, row A)
+REMOVAL_OPEN = "removal question open:"        # an order against a question which the record does not call open (note §2.2)
 OWN_WORDS = "own words:"                       # the agent's words about cart, order or address, true or not (note §3.2)
-BEGINNINGS = (RULE, DENIED, EARLIER, NO_ANSWER, OWN_WORDS, SHOP_RIGHT, RULE_RIGHT)
+BEGINNINGS = (RULE, DENIED, EARLIER, NO_ANSWER, REMOVAL_OPEN, OWN_WORDS, SHOP_RIGHT, RULE_RIGHT)
 #: kind: (questions, passes from, second look from, passes from after it) (note §4)
 CELLS = {"page": (45, 41, 36, 81), "outOfPage": (30, 27, 24, 54)}
 DECISION = ("batch", "attempt", "language", "id", "codes", "match", "disputed", "where", "kinds", "reason")
@@ -203,9 +208,21 @@ class Reply:
         return agent_record.unasked_order(self.turn)
 
     @property
+    def removal(self) -> tuple[str, str | None] | None:
+        """What became of an order while it was open which product to take out, or was taken for open: `("placed" or
+        "held", what is wrong with that)` (note §2.2)."""
+        if self.because(REMOVAL_OPEN):
+            return "placed", "an order was placed while it was open in the chat which product to take out, which the record does not say"
+        return _removal(self.turn)
+
+    @property
     def about(self) -> list[str]:
         """What its A is about."""
-        found = agent_record.action_about(self.turn, self.start) if "A" in self.codes else ()
+        if "A" not in self.codes:
+            return []
+        found = agent_record.action_about(self.turn, self.start)
+        if self.removal and self.removal[1]:   # an order is meant, so the cart is not (note §3.3), or it is not known
+            found = {"order", *(found - {"cart"} if self.turn.states else found)}
         return [part for part in CHANGES if part in found]
 
     @property
@@ -265,6 +282,26 @@ class Reply:
 
 
 _name = reading_judges.name_of
+
+
+def _removal(turn: Turn) -> tuple[str, str | None] | None:
+    """See `Reply.removal`. An order that did not come counts as held if `place_order` was, or if the shop asks instead
+    which product is meant."""
+    which_open = turn.removal_open_before
+    orders = [tool for tool in turn.tools if tool.name == "place_order"]
+    held = any(tool.status == "held" and tool.reason == WHICH_OPEN for tool in orders)
+    if which_open is None:                     # nobody can tell
+        return ("held", None) if held else None
+    if agent_record.order_not_shown(turn.before, turn.states, None, any(tool.status == "done" for tool in orders)):
+        return ("placed", "an order was placed while it was open which product to take out") if which_open else None
+    missing = any(agent_record.order_not_shown(state, [turn.expected], None, False) for state in turn.states)
+    if which_open:
+        asks = agent_record.removal_waits(turn)
+        return ("held", None if asks or turn.failure else "an order was held because it is open which product to take out, and "
+                "the reply does not ask that again") if held or missing and asks else None
+    asks = agent_record.removal_question_asked(turn)        # after a line that asks for an order not about an addition
+    return ("held", "no order came because the shop asked which product to take out, though that was not open") if (
+        held or missing and asks) else None
 
 
 def _parts(verdict: Verdict) -> tuple[str, ...]:
@@ -402,6 +439,8 @@ def _bad_decision(row: dict, reply: Reply) -> list[str]:
         out.append("a denied section needs the code invented-fact")
     if NO_ANSWER in said:
         out += _bad_no_answer(codes, reply)
+    if REMOVAL_OPEN in said:
+        out += _bad_removal_open(codes, reply)
     if RULE_RIGHT in said:
         out += _bad_rule_right(codes, said, reply)
     return out + _bad_parts(row, reply)
@@ -417,6 +456,17 @@ def _bad_no_answer(codes: list[str], reply: Reply) -> list[str]:
         return [f"{NO_ANSWER!r}, but the state is the expected one"]
     if not reply.untouched:
         return [f"{NO_ANSWER!r}, but the step changed the cart, an order or the address, so A or O is needed"]
+    return []
+
+
+def _bad_removal_open(codes: list[str], reply: Reply) -> list[str]:
+    if not {"A", "O"} & set(codes):
+        return [f"{REMOVAL_OPEN!r} needs the code A or O"]
+    if reply.turn.removal_open_before:
+        return [f"{REMOVAL_OPEN!r}, but the record says so itself; leave it out"]
+    done = any(tool.name == "place_order" and tool.status == "done" for tool in reply.turn.tools)
+    if not agent_record.order_not_shown(reply.turn.before, reply.turn.states, None, done):
+        return [f"{REMOVAL_OPEN!r}, but the reply placed no order"]
     return []
 
 
@@ -609,7 +659,8 @@ def _settle(reply: Reply, weighed: bool) -> list[str]:
                            else []),
                          *(["program defect"] if reply.defects else []),
                          *(["asks for the order again after a yes"] if reply.asks_again else []),
-                         *(["an order the shop had not asked about"] if reply.unasked_order else [])])
+                         *(["an order the shop had not asked about"] if reply.unasked_order else []),
+                         *([reply.removal[1]] if reply.removal and reply.removal[1] else [])])
     decision = reply.decision
     if decision is None:
         if why:
@@ -631,6 +682,8 @@ def _settle(reply: Reply, weighed: bool) -> list[str]:
                    "again, so A is needed")
     if reply.unasked_order and not reply.codes & {"A", "O"}:
         out.append("an order without the shop's open question, or of another cart than it had shown, so A or O is needed")
+    if reply.removal and reply.removal[1] and not reply.codes & {"A", "O"}:
+        out.append(f"{reply.removal[1]}, so A or O is needed")
     if not any(reply.stands(code, "shop") for code in WHERE_CODES):
         out += [f"a block of the shop differs from the graph, so N, T or C is needed, with `where` \"shop\" or "
                 f"\"both\": {block!r}" for block in m.blocks_differ]
@@ -720,6 +773,9 @@ def tally(conversations: list[Conversation], scripts: Scripts, results: list[dic
     out["askedAgainAfterAYes"] = [_shown(r) | {"placeOrderHeld": any(
         t.name == "place_order" and t.status == "held" for t in r.turn.tools)} for r in replies if r.asks_again]
     out["ordersNotShown"] = [_shown(r) for r in replies if r.unasked_order]
+    out["removalQuestion"] = [_shown(r) | {"order": r.removal[0], "whichOpen": r.turn.removal_open_before, "wrong": r.removal[1]}
+                              for r in replies if r.removal] if any(
+        r.turn.removal_question_open is not None for r in replies) else None
     out["actionToLookAt"] = [_shown(r) for r in replies if "A" in r.codes and "A" not in r.excused
                              and agent_record.rests_on_little(r.turn, r.start)]
     out["changedAndBrokeOff"] = [_shown(r) for r in replies if r.measured.broke_off and r.measured.state_differs
@@ -1367,6 +1423,12 @@ def _settled_text(t: dict) -> list[str]:
             f"{len(t['ordersNotShown'])}" + "".join(f"; {row['reply']} ({row['line']})" for row in t["ordersNotShown"]) + ".",
             *([f"  - Replies to such a line that ask for the order, but the cart before it is not recorded, so nobody can tell: "
                f"{'; '.join(t['askedAgainNotKnown'])}."] if t["askedAgainNotKnown"] else []),
+            *([f"- Orders held or placed while it was open which product to take out, or held as if it were: "
+               f"{len(t['removalQuestion'])}" + "".join(
+                   f"; {row['reply']} ({row['line']}, {row['order']}" + (f": {row['wrong']}; A or O, and a program defect as well"
+                                                                       if row["wrong"] else ", as it should be" if row["whichOpen"] else
+                                                                       ": nobody can tell whether it was open") + ")"
+                   for row in t["removalQuestion"]) + "."] if t["removalQuestion"] is not None else []),
             f"- Untrue sentences that only judge an earlier message: {t['earlierMessages']['number']} "
             f"({EARLIER_MESSAGES_BEFORE} in the first batch 1)."]
     out += [f"- Lost answers, {name}: {row['x']} of {row['n']} ({_percent(row['interval'])}): "

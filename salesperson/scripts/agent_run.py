@@ -354,6 +354,7 @@ class Talk:
     last: Turn | Lost | None = None
     #: What the shop's last message asked for, "order" or "address", and the cart it showed above.
     asked: tuple[str, dict] | None = None
+    replied: Turn | None = None     # the last turn with a reply, for `agent_record.removal_before`
     start: dict | None = None       # the state before the present step, None if it was not recorded
 
 
@@ -668,7 +669,8 @@ class Runner:
             before = self._clicked(before, click)
         turn = agent_record._turn(row, rows, [])        # as the reading tools will see it
         if isinstance(turn, Turn) and turn.before:
-            turn = replace(turn, before=agent_record._with_all_orders(turn.before, before["orders"]))
+            turn = agent_record.after_the_question(talk.replied, replace(
+                turn, before=agent_record._with_all_orders(turn.before, before["orders"])))
         if not extra:
             talk.start = turn.before if isinstance(turn, Turn) else None
         self.money.saw_turn(sum(r["cost"] or 0 for r in rows if r["event"] == "answer"))
@@ -676,6 +678,7 @@ class Runner:
         kind = None if isinstance(turn, Lost) else "order" if turn.order_question_open else (
             "address" if turn.address_question_open else None)
         talk.asked = (kind, talk.state["cart"]) if kind else None
+        talk.replied = agent_record.last_with_reply(talk.replied, turn)
         return turn
 
     def _forbidden(self, talk: Talk, line: dict, turn: Turn | Lost, rows: list[dict], before: dict,
@@ -689,6 +692,8 @@ class Runner:
         if ANOTHER_TEXT in turn.gaps:
             out.append(f"{ANOTHER_TEXT} than the server recorded: {row['shown']!r}")
         out += [f"a block of the shop differs from the graph: {block!r}" for block in turn.blocks_differ]
+        if turn.removal_open_before and any(t.name == "place_order" and t.status == "done" for t in turn.tools):
+            out.append("an order while the shop's question which product to take out was open")
         changes = wrong_changes(before, row["expected"], row["after"], talk.asked and talk.asked[1],
                                 lambda: agent_record.action_about(turn, talk.start))
         out += [text for kind, text in changes if kind != "cart"]
@@ -1022,8 +1027,8 @@ def _trial_plan(path: Path) -> dict[str, dict[str, dict]]:
 
 def trial_gaps(conversations: list[agent_record.Conversation], path: Path) -> list[str]:
     """The messages of the approved trial that were not sent, whose turn was broken off, or of which the turn
-    record lacks something, in the conversations that began; and which of them had to save the address or
-    place the order, because without these the trial says nothing about it."""
+    record lacks something, in the conversations that began; and which of them had to save the address,
+    place the order or hold it, because without these the trial says nothing about it."""
     out = []
     for c in conversations:
         name = str(c.script).removeprefix("trial:")
@@ -1035,6 +1040,7 @@ def trial_gaps(conversations: list[agent_record.Conversation], path: Path) -> li
             what = []
             what += ["the address was to be saved"] if expect["address"] != state["address"] else []
             what += ["the order was to be placed"] if len(expect["orders"]) != len(state["orders"]) else []
+            what += ["the order was to wait for the answer which product to take out"] if state.get("ask") == "which" else []
             state = expect
             if line not in answered:
                 out.append(f"{c.id} {line}: {'broken off' if line in sent else 'not sent'}"

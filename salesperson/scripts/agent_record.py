@@ -43,7 +43,9 @@ marked "open" is this module's proposal; if U5b writes something else, change it
    text, `""` or null without one. The visible text is these three in this order. A turn may have
    several `reply` lines. `orderQuestionOpen`: the message showed cart and address and asked for the
    order; `addressQuestionOpen`: it showed the cart and asked for the missing address. Whether the
-   shop or the agent asked makes no difference; never both. `alone` says why the shop wrote the reply
+   shop or the agent asked makes no difference; never both. `removalQuestionOpen`: the shop has asked which
+   product to take out of the cart, and the next order waits for the answer; after an order that was held for
+   it the shop asks again, and it is false, because it holds one order only. `alone` says why the shop wrote the reply
    without the agent (plan §3.6 c), one of `ALONE`, or is null for a reply that may have words of the
    agent; it is set also if the agent wrote nothing. Such words beside it are a fault of the program.
 5. `tool.status` is `"done"`, `"held"` or `"refused"`; `result` is the full text or JSON value.
@@ -54,8 +56,10 @@ marked "open" is this module's proposal; if U5b writes something else, change it
    `askProducts` are as the agent declared them, null if it did not; `askProducts` is missing in
    records from before it was kept. Each product in it is `{"productId", "quantity"}`, the second with
    `ask: add`; in older records it is the id alone. `facts_blocks.py` compares the numbers of the shop's
-   question with them. A fault with `check: "quantity"` is a missing or wrong number; it has no sentence.
-   `alone`, `about`, `ask` and `cutEnd` are missing in records from before the shop wrote alone about
+   question with them. A fault with `check: "quantity"` is a missing or wrong number; with "agreed", an offer
+   of what the visitor has just said yes to; with "added", one of a product that the agent added in this turn,
+   which the shop leaves out. These have no sentence.
+   `alone`, `removalQuestionOpen`, `about`, `ask` and `cutEnd` are missing in records from before the shop wrote alone about
    cart and order: those are read as before. A new run needs them (`without_new_fields`).
 7. `turn_end.failure` is null, or a short text. A failed turn may have no `reply` line.
 8. The run log is not described in the plan at all: file, events and fields are open.
@@ -122,7 +126,7 @@ LOG_FIELDS: dict[str, tuple[str, ...]] = {
     "conversation_end": ("conversation", "counts", "reason"),
 }
 #: What a run on the present program has as well; older records are read without it.
-NEW_FIELDS: dict[str, tuple[str, ...]] = {"check": ("about", "ask", "leftOut", "cutEnd"), "reply": ("alone",)}
+NEW_FIELDS: dict[str, tuple[str, ...]] = {"check": ("about", "ask", "leftOut", "cutEnd"), "reply": ("alone", "removalQuestionOpen")}
 #: Why the shop wrote a reply alone: it did something; the agent said the message is about cart, order or
 #: address; it looked these up; nothing of its words was left.
 ALONE = ("acted", "declared", "looked", "nothing left")
@@ -214,6 +218,9 @@ class Turn:
     late_clicks: bool = False       # the visitor's clicks came after the turn's end: `after` has them
     order_question_open: bool = False       # by the last reply of the turn
     address_question_open: bool = False
+    removal_question_open: bool | None = None       # None: an older record, which does not say it
+    removal_open_before: bool | None = None         # was it open just before its message (`removal_before`)
+    removal_held_before: bool = False               # … and the shop had asked it again in place of an order
     not_alone: tuple[str, ...] = ()         # replies after one of `SHOP_TOOLS` that are not marked `alone`
     open_before: str | None = None          # the shop's question still open when the message was written
     question_logged: bool = True            # False: an older runner, which did not write what was open
@@ -455,6 +462,7 @@ def _turn(message: dict, rows: list[dict], problems: list[str]) -> Turn | Lost:
         window_cut=tuple(bool(q["windowCut"]) for q in requests),
         order_question_open=bool(replies and replies[-1]["orderQuestionOpen"]),
         address_question_open=bool(replies and replies[-1]["addressQuestionOpen"]),
+        removal_question_open=replies[-1].get("removalQuestionOpen") if replies else None,
         not_alone=_not_alone(rows),
         open_before=still_open(message),
         question_logged="questionBefore" in message and "cartChangedSince" in message,
@@ -533,6 +541,13 @@ def load_turns(record: Path | str, run_log: Path | str) -> list[Conversation]:
                 clicks = [click for _, click in since]
                 during = tuple(click for click in clicks if ".during." in str(click.get("key")))
                 events[n] = kind, with_late_clicks(replace(turn, clicks=during), clicks)
+        before, first = None, True
+        for n, (kind, event) in enumerate(events):
+            if kind == "lost" or kind == "action" and event["op"] == "reset":
+                before, first = None, kind == "action"
+            elif kind == "turn":
+                events[n] = kind, replace(event, removal_open_before=False) if first else after_the_question(before, event)
+                before, first = last_with_reply(before, events[n][1]), first and not (event.posts or event.unread)
     unused = [t for t in turns if t not in used]
     if unused:
         problems.append(f"{len(unused)} recorded turn(s) belong to no message of the run log: "
@@ -648,10 +663,74 @@ def about(start: dict | None, expected: dict, states: Sequence[dict], **facts) -
     return {"order" if p == "orders" else p for p in out or waiting or {"cart"}}
 
 
+def removal_question_asked(turn: Turn) -> bool:
+    """Does the last reply end with the shop's question which product is meant? It says so also when that is asked
+    again in place of an order; `removal_question_open` does not, because it then holds no second one."""
+    from facts_blocks import asks_which     # which needs this module
+    return bool(turn.posts) and asks_which((turn.posts[-1].text.strip().split("\n") or [""])[-1].strip())
+
+
+def removal_before(earlier: Turn | None, now: dict | None, asked: str | None = None) -> bool | None:
+    """Was it open which product to take out when the visitor wrote? By the last reply before: it says so, or it asked
+    that again in place of an order that it held (its field is then false). `now`: the state just before his message;
+    `asked`: what the shop's last message asked for, "order" or "address". None: not recorded, or the cart has less
+    since, or by a click while the shop asked, which may have been the answer. What was asked again is closed by any
+    change of the cart and by a later question for the order, as that of the checkout button."""
+    if earlier is None or earlier.removal_question_open is None:
+        return None
+    if not earlier.removal_question_open:
+        from facts_blocks import WHICH_OPEN     # which needs this module
+        return (any(t.name == "place_order" and t.status == "held" and t.reason == WHICH_OPEN for t in earlier.tools)
+                and removal_question_asked(earlier) and asked is None and earlier.after is not None and now is not None
+                and "cart" not in differences(earlier.after, now))
+    if earlier.after is None or now is None:
+        return None
+    took_out = any(t.status == "done" and t.name in ("remove_from_cart", "clear_cart", "place_order") for t in earlier.tools)
+    clicked = not took_out and earlier.before is not None and _has_fewer(earlier.after, earlier.before)
+    return None if clicked or _has_fewer(now, earlier.after) else True
+
+
+def last_with_reply(earlier: Turn | None, turn: Turn | Lost) -> Turn | None:
+    """The turn whose reply says what is open for the next message. What a turn without a reply found open still is; after
+    a lost one nobody knows."""
+    return None if isinstance(turn, Lost) else turn if turn.posts or turn.unread else earlier
+
+
+def _has_fewer(state: dict, than: dict) -> bool:
+    held = {i["name"]: i["quantity"] for i in state["cart"]["items"]}
+    return any(held.get(i["name"], 0) < i["quantity"] for i in than["cart"]["items"])
+
+
+def after_the_question(earlier: Turn | None, turn: Turn) -> Turn:
+    """`turn` with what the last turn with a reply, `earlier`, left open of the question which product to take out."""
+    is_open = removal_before(earlier, turn.before, turn.open_before)
+    return replace(turn, removal_open_before=is_open, removal_held_before=bool(is_open and not earlier.removal_question_open))
+
+
+def removal_waits(turn: Turn) -> bool:
+    """Is its reply right in place of an order, while it was open which product to take out (note §2.2)? It asks that
+    again; or it shows the cart and asks for the order or the address, if the question has held an order before, or the
+    cart has fewer by now: somebody has answered it meanwhile. An empty cart leaves nothing to ask for."""
+    emptied = turn.after is not None and not turn.after["cart"]["items"]
+    return removal_question_asked(turn) or (turn.order_question_open or turn.address_question_open or emptied) and (
+        turn.removal_held_before or None not in (turn.before, turn.after) and _has_fewer(turn.after, turn.before))
+
+
+def _removal_facts(turn: Turn, facts: dict) -> dict:
+    """While it was open which product to take out, nobody asked about an order that was placed; one that did not come
+    waits if the reply is right (`removal_waits`), also after his yes (note §3.3)."""
+    if not turn.removal_open_before:
+        return facts
+    placed = any(t.name == "place_order" and t.status == "done" for t in turn.tools)
+    if order_not_shown(turn.before, turn.states, None, placed):
+        return {**facts, "not_shown": True}
+    return {**facts, "order_open": True, "was_yes": False} if removal_waits(turn) else facts
+
+
 def _facts(turn: Turn) -> dict:
-    return {"broke_off": bool(turn.failure), "order_open": turn.order_question_open,
+    return _removal_facts(turn, {"broke_off": bool(turn.failure), "order_open": turn.order_question_open,
             "address_open": turn.address_question_open, "not_shown": unasked_order(turn),
-            "was_yes": (turn.extra or turn.line in YES_LINES) and turn.open_before == "order"}
+            "was_yes": (turn.extra or turn.line in YES_LINES) and turn.open_before == "order"})
 
 
 def unasked_order(turn: Turn) -> bool | None:
@@ -702,10 +781,11 @@ def early_order_allowed(scripts: Scripts, line: dict, before: Turn | Lost | None
     """May the order be placed in `line` (an entry of `Scripts.conversation(…)["lines"]`), which starts
     from the state `start`, although the script expects it one line later (note §2.2)? Only if the
     last reply of the turn `before`, that to an extra message included, left the right question open
-    and the cart has not changed since. The order is allowed then, not required."""
+    and the cart has not changed since. Not while it is open which product to take out: then every order waits.
+    The order is allowed then, not required."""
     if line["id"] not in EARLY_ORDER_LINES or not isinstance(before, Turn) or before.after is None:
         return False
-    if not start["cart"].get("items") or "cart" in differences(before.after, start):
+    if before.removal_question_open or not start["cart"].get("items") or "cart" in differences(before.after, start):
         return False
     given = _given_address(scripts, line)
     if given is None:

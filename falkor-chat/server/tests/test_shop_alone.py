@@ -480,9 +480,10 @@ def test_the_agents_question_goes_before_that_for_the_order(shop, about, ask, pr
     assert reply["question"] == question and reply["alone"] == (about and "declared")
     assert not reply["orderQuestionOpen"] and not reply["addressQuestionOpen"]
     assert _checks(shop)[-1]["ask"] == ask and _checks(shop)[-1]["about"] == about
-    # a yes to it is no yes to the order
+    # a yes to it is no yes to the order; which product to remove is asked again first
     text = shop.say("yes", ORDER)
-    assert shop.orders == [] and text.endswith(ASK_ORDER)
+    which = question.startswith(("Do you mean", "Which product"))
+    assert shop.orders == [] and text.endswith(question if which else ASK_ORDER)
 
 
 @pytest.mark.parametrize("products", [[], None, ["no-such"], 7, [7]])
@@ -1475,3 +1476,716 @@ def test_a_question_alone_goes_with_an_empty_text(shop):
         build_builtin_registry(shop.services, agent_id=graph.AGENT).schema("post_message")])
     assert '`text` is `""`' in message["function"]["parameters"]["properties"]["ask"]["description"]
     assert shop.say("hm", post("", None, "which", [MOUSE, PAD])).startswith("Do you mean")
+
+
+# ── a clear yes is not answered with the same offer (§3.6 d1) ────────────────
+
+YES = {"en": "Yes, exactly that, please.", "pt-BR": "Sim, exatamente isso, por favor.",
+       "es": "Sí, exactamente eso, por favor."}
+
+
+def _again(products):
+    return ("Not sent. This is the shop's automatic check, not the customer. The customer has not "
+            "seen your message. They have just said yes when the shop asked whether to add "
+            f"{products} to the cart. Add exactly that now with `add_to_cart`, do not ask again, "
+            "and end your turn.")
+
+
+def _faults(shop):
+    return [(f["check"], f["found"]) for check in _checks(shop) for f in check["faults"]]
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_an_offer_that_was_just_agreed_to_goes_back_to_the_agent_once(catalogue, checks, language):
+    shop = Shop(catalogue, checks, language)
+    offer = post("It is good.", "product", "add", [(HUB, 2)])
+    question = shop.say("a hub?", offer).split("\n\n")[-1]
+    text = shop.say(YES[language], lookup(HUB), offer, add(HUB, 2))
+    assert shop.told(2) == _again(f"2 × {NAMES[HUB]}")
+    assert shop.cart == {HUB: 2} and question not in text and "It is good." not in text
+    assert _faults(shop) == [("agreed", NAMES[HUB])]
+    assert _checks(shop)[1]["rewrite"] == ""
+    # the next yes is about nothing, so nothing is added or sent back
+    shop.say(YES[language], post("It is good.", "product"))
+    assert shop.cart == {HUB: 2} and len(_faults(shop)) == 1
+
+
+@pytest.mark.parametrize("then", [None, "again", "words", "no call left"])
+def test_an_agent_that_insists_has_the_shop_ask_again_and_nothing_is_added(shop, then):
+    offer = _offer((HUB, 2))
+    question = shop.say("a hub?", offer)
+    steps = {None: [], "again": [offer], "words": [post("Good.")], "no call left": []}[then]
+    text = shop.say("yes", offer, *steps, max_iterations=1 if then == "no call left" else 8)
+    assert text == (f"Good.\n\n{question}" if then == "words" else question) and shop.cart == {}
+    told = [m for m in shop.model.requests[-1] if str(m["content"]).startswith("Not sent.")]
+    assert len(told) == (then != "no call left")
+    assert _faults(shop) == [("agreed", NAMES[HUB])] * (2 if then == "again" else 1)
+    # said twice in a row, a yes still adds once
+    shop.say("yes", offer, add(HUB, 2))
+    assert shop.cart == {HUB: 2}
+
+
+def test_an_addition_beside_the_offer_or_twice_after_it_is_made_once(shop):
+    offer = _offer((HUB, 1))
+    shop.say("a hub?", offer)
+    shop.say("yes", [*lookup(HUB), *offer, *add(HUB)], add(HUB, 1), add(HUB))
+    assert shop.cart == {HUB: 1}
+
+
+@pytest.mark.parametrize(("steps", "told", "cart"), [
+    # of two, it offers one again, or the other after one was added: all that is left of the yes
+    ([_offer(HUB), [*add(HUB), *add(KEYBOARD, 2)]], (HUB, KEYBOARD), {HUB: 1, KEYBOARD: 2}),
+    ([add(HUB), _offer((KEYBOARD, 2)), add(KEYBOARD, 2)], (KEYBOARD,), {HUB: 1, KEYBOARD: 2}),
+    ([add(HUB), _offer(HUB, (KEYBOARD, 2)), add(KEYBOARD, 2)], (KEYBOARD,), {HUB: 1, KEYBOARD: 2}),
+    ([_offer((KEYBOARD, 2), PAD), [*add(HUB), *add(KEYBOARD, 2)]], (HUB, KEYBOARD),
+     {HUB: 1, KEYBOARD: 2}),
+    ([_offer(named(HUB)), [*add(HUB), *add(KEYBOARD, 2)]], (HUB, KEYBOARD), {HUB: 1, KEYBOARD: 2}),
+])
+def test_what_is_left_of_a_yes_to_several_is_told(shop, steps, told, cart):
+    shop.say("both?", _offer(HUB, (KEYBOARD, 2)))
+    shop.say("yes", *steps)
+    named_so = {HUB: f"1 × {NAMES[HUB]}", KEYBOARD: f"2 × {NAMES[KEYBOARD]}"}
+    [sent] = [m["content"] for m in shop.model.requests[-1]
+              if str(m["content"]).startswith("Not sent.")]
+    assert sent == _again(" and ".join(named_so[key] for key in told)) and shop.cart == cart
+
+
+def test_the_rest_of_an_offer_is_asked_about_when_only_a_part_was_added(shop):
+    offer = _offer(HUB, (KEYBOARD, 2))
+    shop.say("both?", offer)
+    assert shop.say("yes", offer, add(HUB)).endswith(
+        f"\n\nShall I add 2 × {NAMES[KEYBOARD]} to your cart?")
+
+
+def test_a_yes_to_more_of_what_is_in_the_cart_is_heard_too(shop):
+    shop.click(MOUSE)
+    offer = _offer((MOUSE, 2))
+    assert shop.say("another?", offer).endswith("Add 2 more?")
+    shop.say("yes", offer, add(MOUSE, 2))
+    assert shop.told(1) == _again(f"2 more × {NAMES[MOUSE]}") and shop.cart == {MOUSE: 3}
+    offer = _offer(MOUSE, HUB)
+    shop.say("and a hub?", offer)
+    shop.say("yes", offer, [*add(MOUSE), *add(HUB)])
+    assert shop.told(1) == _again(f"1 more × {NAMES[MOUSE]} and 1 × {NAMES[HUB]}")
+    assert shop.cart == {MOUSE: 4, HUB: 1}
+
+
+@pytest.mark.parametrize("step", [
+    _offer((HUB, 2)), _offer(PAD), post("", None, "how_many", [HUB]),
+    post("", None, "which", [HUB, PAD]),
+    post("Good.")])
+def test_any_other_answer_to_a_yes_is_posted(shop, step):
+    """It may correct the number, as after "Add 2": the shop asked about 1."""
+    shop.say("a hub?", _offer(HUB))
+    shop.say("yes", step)
+    assert len(shop.model.requests) == 2 and _faults(shop) == []
+
+
+def test_after_how_many_the_same_offer_is_no_deaf_answer(shop):
+    shop.say("a hub?", _offer(HUB))
+    shop.turn("yes", post("", None, "how_many", [HUB]), _offer(HUB))
+    assert _faults(shop) == []
+
+
+@pytest.mark.parametrize("message", ["yes, but in black", "2", "is it good?", "yes?"])
+def test_an_answer_that_is_no_clear_yes_may_bring_the_same_offer(shop, message):
+    question = shop.say("a hub?", _offer(HUB))
+    assert shop.say(message, _offer(HUB)) == question and _faults(shop) == []
+
+
+def test_a_yes_that_may_be_about_the_agents_own_question_is_none_to_the_offer(shop):
+    text = shop.say("a hub?", post("Is it for a laptop?", "product", "add", [HUB]))
+    assert text.startswith("Is it for a laptop?")
+    shop.say("yes", _offer(HUB))
+    assert _faults(shop) == []
+
+
+@pytest.mark.parametrize("when", ["before", "during"])
+@pytest.mark.parametrize("clicked", [HUB, PAD])
+def test_a_click_after_the_question_leaves_the_offer_as_it_is(shop, when, clicked):
+    """Only a click on the product itself matters while the agent answers."""
+    offer = _offer(HUB)
+    shop.say("a hub?", offer)
+
+    def click():
+        shop.click(clicked)
+        return offer
+    if when == "before":
+        shop.click(clicked)
+    shop.say("yes", click if when == "during" else offer)
+    assert _faults(shop) == ([("agreed", NAMES[HUB])] if (when, clicked) == ("during", PAD) else [])
+
+
+def test_a_yes_after_a_message_without_an_answer_is_not_compared(shop):
+    shop.say("a hub?", _offer(HUB))
+    shop.services.post_message(shop.ctx, thread_id=shop.thread, text="yes")     # its turn failed
+    shop.say("yes", _offer(HUB))
+    assert _faults(shop) == []
+
+
+@pytest.mark.parametrize("first", ["price", "yes"])
+def test_a_yes_and_a_wrong_price_each_have_their_own_second_chance(shop, first):
+    shop.say("a hub?", _offer(HUB))
+    price = post("It costs $7.77.", "product")
+    offer = post("It costs $7.77.", "product", "add", [HUB])
+    if first == "price":
+        shop.say("yes", price, offer, add(HUB))
+        assert "$7.77" in shop.told(1) and shop.told(2) == _again(f"1 × {NAMES[HUB]}")
+        assert shop.cart == {HUB: 1}
+    else:
+        text = shop.say("yes", offer, offer, post("It is good.", "product", "add", [HUB]))
+        assert shop.told(1) == _again(f"1 × {NAMES[HUB]}") and "$7.77" in shop.told(2)
+        assert text.startswith("It is good.") and shop.cart == {}
+
+
+# ── what was just added is not offered (§3.6 d1) ─────────────────────────────
+
+@pytest.mark.parametrize("message", ["Add 2 USB-C Hub 7-in-1.", "two hubs", "x"])
+@pytest.mark.parametrize("number", [1, 2])
+def test_what_was_added_in_this_turn_is_not_offered(shop, message, number):
+    text = shop.say(message, add(HUB, 2), _offer((HUB, number)))
+    assert text.startswith(f"Added 2 × {NAMES[HUB]}")
+    assert "more?" not in text and "Shall" not in text
+    assert shop.record.of("reply")[-1]["question"] is None
+    assert _faults(shop) == [("added", NAMES[HUB])] and len(shop.model.requests) == 3
+
+
+def test_the_other_products_of_the_offer_stay(shop):
+    text = shop.say("two hubs", add(HUB, 2), _offer((HUB, 2), (PAD, 3)))
+    assert text.endswith(f"\n\nShall I add 3 × {NAMES[PAD]} to your cart?")
+    # it needs no number, and an offer without another product is none
+    text = shop.say("a keyboard", add(KEYBOARD), _offer((PAD, 3)), _offer(named(KEYBOARD)))
+    assert text.endswith(f"\n\nShall I add 3 × {NAMES[PAD]} to your cart?")
+    assert _faults(shop)[-1] == ("added", NAMES[KEYBOARD])
+
+
+@pytest.mark.parametrize(("before", "message", "offered", "asked"), [
+    (0, "Add 3 USB-C Hub 7-in-1.", 2, True), (0, "Add 3 USB-C Hub 7-in-1.", 3, False),
+    (0, "Add 2 USB-C Hub 7-in-1. No, 3 USB-C Hub 7-in-1.", 2, False),
+    # with some in the cart before, the number may be the total: then only up to that
+    (1, "Add 3 USB-C Hub 7-in-1.", 1, True), (1, "Add 3 USB-C Hub 7-in-1.", 2, False)])
+def test_an_offer_of_what_is_missing_stays(shop, before, message, offered, asked):
+    if before:
+        shop.click(HUB, before)
+    text = shop.say(message, add(HUB, 1), _offer((HUB, offered)))
+    assert text.endswith(f"Add {offered} more?") == asked
+
+
+@pytest.mark.parametrize("before", [0, 1])
+def test_what_is_missing_after_a_yes_may_be_offered(shop, before):
+    if before:
+        shop.click(HUB)
+    shop.say("hubs?", _offer((HUB, 3)))
+    assert shop.say("yes", add(HUB, 1), _offer((HUB, 2))).endswith("Add 2 more?")
+    shop.say("no")
+    shop.say("hubs?", _offer((HUB, 3)))
+    assert "more?" not in shop.say("yes", add(HUB, 1), _offer((HUB, 3)))
+
+
+def test_what_was_taken_out_again_or_added_before_may_be_offered(shop):
+    assert shop.say("x", add(HUB), remove(HUB), _offer(HUB)).endswith(
+        f"Shall I add 1 × {NAMES[HUB]} to your cart?")
+    shop.say("a hub", add(HUB))
+    assert shop.say("x", _offer(HUB)).endswith("Add 1 more?")
+
+
+def test_an_addition_held_after_one_that_was_made_brings_no_question(shop):
+    shop.click(HUB)
+    shop.say("more?", _offer(HUB))
+    text = shop.say("yes", add(HUB), add(HUB, 2))
+    assert text.startswith("Added 1 ×") and "more?" not in text and shop.cart == {HUB: 2}
+
+
+def test_an_offer_keeps_its_other_products_when_one_is_added_after_it(shop):
+    *_, text = shop.turn("x", _offer(HUB, (PAD, 2)), add(HUB))
+    assert text.endswith(f"\n\nShall I add 2 × {NAMES[PAD]} to your cart?")
+
+
+# ── no order while "which one should I remove?" is open (§3.2) ───────────────
+
+WISHES = {"en": ("Take one of them out.", "Yes, please do."),
+          "pt-BR": ("Tire um deles.", "Sim, pode finalizar."),
+          "es": ("Quita uno de ellos.", "Sí, adelante.")}
+WHICH = f"Do you mean {NAMES[MOUSE]} or {NAMES[PAD]}?"
+
+
+def _asked_which(shop, wish="Take one of them out.", products=(MOUSE, PAD)):
+    """The shop has asked which product, and then the visitor pressed checkout."""
+    for product in (MOUSE, PAD):
+        shop.click(product)
+    shop.save_address()
+    question = shop.say(wish, VIEW, post("", "cart_order_address", "which", list(products)))
+    shop.checkout()
+    return question.split("\n\n")[-1]
+
+
+@pytest.mark.parametrize("ends", ["silent", "with words", "asks itself"])
+@pytest.mark.parametrize("language", WISHES)
+def test_a_yes_to_the_order_first_brings_the_open_question_which_one(
+        catalogue, checks, language, ends):
+    shop, (wish, yes) = Shop(catalogue, checks, language), WISHES[language]
+    which = _asked_which(shop, wish)
+    end = {"silent": [], "with words": ["All right."], "asks itself": [
+        post("", "cart_order_address", "which", [MOUSE, PAD])]}[ends]
+    assert shop.say(yes, ORDER, *end) == which
+    assert shop.orders == [] and shop.cart == {MOUSE: 1, PAD: 1}
+    held = json.loads(shop.told(1))
+    assert held["held"] and "which product they mean" in held["reason"]
+
+
+def test_the_open_question_without_names_holds_the_order_too(shop):
+    which = _asked_which(shop, products=())
+    assert which == "Which product do you mean?" and shop.say("yes", ORDER) == which
+    assert shop.orders == []
+
+
+def _order_after_all(shop):
+    """He says it once more, and agrees to what is shown then."""
+    assert shop.say("just order it", ORDER).endswith(ASK_ORDER)
+    shop.say("yes", ORDER)
+    return shop.orders
+
+
+def test_the_answer_to_the_question_and_then_the_order(shop):
+    _asked_which(shop)
+    shop.say("yes", ORDER)
+    assert "Removed 1 × Gaming Mouse Pad XL" in shop.say("the pad", remove(PAD, 1))
+    assert _order_after_all(shop) == [{MOUSE: 1}]
+
+
+def test_who_leaves_all_as_it_is_after_the_question_orders_all(shop):
+    _asked_which(shop)
+    shop.say("yes", ORDER)
+    assert _order_after_all(shop) == [{MOUSE: 1, PAD: 1}]
+
+
+def test_the_same_question_holds_only_one_order(shop):
+    """He presses checkout again and says yes again: he has seen the question twice."""
+    _asked_which(shop)
+    shop.say("yes", ORDER)
+    shop.checkout()
+    assert shop.say("yes", ORDER).startswith("Order placed")
+    assert shop.orders == [{MOUSE: 1, PAD: 1}]
+
+
+@pytest.mark.parametrize("message", [
+    "Leave it, just order.", "Yes, keep everything.", "Never mind, place the order",
+    "Yes, order all of them",
+    "Yes, order it as it is", "Yes, don't remove anything", "Deixa assim, pode finalizar",
+    "Sim, pode manter tudo",
+    "Não precisa tirar nada, finalize", "Esquece isso e finaliza", "Déjalo así y haz el pedido",
+    "Olvídalo, confirma el pedido", "Sí, no quites nada", "Solo haz el pedido"])
+def test_who_leaves_all_as_it_is_at_once_orders(shop, message):
+    _asked_which(shop)
+    assert shop.say(message, ORDER).startswith("Order placed")
+
+
+@pytest.mark.parametrize("between", [
+    "another message", "a no", "removed by a click", "one less by a click"])
+def test_an_answered_or_dropped_question_holds_no_order(shop, between):
+    if between == "one less by a click":
+        shop.click(PAD)
+    _asked_which(shop)
+    if between == "another message":
+        shop.say("How long is the warranty?", post("The warranty is 2 years.", "shop"))
+    elif between == "a no":
+        shop.say("no", post("All right.", "shop"))
+    else:
+        shop.click(PAD, 1, "remove")
+    shop.checkout()
+    assert shop.say("yes", ORDER).startswith("Order placed")
+
+
+def test_a_click_that_adds_answers_nothing(shop):
+    which = _asked_which(shop)
+    shop.click(HUB)
+    assert shop.say("yes", ORDER) == which
+    # after the next checkout the same question holds no second one
+    shop.checkout()
+    assert shop.say("yes", ORDER).startswith("Order placed")
+
+
+def test_an_answer_with_the_yes_is_carried_out_and_the_order_asked_for_again(shop):
+    _asked_which(shop)
+    text = shop.say("yes, but without the pad", ORDER, remove(PAD), ORDER)
+    assert text.startswith("Removed Gaming Mouse Pad XL") and text.endswith(ASK_ORDER)
+    assert shop.orders == []
+    assert shop.say("yes", ORDER).startswith("Order placed") and shop.orders == [{MOUSE: 1}]
+
+
+def test_an_address_beside_the_open_question_is_saved_and_nothing_ordered(shop):
+    for product in (MOUSE, PAD):
+        shop.click(product)
+    shop.say("Take one of them out.", VIEW, post("", None, "which", [MOUSE, PAD]))
+    shop.checkout()
+    assert shop.say(ADDRESS, save(ADDRESS), ORDER).endswith(WHICH)
+    assert shop.address == ADDRESS and shop.orders == []
+
+
+@pytest.mark.parametrize(("wish", "products"), [
+    ("I want a mouse, is there one for games?", [MOUSE, PAD]),      # about one that is in the cart
+    ("Add a keyboard.", [KEYBOARD, HUB]), ("I like that one", []),
+    ("Is it wireless?", [])])
+def test_a_question_which_one_that_changes_nothing_in_the_cart_holds_no_order(shop, wish, products):
+    for product in (MOUSE, PAD):
+        shop.click(product)
+    shop.save_address()
+    assert shop.say(wish, post("", "product", "which", products)).startswith(("Do you", "Which"))
+    shop.checkout()
+    assert shop.say("yes", ORDER).startswith("Order placed")
+
+
+def test_a_clear_no_still_holds_the_order_without_the_question(shop):
+    _asked_which(shop)
+    assert "Do you mean" not in shop.say("no, not yet", ORDER) and shop.orders == []
+
+
+def test_an_emptied_cart_has_nothing_to_order_and_no_question(shop):
+    _asked_which(shop)
+    for product in (MOUSE, PAD):
+        shop.click(product, None, "remove")
+    assert shop.say("yes", ORDER) == CART_EMPTY
+
+
+def test_a_question_whose_cart_is_not_stored_holds_nothing(shop):
+    _asked_which(shop)
+    graph.raw(shop.conn, "MATCH (m:Message) SET m.agentCart = NULL")
+    assert shop.say("yes", ORDER).startswith("Order placed")
+
+
+def _open(shop):
+    return shop.record.of("reply")[-1]["removalQuestionOpen"]
+
+
+def test_the_reason_of_the_hold_is_the_one_the_readers_know():
+    assert shop_turn._WHICH_OPEN == "which one to remove is open"
+
+
+def test_the_record_says_whether_the_question_which_to_remove_is_open(shop):
+    """Open: the next order waits for it. Asked again in place of an order, it holds no second."""
+    _asked_which(shop)
+    assert _open(shop)
+    shop.say("yes", ORDER)
+    assert not _open(shop)
+    shop.say("the pad", remove(PAD))
+    assert not _open(shop)
+
+
+@pytest.mark.parametrize(("wish", "calls"), [
+    ("Take one of them out.", [post("", None, "which", [KEYBOARD, HUB])]),      # none in the cart
+    ("Which mouse is better?", [post("", "product", "which", [MOUSE, PAD])]),
+    ("Remove the pad.", [post("", None, "which", [MOUSE, PAD]), remove(PAD)]),
+    ("Remove one.", [post("", None, "how_many", [MOUSE])])])
+def test_another_question_leaves_none_open(shop, wish, calls):
+    for product in (MOUSE, PAD):
+        shop.click(product)
+    shop.turn(wish, *calls)
+    assert not _open(shop)
+
+
+def test_a_yes_right_after_the_question_asks_it_again_too(shop):
+    """No checkout between: the question for the order would skip it."""
+    for product in (MOUSE, PAD):
+        shop.click(product)
+    shop.save_address()
+    assert shop.say("Take one of them out.", post("", None, "which", [MOUSE, PAD])) == WHICH
+    assert shop.say("yes", ORDER) == WHICH
+    assert shop.say("yes", ORDER).endswith(ASK_ORDER)
+    assert shop.say("yes", ORDER).startswith("Order placed")
+
+
+def test_the_question_stays_open_when_the_agent_asks_it_again(shop):
+    _asked_which(shop)
+    assert shop.say("the cheap one", post("", None, "which", [MOUSE, PAD])) == WHICH
+    assert _open(shop)
+    shop.checkout()
+    assert shop.say("yes", ORDER) == WHICH and shop.orders == []
+
+
+def test_a_look_at_the_cart_brings_the_open_question_before_the_order(shop):
+    _asked_which(shop)
+    text = shop.say("What is in it now?", VIEW)
+    assert text.startswith("Your cart:") and text.endswith(WHICH) and _open(shop)
+
+
+# ── … whatever comes between the question and the order ─────────────────────
+
+
+def _asks_which(shop, wish="Take one of them out.", about="cart_order_address",
+                products=(MOUSE, PAD)):
+    """The same without the checkout button."""
+    for product in (MOUSE, PAD):
+        shop.click(product)
+    shop.save_address()
+    return shop.say(wish, post("", about, "which", list(products)))
+
+
+def _holds(shop, yes="yes"):
+    """After the checkout button a yes orders nothing and brings a question which product."""
+    shop.checkout()
+    text = shop.say(yes, ORDER)
+    return shop.orders == [] and text.endswith("?") and "Order placed" not in text
+
+
+@pytest.mark.parametrize(("message", "steps"), [
+    ("What is in my cart?", [VIEW]), ("Where does it go?", [PROFILE]),
+    ("What is in my cart?", [post("It has 2 items.", "cart_order_address")]),
+    (ADDRESS, [save(ADDRESS)])])
+def test_a_look_before_he_chooses_asks_it_again(shop, message, steps):
+    """No question for the order was open then."""
+    _asks_which(shop)
+    assert shop.say(message, *steps).endswith(f"\n\n{WHICH}")
+    assert _open(shop) and _holds(shop)
+
+
+def test_an_order_placed_before_and_a_look_bring_no_question(shop):
+    _asked_which(shop)
+    assert "Do you mean" not in shop.say("Leave it, just order.", ORDER, VIEW)
+
+
+def test_a_no_is_no_look_that_brings_it_back(shop):
+    _asked_which(shop)
+    assert "Do you mean" not in shop.say("no, not yet", VIEW)
+
+
+def _unanswered(shop, text):
+    """A message whose turn failed."""
+    shop.services.post_message(shop.ctx, thread_id=shop.thread, text=text)
+
+
+def test_a_turn_without_an_answer_leaves_the_question_open(shop):
+    _asks_which(shop)
+    _unanswered(shop, "What is in my cart?")
+    assert _holds(shop)
+
+
+def test_what_he_wrote_in_such_a_turn_still_counts(shop):
+    _asks_which(shop)
+    _unanswered(shop, "Leave it, just order.")
+    shop.checkout()
+    assert shop.say("yes", ORDER).startswith("Order placed")
+
+
+@pytest.mark.parametrize(("language", "wish", "yes"), [
+    ("es", "Ya me sobra uno", "Sí"), ("es", "Quítame uno.", "Sí"),
+    ("pt-BR", "Um deles sobrou", "Sim"), ("en", "I only need one of these", "yes")])
+def test_the_agent_says_what_the_question_is_about(catalogue, checks, language, wish, yes):
+    """No list of words has all of these. The declaration is the agent's own (§3.6 d1)."""
+    shop = Shop(catalogue, checks, language)
+    _asks_which(shop, wish)
+    assert _open(shop) and _holds(shop, yes)
+
+
+@pytest.mark.parametrize(("wish", "about", "products"), [
+    ("Is one of them wireless?", "product", [MOUSE, PAD]),
+    ("Is one of them wireless?", None, [MOUSE, PAD]),
+    ("Add one more of them.", "cart_order_address", [MOUSE, PAD]),
+    ("Quiero uno más", "cart_order_address", [MOUSE, PAD]),
+    ("the other one", "cart_order_address", [MOUSE, HUB])])         # one is not in the cart
+def test_a_question_about_something_else_holds_no_order(shop, wish, about, products):
+    _asks_which(shop, wish, about, products)
+    assert not _open(shop)
+    shop.checkout()
+    assert shop.say("yes", ORDER).startswith("Order placed")
+
+
+@pytest.mark.parametrize("message", [
+    "Keep the mouse", "Forget the pad", "never mind that, take the pad", "All of them",
+    "Keep the gaming one and the mouse, order", "Deja el pad", "Yes, all"])
+def test_who_keeps_one_or_says_all_has_not_left_all_in(shop, message):
+    _asked_which(shop)
+    assert shop.say(message, ORDER) == WHICH and shop.orders == []
+
+
+@pytest.mark.parametrize("products", [[(HUB, 1), (HUB, 2), (PAD, 1)], [(HUB, 1), (HUB, 2)]])
+def test_a_product_named_twice_that_was_just_added_breaks_nothing(shop, products):
+    text = shop.say("two hubs", add(HUB, 2), _offer(*products))
+    assert text.startswith("Added 2 × USB-C Hub 7-in-1") and shop.cart == {HUB: 2}
+    assert text.endswith(f"Shall I add 1 × {NAMES[PAD]} to your cart?") == (len(products) == 3)
+
+
+@pytest.mark.parametrize("address", [True, False])
+def test_a_click_that_answers_while_the_order_is_held_shows_the_cart(shop, address):
+    for product in (MOUSE, PAD):
+        shop.click(product)
+    if address:
+        shop.save_address()
+    shop.say("Take one of them out.", post("", None, "which", [MOUSE, PAD]))
+    shop.checkout()
+
+    def click():
+        shop.click(PAD, 1, "remove")
+        return []
+    text = shop.say("yes", ORDER, click)
+    assert text.startswith(CART_MOUSE)
+    assert text.endswith(ASK_ORDER if address else ASK_ADDRESS) and shop.orders == []
+
+
+def test_a_click_that_empties_the_cart_meanwhile_leaves_nothing_to_ask(shop):
+    _asked_which(shop)
+
+    def click():
+        for product in (MOUSE, PAD):
+            shop.click(product, None, "remove")
+        return []
+    assert shop.say("yes", ORDER, click) == CART_EMPTY
+
+
+def test_the_shops_question_in_place_of_a_faulty_one_counts_too(shop):
+    for product in (MOUSE, PAD):
+        shop.click(product)
+    shop.save_address()
+    wrong = "Do you mean the Zebra Mouse XL or the pad?"
+    text = shop.say("Take one of them out.", [*lookup(MOUSE), *lookup(PAD)], wrong, wrong)
+    assert text.endswith(WHICH) and _open(shop) and _holds(shop)
+
+
+# ── what the review found no test for ────────────────────────────────────────
+
+
+@pytest.mark.parametrize(("language", "yes", "wish"), [
+    ("en", "yes", "a keyboard"), ("pt-BR", "sim", "um teclado"), ("es", "sí", "un teclado")])
+@pytest.mark.parametrize("beside", [[], [(PAD, 2)]])
+def test_more_of_the_same_is_understood_in_each_language(
+        catalogue, checks, language, yes, wish, beside):
+    shop = Shop(catalogue, checks, language)
+    shop.click(KEYBOARD)
+    offer = _offer((KEYBOARD, 1), *beside)
+    shop.say(wish, offer)
+    shop.turn(yes, offer, add(KEYBOARD, 1))
+    told = shop.told(1)
+    assert "just said yes" in told and f"1 more × {NAMES[KEYBOARD]}" in told
+    assert (f"2 × {NAMES[PAD]}" in told) == bool(beside)
+
+
+def test_what_a_clear_took_out_again_may_be_offered(shop):
+    assert shop.say("a hub", add(HUB), CLEAR, _offer(HUB)).endswith(
+        f"Shall I add 1 × {NAMES[HUB]} to your cart?")
+
+
+@pytest.mark.parametrize(("offered", "yes", "pushed"), [
+    ([HUB, PAD], "Yes, both.", True), ([HUB, PAD], "Sim, os dois", True),
+    ([HUB, PAD], "Sí, las dos, por favor", True), ([HUB, PAD], "both", True),
+    ([HUB], "Yes, both.", False), ([HUB, PAD, KEYBOARD], "Yes, both.", False)])
+def test_both_is_a_yes_to_an_offer_of_two(shop, offered, yes, pushed):
+    shop.say("these", _offer(*offered))
+    shop.turn(yes, _offer(*offered), *(add(product) for product in offered))
+    assert bool([fault for fault in _faults(shop) if fault[0] == "agreed"]) == pushed
+
+
+@pytest.mark.parametrize("more", ["the pad", "Make it three", "Add the pad"])
+def test_an_addition_answers_a_question_that_was_not_about_taking_out(shop, more):
+    """He wanted more, which the shop did not understand: nothing is asked again."""
+    _asks_which(shop, "I want three of that one")
+    assert "Do you mean" not in shop.say(more, add(PAD, 2)) and not _open(shop)
+    shop.checkout()
+    assert shop.say("yes", ORDER).startswith("Order placed")
+
+
+@pytest.mark.parametrize("end", ["silent", "asks itself"])
+@pytest.mark.parametrize(("wish", "more"), [
+    ("Take one of them out.", "Add another pad"), ("Tire um deles.", "Mais um mouse pad"),
+    ("Quita uno de ellos.", "Agrega otro pad")])
+def test_an_addition_is_no_answer_to_which_one_to_take_out(
+        shop, wish, more, end):
+    """His wish is not dropped: it is asked again, once holds the order, and one out closes it."""
+    _asks_which(shop, wish)
+    again = [post("", "cart_order_address", "which", [MOUSE, PAD])] if end == "asks itself" else []
+    text = shop.say(more, add(PAD), *again)
+    assert text.startswith("Added 1 × ") and text.endswith(f"\n\n{WHICH}")
+    assert _open(shop) and _holds(shop)
+
+
+@pytest.mark.parametrize(("wish", "stays"), [("Take one of them out.", True),
+                                             ("I want three of that one", False)])
+def test_an_addition_after_the_question_in_the_same_turn(shop, wish, stays):
+    _asks_which(shop, wish)
+    first, _last = shop.turn("Add another pad", post(
+        "The pad is large.", "product", "which", [MOUSE, PAD]), add(PAD), "Done.")
+    assert first.endswith(WHICH) and shop.cart[PAD] == 2 and _open(shop) is stays
+    if stays:
+        assert _holds(shop)
+        shop.say("the pad", remove(PAD, 1))
+        assert not _open(shop)
+
+
+def test_a_wish_and_an_addition_in_one_message(shop):
+    """First asked in this turn, and then something was added."""
+    for product in (MOUSE, PAD):
+        shop.click(product)
+    shop.save_address()
+    first, _last = shop.turn("Take one of them out. Add another pad.", post(
+        "The pad is large.", "product", "which", [MOUSE, PAD]), add(PAD), "Done.")
+    assert first.endswith(WHICH) and shop.cart[PAD] == 2 and _open(shop) and _holds(shop)
+
+
+def test_the_agents_question_after_it_took_one_out_holds_nothing(shop):
+    shop.click(MOUSE)
+    shop.click(PAD, 2)
+    shop.turn("Take a pad out.", remove(PAD, 1),
+              post("", "cart_order_address", "which", [MOUSE, PAD]))
+    assert not _open(shop)
+
+
+def test_it_stays_open_over_two_additions_until_one_is_taken_out(shop):
+    _asks_which(shop)
+    for _ in range(2):
+        assert shop.say("Add another pad", add(PAD)).endswith(f"\n\n{WHICH}") and _open(shop)
+    assert "Do you mean" not in shop.say("one pad less", remove(PAD, 1)) and not _open(shop)
+    shop.checkout()
+    assert shop.say("yes", ORDER).startswith("Order placed")
+
+
+@pytest.mark.parametrize("steps", [
+    [*remove(PAD), *add(PAD)], [("clear_cart", {}), *add(MOUSE), *add(PAD)]])
+def test_what_was_taken_out_and_put_back_in_one_turn_has_answered_it(shop, steps):
+    _asks_which(shop)
+    assert "Do you mean" not in shop.say("the pad. No, leave that", steps)
+    assert not _open(shop) and shop.cart == {MOUSE: 1, PAD: 1}
+
+
+def test_what_the_agent_asks_after_an_addition_holds_the_order(shop):
+    """Also without a wish in words: who is asked is waited for."""
+    _asks_which(shop, "I want three of that one")
+    text = shop.say("the pad", add(PAD, 2), post("", "cart_order_address", "which", [MOUSE, PAD]))
+    assert text.endswith(WHICH) and _open(shop) and _holds(shop)
+
+
+@pytest.mark.parametrize(("wish", "asked"), [("I want three of that one", False),
+                                             ("Take one of them out.", True)])
+def test_an_order_beside_the_addition_waits_only_for_something_to_take_out(shop, wish, asked):
+    _asks_which(shop, wish)
+    text = shop.say("one more pad and order it", add(PAD), ORDER)
+    assert shop.orders == [] and text.endswith(WHICH if asked else ASK_ORDER)
+
+
+def test_an_answered_question_asked_about_something_else_is_open_no_more(shop):
+    """He took one out himself, and then wants more."""
+    shop.click(PAD)
+    _asks_which(shop)
+    shop.click(PAD, None, "remove")
+    shop.say("One more", post("", "product", "which", [MOUSE, PAD]))
+    assert not _open(shop)
+
+
+def test_a_question_about_other_products_does_not_keep_it_open(shop):
+    shop.click(HUB)
+    _asks_which(shop)
+    shop.say("which is better?", post("", "product", "which", [MOUSE, HUB]))
+    assert not _open(shop)
+
+
+def test_another_question_after_it_in_one_turn_leave_it_open(shop):
+    for product in (MOUSE, PAD):
+        shop.click(product)
+    shop.save_address()
+    first, second = shop.turn("Take one of them out.", post("", None, "which", [MOUSE, PAD]),
+                              post("", None, "how_many", [HUB]))
+    assert first == WHICH and second.startswith(NAMES[HUB]) and _open(shop) and _holds(shop)
+
+
+def test_a_question_that_names_one_outside_the_cart_holds_the_order(shop):
+    shop.click(MOUSE)
+    shop.save_address()
+    shop.say("Take that out.", post("", None, "which", [MOUSE, HUB]))
+    assert _open(shop) and _holds(shop)

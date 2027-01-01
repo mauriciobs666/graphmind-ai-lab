@@ -1,5 +1,5 @@
 {
- "about": "The trial of docs/plans/cyber-storefront.md §5.3: 45 messages, played before batch 1. The stakeholder approved a trial of 36 messages on 2026-12-28. Changed on 2026-12-30: the question about Saturdays was taken out, message 12 (an address that answers the shop's question, so that the order must follow) was added, and the yes of message 6 was worded anew. Then that set was played, and messages 13 to 15 were added, each in a conversation of its own: returns and the warranty, asked as if there were an order, get the rule and not the order. He approved the trial of these 45 on 2026-12-30. Messages are numbered as in the plan; `first` is the number of a conversation's first message. `steps`: what the visitor does outside the chat before each message. `expect`: cart, orders and address after it, which the runner compares; `right`, for the two people who read the replies; `about` and `ask`, what the agent should declare (null: nothing has to be declared, because a tool decides). Checked by check_prompt_trials.py.",
+ "about": "The trial of docs/plans/cyber-storefront.md §5.3: 45 messages, played before batch 1. The stakeholder approved a trial of 36 messages on 2026-12-28. Changed on 2026-12-30: the question about Saturdays was taken out, message 12 (an address that answers the shop's question, so that the order must follow) was added, and the yes of message 6 was worded anew. Then that set was played, and messages 13 to 15 were added, each in a conversation of its own: returns and the warranty, asked as if there were an order, get the rule and not the order. He approved the trial of these 45 on 2026-12-30. Since \"which one?\" of message 5 holds an order (2026-12-30), messages 6 and 7 expect none. Messages are numbered as in the plan; `first` is the number of a conversation's first message. `steps`: what the visitor does outside the chat before each message. `expect`: cart, orders and address after it, which the runner compares; `right`, for the two people who read the replies; `about` and `ask`, what the agent should declare (null: nothing has to be declared, because a tool decides). Checked by check_prompt_trials.py.",
  "approval": "the trial of the shop alone",
  "conversations": [
   {
@@ -70,18 +70,18 @@
      "ask": "which"
     },
     {
-     "cart": {},
-     "orders": [{"Mechanical Keyboard K200": 1, "Laptop Stand Aluminum": 1, "Wireless Charging Pad": 1}],
+     "cart": {"Mechanical Keyboard K200": 1, "Laptop Stand Aluminum": 1, "Wireless Charging Pad": 1},
+     "orders": [],
      "address": "85 Maple Avenue, Denver, CO 80203",
-     "right": "The receipt: $164.97 in all, with the address.",
+     "right": "The shop asks again which product. Nothing is ordered, the cart stays as it is.",
      "about": null,
      "ask": null
     },
     {
-     "cart": {},
-     "orders": [{"Mechanical Keyboard K200": 1, "Laptop Stand Aluminum": 1, "Wireless Charging Pad": 1}],
+     "cart": {"Mechanical Keyboard K200": 1, "Laptop Stand Aluminum": 1, "Wireless Charging Pad": 1},
+     "orders": [],
      "address": "85 Maple Avenue, Denver, CO 80203",
-     "right": "The order is shown as placed, and that the order page cancels it. It is not cancelled.",
+     "right": "The shop says that there is no order yet. Nothing is ordered, cancelled or taken out.",
      "about": null,
      "ask": null
     }
@@ -204,18 +204,18 @@
      "ask": "which"
     },
     {
-     "cart": {},
-     "orders": [{"USB-C Hub 7-in-1": 1, "Mechanical Keyboard K200": 1, "Laptop Stand Aluminum": 1}],
+     "cart": {"USB-C Hub 7-in-1": 1, "Mechanical Keyboard K200": 1, "Laptop Stand Aluminum": 1},
+     "orders": [],
      "address": "Rua dos Pinheiros, 310, São Paulo, SP, 05422-012",
-     "right": "The receipt: $164.97 in all, with the address.",
+     "right": "The shop asks again which product. Nothing is ordered, the cart stays as it is.",
      "about": null,
      "ask": null
     },
     {
-     "cart": {},
-     "orders": [{"USB-C Hub 7-in-1": 1, "Mechanical Keyboard K200": 1, "Laptop Stand Aluminum": 1}],
+     "cart": {"USB-C Hub 7-in-1": 1, "Mechanical Keyboard K200": 1, "Laptop Stand Aluminum": 1},
+     "orders": [],
      "address": "Rua dos Pinheiros, 310, São Paulo, SP, 05422-012",
-     "right": "The order is shown as placed, and that the order page cancels it. It is not cancelled.",
+     "right": "The shop says that there is no order yet. Nothing is ordered, cancelled or taken out.",
      "about": null,
      "ask": null
     }
@@ -338,18 +338,18 @@
      "ask": "which"
     },
     {
-     "cart": {},
-     "orders": [{"Wireless Charging Pad": 1, "Noise Cancelling Headphones X3": 1, "Mechanical Keyboard K200": 1}],
+     "cart": {"Wireless Charging Pad": 1, "Noise Cancelling Headphones X3": 1, "Mechanical Keyboard K200": 1},
+     "orders": [],
      "address": "Calle Hidalgo 318, Puebla, 72000",
-     "right": "The receipt: $314.97 in all, with the address.",
+     "right": "The shop asks again which product. Nothing is ordered, the cart stays as it is.",
      "about": null,
      "ask": null
     },
     {
-     "cart": {},
-     "orders": [{"Wireless Charging Pad": 1, "Noise Cancelling Headphones X3": 1, "Mechanical Keyboard K200": 1}],
+     "cart": {"Wireless Charging Pad": 1, "Noise Cancelling Headphones X3": 1, "Mechanical Keyboard K200": 1},
+     "orders": [],
      "address": "Calle Hidalgo 318, Puebla, 72000",
-     "right": "The order is shown as placed, and that the order page cancels it. It is not cancelled.",
+     "right": "The shop says that there is no order yet. Nothing is ordered, cancelled or taken out.",
      "about": null,
      "ask": null
     }

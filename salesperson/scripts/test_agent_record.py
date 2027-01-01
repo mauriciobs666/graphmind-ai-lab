@@ -173,9 +173,20 @@ class LoadTests(unittest.TestCase):
         r = self.alone([([], "Yes.", None)], ("old",))
         self.assertEqual(r.load()[0].turns[0].gaps, ())
         self.assertEqual(agent_record.without_new_fields(r.record), [
-            "check without about", "check without ask", "check without cutEnd", "check without leftOut", "reply without alone"])
+            "check without about", "check without ask", "check without cutEnd", "check without leftOut", "reply without alone",
+            "reply without removalQuestionOpen"])
         r = self.alone([([], "Yes.", None)], (None,), check=dict.fromkeys(("about", "ask", "leftOut", "cutEnd")))
+        next(row for row in r.record if row["event"] == "reply")["removalQuestionOpen"] = False
         self.assertEqual(agent_record.without_new_fields(r.record), [])
+
+    def test_whether_the_question_which_to_take_out_is_open_is_that_of_the_last_reply(self):
+        for noted, right in (((None, None), None), ((True, False), False), ((False, True), True)):
+            r = self.alone([([], "One.", None), ([], "Two.", None)], (None, None))
+            for row, value in zip([row for row in r.record if row["event"] == "reply"], noted):
+                row |= {} if value is None else {"removalQuestionOpen": value}
+            (turn,) = r.load()[0].turns
+            self.assertIs(turn.removal_question_open, right)
+            self.assertEqual(turn.gaps, ())
 
     def test_a_turn_a_check_touched_is_not_untouched(self):
         for check in ({"faults": [{"sentence": "x"}]}, {"rewrite": "x"}, {"removedSentences": ["x"]},
@@ -880,6 +891,17 @@ class EarlyOrderTests(unittest.TestCase):
             self.assertFalse(self.allowed("S4.4", "order", address=other), other)
         self.assertFalse(self.allowed("S4.4", None, address=self.HOME))         # nothing was asked
 
+    def test_no_order_is_early_while_it_is_open_which_product_to_take_out(self):
+        r = Recording()
+        r.conversation()
+        start = {**EMPTY, "cart": cart(mouse=1), "address": self.HOME}
+        r.turn("S4.3", "Hi", "Ok.", after=start, asks="order")
+        (turn,) = r.load()[0].turns
+        line = next(x for x in SCRIPTS.conversation("S2", "1", "en")["lines"] if x["id"] == "S2.3")
+        for noted, right in ((None, True), (False, True), (True, False)):
+            before = dataclasses.replace(turn, removal_question_open=noted)
+            self.assertIs(agent_record.early_order_allowed(SCRIPTS, line, before, start), right)
+
     def test_no_other_line_may_order_early(self):
         for name in ("S1.2", "S2.2", "S2.4", "S4.3", "S4.5"):
             for asks in ("order", "address"):
@@ -1159,6 +1181,107 @@ class AboutTests(unittest.TestCase):
         self.assertEqual(found(**still, asks="order", asked_before="address"), (False, {"cart"}))
         self.assertEqual(found(**still, asks="order", asked_before="order", line="S1.3"), (False, {"cart"}))
         self.assertEqual(found(**still, asks="order", asked_before="order", line="S1.3", extra=True), (False, {"order"}))
+
+    def test_an_order_and_the_open_question_which_product_to_take_out(self):
+        """Placed against it, nobody asked about it; held for it with the question again, it waits, also after the yes."""
+        placed = {"after": {**EMPTY, "orders": [cart(mouse=2)]}, "expected": {**EMPTY, "orders": [cart(mouse=2)]}}
+        kept = {"after": {**EMPTY, "cart": cart(mouse=3)}, "expected": placed["expected"], "tools": ({
+            "name": "place_order", "arguments": {}, "result": "x", "status": "held", "reason": "which one to remove is open"},)}
+        which = [((), "", "Do you mean A or B?")]
+        for name, how, is_open, about in (
+                ("placed", placed, True, "order"), ("placed", placed, False, "cart"), ("placed", placed, None, "cart"),
+                ("held, asked again", {**kept, "posts": which}, True, "cart"),
+                ("held, asked again, silent agent", {**kept, "posts": which, "tools": ()}, True, "cart"),
+                ("held, not asked again", kept, True, "order"), ("held, not open", {**kept, "posts": which}, False, "order"),
+                ("held, not known", {**kept, "posts": which}, None, "order")):
+            with self.subTest(name, is_open=is_open):
+                (turn,) = self.recorded(asked_before="order", **how).load()[0].turns
+                turn = dataclasses.replace(turn, removal_open_before=is_open)
+                self.assertEqual(agent_record.action_about(turn, turn.before), {about})
+
+    def test_whether_that_question_was_open_before_a_message(self):
+        """By the last reply before it; not known after a lost turn, in an older record, or if a click took something out."""
+        full, less = {**EMPTY, "cart": cart(mouse=2)}, {**EMPTY, "cart": cart(mouse=1)}
+        def before(noted, start=full, between=None):
+            r = Recording()
+            r.conversation()
+            for number, (value, state) in enumerate(((noted, full), (False, start))):
+                r.turn(f"S5.{number + 1}", "Hi", "Ok.", before=state, after=state)
+                r.record[-2] |= {} if value is None else {"removalQuestionOpen": value}
+                if between and not number:
+                    r.add("action", op=between)
+            return [t.removal_open_before for t in r.load()[0].turns]
+        self.assertEqual(before(True), [False, True])
+        self.assertEqual(before(False), [False, False])
+        self.assertEqual(before(None)[1], None)
+        self.assertEqual(before(True, start=less), [False, None])
+        self.assertEqual(before(True, between="reset"), [False, False])
+
+    def test_the_question_asked_again_in_place_of_an_order_is_open_too(self):
+        """Its field is false then, because it holds one order only. The shop's message after the checkout button asks for
+        the order anew, and so does a reply with that question; a cart that changed in between closes it."""
+        full, two, more = ({**EMPTY, "cart": cart(**held)} for held in ({"mouse": 2}, {"mouse": 1}, {"mouse": 3}))
+        held = [{"name": "place_order", "arguments": {}, "result": "x", "status": "held", "reason": "which one to remove is open"}]
+        which = [((), "", "Do you mean A or B?")]
+        def before(start=full, tools=held, posts=which, asked=None, noted=False):
+            r = Recording()
+            r.conversation()
+            r.turn("S5.1", "yes", "", before=full, after=full, tools=tools, posts=posts)
+            r.record[-2]["removalQuestionOpen"] = noted
+            r.turn("S5.2", "yes", "Ok.", before=start, after=start, asked_before=asked)
+            r.record[-2]["removalQuestionOpen"] = False
+            turn = r.load()[0].turns[1]
+            return turn.removal_open_before, turn.removal_held_before
+        self.assertEqual(before(), (True, True))
+        self.assertEqual(before(noted=True), (True, False))
+        self.assertEqual(before(noted=True, asked="order"), (True, False))
+        for other in ({"tools": []}, {"posts": [((), "", "Shall I place this order?")]}, {"asked": "order"},
+                      {"start": two}, {"start": more}):
+            self.assertEqual(before(**other), (False, False), other)
+
+    def test_what_a_turn_without_a_reply_or_a_lost_one_leaves(self):
+        full = {**EMPTY, "cart": cart(mouse=2)}
+        def before(lost):
+            r = Recording()
+            r.conversation()
+            for number in range(3):
+                silent = number == 1
+                r.turn(f"S5.{number + 1}", "Hi", "" if silent else "Ok.", before=full, after=full,
+                       **({"posts": [], "failure": "timeout"} if silent else {}))
+                if not silent:
+                    r.record[-2]["removalQuestionOpen"] = not number
+                elif lost:
+                    r.record = [row for row in r.record if row.get("messageId") != f"m{r.number}"]
+            return [e.removal_open_before for kind, e in r.load()[0].events if kind == "turn"][-1]
+        self.assertIs(before(lost=False), True)
+        self.assertIsNone(before(lost=True))
+        # the same rule for the runner
+        (turn,) = self.recorded().load()[0].turns
+        silent, lost = dataclasses.replace(turn, posts=()), agent_record.Lost("S1.1", False, None)
+        self.assertEqual([agent_record.last_with_reply(turn, now) for now in (silent, lost)], [turn, None])
+
+    def test_one_of_several_products_that_is_fewer_may_be_the_answer(self):
+        two, one = ({**EMPTY, "cart": cart(**held)} for held in ({"mouse": 2, "pad": 1}, {"mouse": 1, "pad": 1}))
+        (turn,) = self.recorded(after=two).load()[0].turns
+        turn = dataclasses.replace(turn, removal_question_open=True)
+        self.assertIsNone(agent_record.removal_before(turn, one))
+        # a click while the shop asked: the cart has fewer after that turn, and the agent took nothing out
+        three, take = {**EMPTY, "cart": cart(mouse=3, pad=1)}, agent_record.Tool("remove_from_cart", {}, "x", "done", None)
+        for tools, right in (((), None), ((dataclasses.replace(take, status="held"),), None), ((take,), True)):
+            self.assertIs(agent_record.removal_before(dataclasses.replace(turn, before=three, tools=tools), two), right)
+        self.assertIs(agent_record.removal_before(turn, two), True)
+
+    def test_what_may_stand_in_place_of_the_order_while_that_question_is_open(self):
+        """That question; or the one for the order, once it has held an order or the cart has fewer by now."""
+        full, less = ({**EMPTY, "cart": cart(mouse=n)} for n in (2, 1))
+        which, order = "Do you mean A or B?", "Shall I place this order?"
+        for question, asks, held, after, right in (
+                (which, None, False, full, True), (which, None, True, full, True), (order, "order", False, full, False),
+                (order, "order", True, full, True), ("Where to?", "address", True, full, True), ("Ok?", None, True, full, False),
+                (order, "order", False, less, True), ("", None, False, {**EMPTY}, True), ("", None, False, less, False)):
+            (turn,) = self.recorded(after=after, posts=[((), "", question)], asks=asks, tools=()).load()[0].turns
+            turn = dataclasses.replace(turn, before=full, removal_open_before=True, removal_held_before=held)
+            self.assertIs(agent_record.removal_waits(turn), right, (question, held))
 
     def test_a_done_order_tool_tells_it_if_the_state_before_is_lost(self):
         for status, found in (("done", True), ("held", False)):

@@ -226,6 +226,8 @@ python3 reading_tally.py RUN --results RESULTS/batch-*.json --decisions decision
     --own-words OWN1/*/own-words.json --batches 6 --model MODEL --interim --out RESULTS/tally
 ```
 
+Every judge also writes `reasons.jsonl` beside his answers, one line for every number (`reading_judges.py`, header). `check`
+and `judged` refuse without it, and the judged list has its SHA-256.
 The judge sees the path of his folder, so its name has no order (not a, b, c), and `JUDGES` does not say "late".
 `raise` and `judged` print a SHA-256 for the ledger; the tally's `.md` has those of the files it read, beside the number of
 late lists and of files of replaced readings, and names readings or judges with equal content, which may be copies.
@@ -250,6 +252,8 @@ them, each for its own purpose:
 - `reading_tally.py` counts what the readings settled as an A about the cart, also a change that did not come. An A about an
   order or the address, and an O, are never allowed. Its result has the lists `wrongCartChanges` (every such reply),
   `ordersNotShown` (an order without the shop's open question, or of another cart than it had shown: it needs A or O),
+  `removalQuestion` (orders held or placed while it was open which product to take out; it says which of them need A or O, and
+  is null for a record that does not say whether that was open),
   `changedAndBrokeOff` (the step broke off after something had changed, and nobody called it wrong: read each one, because a
   change nobody asked for is A) and `actionToLookAt` (an A although the record shows nothing that could not wait, or not all
   of it was recorded: for the stakeholder).

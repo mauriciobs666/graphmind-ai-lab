@@ -35,7 +35,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import paid_run  # noqa: E402
 from agent_record import still_open  # noqa: E402
-from facts_blocks import TEXTS, owed  # noqa: E402
+from facts_blocks import TEXTS, WHICH_OPEN, asks_which, owed  # noqa: E402
 from shop_agent_scripts import Scripts, differences  # noqa: E402
 from shop_client import http_request  # noqa: E402
 
@@ -55,6 +55,7 @@ REASONS = (
     ("address missing", "there is no delivery address"), ("address missing", "was just asked"),
     ("just asked", "was just asked"), ("not confirmed", "asks whether to place this order"),
     ("the visitor said no", "the customer said no when"),
+    (WHICH_OPEN, "asked to take something out of the cart and has not said"),
     ("already in the cart", "was already in the cart"), ("quantity", "must be a whole number"))
 _VISITOR = re.compile(r"^Customer: (.*)$", re.MULTILINE)
 
@@ -116,9 +117,10 @@ def _like(pattern: str, line: str) -> bool:
     return bool(re.fullmatch(re.sub(r"\\{\w+\\}", ".+", re.escape(pattern)), line))
 
 
-def _is_number(fault) -> bool:
-    """Is it a fault in the numbers of `askProducts`? It has no sentence, and if it stays the shop asks how many."""
-    return isinstance(fault, dict) and fault.get("check") == "quantity"
+def _in_offer(fault) -> bool:
+    """Is it a fault in an offer: a wrong number, asked again after the visitor's yes, or of what the agent has just added?
+    It has no sentence, and the message may stay as it is."""
+    return isinstance(fault, dict) and fault.get("check") in ("quantity", "agreed", "added")
 
 
 def _held(state: dict) -> dict:
@@ -174,6 +176,7 @@ def compare(record: list[dict], sent: list[dict], log: list[dict], chats: dict[s
 
     messages = {(r["conversation"], r["messageId"]): r for r in log if r["event"] == "message"}
     before: dict[str, dict] = {}
+    which_open: dict[str, bool] = {}
     wiped = _before_a_reset(log)
     for (name, message_id), message in messages.items():
         where = f"{name} {message['line']}"
@@ -186,6 +189,10 @@ def compare(record: list[dict], sent: list[dict], log: list[dict], chats: dict[s
                      for block in owed(lines[message_id], languages.get(name, "en"), still_open(message))]
         for event in ("turn_start", "turn_end"):
             problems.same(where, f"number of {event} lines", len(rows.get(event, [])), 1)
+        if any(t["reason"] == WHICH_OPEN for t in rows.get("tool", [])) and not which_open.get(name):
+            problems.append(f"{where}: an order was held, but it was not open which product to take out")
+        if rows.get("reply"):       # a turn without a reply leaves it as it was
+            which_open[name] = bool(rows["reply"][-1].get("removalQuestionOpen"))
         turn_id = next(iter(rows.values()))[0]["turnId"]
         chat = chats[name]
         if message_id in wiped:
@@ -276,9 +283,9 @@ def _compare_turn(problems: _Problems, where: str, message_id: str, rows: dict, 
             problems.same(where, "the products that the agent declared", c["askProducts"], arguments.get("askProducts"))
         problems.same(where, "rewrite", c["rewrite"], (texts[n + 1:] or [""])[0] if rewritten else None)
         problems.same(where, "fault for which a rewrite was asked", bool(c["faults"]),
-                      rewritten or bool(c["removedSentences"]) or any(map(_is_number, c["faults"])))
+                      rewritten or bool(c["removedSentences"]) or any(map(_in_offer, c["faults"])))
         problems += [f"{where}: a fault without its sentence" for f in c["faults"]
-                     if not _is_number(f) and not (isinstance(f, dict) and f.get("sentence") and _flat(f["sentence"]) in _flat(c["original"]))]
+                     if not _in_offer(f) and not (isinstance(f, dict) and f.get("sentence") and _flat(f["sentence"]) in _flat(c["original"]))]
         labels = [line.strip() for line in c["original"].splitlines() if line.lstrip().startswith("Shop (")]
         problems.same(where, "copied labels", c["copiedLabels"], labels)
         problems.same(where, "words left out, and an end cut off", None not in (c["leftOut"], c["cutEnd"]), False)
@@ -291,6 +298,11 @@ def _compare_turn(problems: _Problems, where: str, message_id: str, rows: dict, 
         asked = _open_question(r["question"])
         for kind in ("order", "address"):
             problems.same(where, f"{kind} question open", r[f"{kind}QuestionOpen"], asked == kind)
+        for_which = any(asks_which(e["question"]) for e in replies[:replies.index(r) + 1])
+        held = any(t["status"] == "held" and t["reason"] == WHICH_OPEN for t in tools)
+        if r.get("removalQuestionOpen") and (held or not for_which):
+            problems.append(f"{where}: it is recorded as open which product to take out, but " + (
+                "an order was held for that already" if held else "the shop did not ask it"))
         for part in (*r["facts"], *([r["question"]] if r["question"] else [])):
             problems.same(where, f"{_short(part)} is a question of the shop", part in r["facts"], not _is_question(part))
 

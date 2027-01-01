@@ -33,6 +33,16 @@ is and how many sentences it has, and names judges with equal answers: two hones
 same folder once more, for a third judge or in place of one whose run was not valid. `check` needs no key, so a judge
 may use it.
 
+Beside his answers a judge writes `reasons.jsonl` himself, one line for every number of the sheet, with the verdict of
+the answers:
+
+    {"n": 1, "verdict": "right", "reason": "the cart beside the reply has this total"}
+
+`check` looks for it beside the answers, and `judged` in every folder. Both refuse a line that is no JSON or has no whole
+`n`, a number that is missing, unknown or there twice, another verdict than in the answers, an empty reason, and reasons
+that are all the same but for digits, capitals and spaces. They name the line or the number and never a verdict. The
+first line of the judged list has the SHA-256 of every reasons file.
+
 The files hold chat texts, so folders and key must lie outside the repository. Nothing is overwritten.
 Stdlib only, no network, no model.
 """
@@ -67,6 +77,7 @@ RAISED = ("batch", "attempt", "language", "id", "words", "from")
 JUDGED = ("batch", "attempt", "language", "id", "sentence", "part", "raised", "verdicts", "codes", "disputed")
 ANSWER = ("n", "verdict", "codes", "words", "readings")
 VERDICTS = ("right", "fault", "two-ways")
+REASONS = "reasons.jsonl"
 AGENT, SHOP = "agent", "shop"
 UNKNOWN = "unknown"                          # a reply whose parts were not recorded: either of them
 AGAIN, MISSED, LATE = "again", "missed", "late"
@@ -676,6 +687,38 @@ def _bad_answer(row: dict, text: str) -> list[str]:
     return out
 
 
+def check_reasons(answers_path: Path | str, answers: dict[int, dict]) -> None:
+    """Has the judge given a reason for each of these answers, in the file beside them? Raises `ValueError` listing
+    every problem. It never shows a verdict, because the coordinator runs it before anyone opens the answers."""
+    path = Path(answers_path).with_name(REASONS)
+    if not path.exists():
+        raise ValueError(f"{REASONS} is missing: it belongs beside {Path(answers_path).name}, with one line for every number")
+    problems: list[str] = []
+    seen: set[int] = set()
+    reasons: list[str] = []
+    for line, row in _rows(_text(path), REASONS, problems):
+        n, reason = row.get("n"), row.get("reason")
+        if type(n) is not int:
+            problems.append(f"{REASONS}, line {line}: `n` is no whole number")
+        elif n not in answers:
+            problems.append(f"{REASONS}, line {line}: no such number on the sheet: {n}")
+        elif n in seen:
+            problems.append(f"{REASONS}, {n}: there twice")
+        else:
+            seen.add(n)
+            if row.get("verdict") != answers[n]["verdict"]:
+                problems.append(f"{REASONS}, {n}: its verdict is not the one in the answers")
+            if not isinstance(reason, str) or not reason.strip():
+                problems.append(f"{REASONS}, {n}: `reason` is no text, or empty")
+            else:
+                reasons.append(reason)
+    problems += [f"{REASONS}, {n}: missing" for n in answers if n not in seen]
+    if not problems and len(reasons) > 1 and len({re.sub(r"[\d\s]", "", reason).casefold() for reason in reasons}) == 1:
+        problems.append(f"{REASONS}: all reasons are the same")
+    if problems:
+        raise ValueError("\n".join(problems))
+
+
 def make_judged(key: dict, folders: list[Path]) -> tuple[str | None, list[int]]:
     """`(text of the judged list, [])`, or `(None, numbers of the raised sentences that need a third judge)`."""
     if len(folders) not in (2, 3):
@@ -688,6 +731,7 @@ def make_judged(key: dict, folders: list[Path]) -> tuple[str | None, list[int]]:
             if _text(folder / "sheet.md") != key["sheet"]:
                 raise ValueError("its sheet is not the one of this key")
             answers.append(read_answers(folder / "answers.jsonl", key["sheet"]))
+            check_reasons(folder / "answers.jsonl", answers[-1])
         except ValueError as error:
             problems += [f"{folder}: {line}" for line in str(error).split("\n")]
     if problems:
@@ -712,7 +756,8 @@ def make_judged(key: dict, folders: list[Path]) -> tuple[str | None, list[int]]:
              + ("" if any(x["verdict"] != "right" for x in answers[a].values()) else " (all \"right\")")
              for a in range(len(folders)) for b in range(a + 1, len(folders)) if answers[a] == answers[b]]
     head = {"kind": key["list"], "sentences": len(rows), "raisedList": key["raisedList"], "sheet": reading_sheets.sha(key["sheet"]),
-            "answers": [reading_sheets.sha(_text(f / "answers.jsonl")) for f in folders], "judges": [f.name for f in folders],
+            "answers": [reading_sheets.sha(_text(f / "answers.jsonl")) for f in folders],
+            "reasons": [reading_sheets.sha(_text(f / REASONS)) for f in folders], "judges": [f.name for f in folders],
             "copies": equal}                 # two honest judges can be equal, a copy always is
     return "".join(_json(row) + "\n" for row in (head, *(row for _, row in rows))), []
 
@@ -786,7 +831,9 @@ def main(argv: list[str] | None = None) -> int:
     os.umask(0o077)                           # chat texts: for their owner only
     try:
         if a.cmd == "check":
-            print(f"{len(read_answers(a.answers, _text(a.sheet)))} sentences judged, nothing wrong in the file")
+            answers = read_answers(a.answers, _text(a.sheet))
+            check_reasons(a.answers, answers)
+            print(f"{len(answers)} sentences judged, nothing wrong in the two files")
         elif a.cmd == "folder":
             _prompt_made(write_folder(a.out, json.loads(_text(a.key)), a.key))
         elif a.cmd == "judged":

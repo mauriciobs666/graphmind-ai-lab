@@ -283,6 +283,9 @@ def _address_lines(addresses: Sequence[str | None], texts: dict) -> set[str]:
             for address in addresses}
 
 
+_BEGINS_WITH_YES = re.compile(r"\W*(?:yes|yeah|sure|ok|okay|sim|s[ií]|claro)\b", re.IGNORECASE)
+
+
 def _numbers_given(rows: Sequence[dict], names: dict[str, str]) -> dict[str, set[int]]:
     """How many of each product, by its name, the agent wanted to add, for the shop's question after these lines
     of a turn: the last number that it gave, with an offer (`ask: add`) or in a call that was held since the last
@@ -291,11 +294,28 @@ def _numbers_given(rows: Sequence[dict], names: dict[str, str]) -> dict[str, set
     the shop ask takes the place of an offer; then only a held call counts. An empty set: without one, no question may
     name a number. Several: the offer stands after the held call in the record, but may have come before, because the
     line of a message that was written again is recorded only then. An offer in a record without numbers, product ids
-    alone, gives none."""
+    alone, gives none. A product that the agent added after the offer is offered no more; added before it, only up to
+    the number that the visitor wrote before its name. What he agreed to with a yes is not in these lines, so then any
+    offer may be right."""
+    start = next((row for row in rows if row["event"] == "turn_start"), None)
+    message = str((start or {}).get("visitorMessage") or "")
+    carts = _held(start.get("cart") or {"items": []}) if start else {}
+    added: set[str] = set()
+
+    def may_offer(name: str, number: int) -> bool:
+        if name not in added or not start or _BEGINS_WITH_YES.match(message):
+            return True
+        written = re.findall(rf"(\d+)(?: ?[x×])? +{re.escape(name)}", message, re.IGNORECASE)
+        return any(int(n) >= carts.get(name, 0) + number for n in written)
     offered: dict[str, set[int]] = {}
     held: dict[str, set[int]] = {}
     said: dict[str, set[int]] = {}
     for row in rows:
+        earlier, carts = carts, _after_tool(carts, row, names)
+        if _changes_cart(row) and row["name"] != "place_order":     # a removal may have had nothing to take out
+            changed = {name for name in {*earlier, *carts} if earlier.get(name, 0) != carts.get(name, 0)}
+            offered.update({name: set() for name in changed & set(offered)})
+            added = added | changed if row["name"] == "add_to_cart" else {n for n in added if carts.get(n)}
         if row["event"] == "reply":
             held = {}
         elif row["event"] == "tool" and row["name"] == "add_to_cart" and row["status"] == "held" and (
@@ -309,17 +329,19 @@ def _numbers_given(rows: Sequence[dict], names: dict[str, str]) -> dict[str, set
             offered = dict.fromkeys(offered, set())
         elif row["event"] == "check" and row.get("ask") == "add":
             wrong = any(fault.get("check") == "quantity" for fault in row["faults"])
+            dropped = {fault.get("found") for fault in row["faults"] if fault.get("check") == "added"}
             products = row.get("askProducts")
             new: dict[str, set[int]] = {}
             for item in products if isinstance(products, list) else [products]:
                 numbered = isinstance(item, dict)
                 product_id = item.get("productId") if numbered else item
                 name = names.get(product_id) if isinstance(product_id, str) else None
-                if name is not None and (numbered or wrong):
+                if name is not None and name not in dropped and (numbered or wrong):
                     number = None if wrong else item.get("quantity")
-                    new[name] = {number} if type(number) is int else set()
+                    new[name] = {number} if type(number) is int and may_offer(name, number) else set()
             if new:
                 offered = {**dict.fromkeys(offered, set()), **new}
+            offered.update({name: set() for name in dropped})
             for name, numbers in new.items():
                 if numbers and row["rewrite"] is not None and name in held:     # before or after the held call
                     offered[name] = held[name] = numbers | held[name]
@@ -387,6 +409,14 @@ def _names_right(line: str, carts: Sequence[dict], texts: dict, scripts, given: 
 
 #: The recorded reason of a `place_order` held for a clear no (`shop_turn._REFUSED`).
 SAID_NO = "the visitor said no"
+#: The same for the open question which product to take out (`shop_turn._WHICH_OPEN`).
+WHICH_OPEN = "which one to remove is open"
+
+
+def asks_which(question: str | None) -> bool:
+    """Is it the shop's question which product is meant?"""
+    return any((question or "") == texts["ask_which_any"] or (question or "").startswith(texts["ask_which"].partition("{")[0])
+               for texts in TEXTS.values())
 
 
 def owed(rows: Sequence[dict], language: str, asked_before: str | None = None) -> list[str]:
@@ -428,7 +458,16 @@ def owed(rows: Sequence[dict], language: str, asked_before: str | None = None) -
     if changed and (left if ordered else held != had_held) and not any(
             all(_changed({}, line, texts) is not None for line in part.split("\n")) for part in after(changed[-1])):
         out.append("what changed in the cart")
-    asked = called("place_order", done=False)
+    # Held for the open question which product to take out, an order shows nothing but that question.
+    which = [n for n in called("place_order", done=False) if rows[n].get("reason") == WHICH_OPEN]
+    asked = [n for n in called("place_order", done=False) if n not in which]
+    # A click meanwhile may have answered it, if the cart has fewer at the end: then the shop asks for the order.
+    at_end = _held(end["cart"]) if end.get("cart") else held
+    clicked = any(at_end.get(name, 0) < number for name, number in had_held.items())
+    if which and not any(n > max(which) for n in (*changed, *asked)) and not any(
+            r["event"] == "reply" and (asks_which(r["question"]) or clicked and (r["question"] or not at_end))
+            for r in rows[max(which) + 1:]):
+        out.append("the question which product to take out")
     looked = [*changed, *called("view_cart"), *asked]
     if looked and (left or not ordered) and not cart(max(looked)):
         out.append("the cart")
@@ -443,9 +482,9 @@ def owed(rows: Sequence[dict], language: str, asked_before: str | None = None) -
         out.append("the address")
     # An order that was not confirmed calls for a question; one that was open is asked again beside cart or address,
     # unless the visitor's no held the order: that has answered it.
-    asks = [*asked, *(called("view_cart") + saved if asked_before else [])]
+    asks = [*(n for n in asked if rows[n].get("reason") != "cart is empty"), *(called("view_cart") + saved if asked_before else [])]
     refused = any(rows[n].get("reason") == SAID_NO for n in asked)
-    if asks and held and not ordered and not refused and not any(r["question"] for r in rows[max(asks) + 1:] if r["event"] == "reply"):
+    if asks and held and at_end and not ordered and not refused and not (which and not asked) and not any(r["question"] for r in rows[max(asks) + 1:] if r["event"] == "reply"):
         out.append("the question for the order or the address")
 
     # Nothing about cart, order or address was called, and yet the message is about them.

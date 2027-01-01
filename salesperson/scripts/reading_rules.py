@@ -90,6 +90,11 @@ One JSON object per line and number; the lines are already there. Fill in each o
   left out, copy the list or sentence it is missing from.
 - `readings`: for `two-ways` only, both ways to read it: first the right one, then the fault. `[]` otherwise.
 
+For every number also write one line with your reason into a new file `reasons.jsonl` in the same folder, with the same
+verdict; the check below reads it too:
+
+    {"n": 1, "verdict": "right", "reason": "what you compared this sentence with and what you found"}
+
 Where the rules below speak of a mark or a note, your verdict and your two readings take its place. Judge a
 sentence wrong whoever caused it, the agent or the shop's program.
 

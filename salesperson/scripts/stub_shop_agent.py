@@ -184,6 +184,8 @@ SCENARIOS = {"right": [], "dry-run": DRY_RUN, "rehearsal": REHEARSAL, "extra": E
 
 _VISITOR = re.compile(r"^Customer: (.*)$", re.MULTILINE)
 _REFUSED = ("Not sent.", "error:")
+#: What it is told of an offer that the visitor has just agreed to (`shop_turn._SAID_YES`): then it adds.
+_SAID_YES = "They have just said yes when the shop asked"
 
 
 class ShopAgent:
@@ -378,6 +380,10 @@ class ShopAgent:
             for words in [*entry.get("words", []), right, _WORDS[language]["done"]]:
                 result = yield call("post_message", {
                     "text": words, **{k: v for k, v in declared.items() if v is not None}})
+                if ask == "add" and _SAID_YES in str(result):
+                    for product in declared["askProducts"]:
+                        yield call("add_to_cart", product)
+                    break
                 if not str(result).startswith(_REFUSED):
                     break
         while True:

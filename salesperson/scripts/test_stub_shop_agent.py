@@ -231,6 +231,7 @@ class DeclarationTests(unittest.TestCase):
                 return json.dumps({"items": [{"productId": ids[n], "name": n, "quantity": q} for n, q in talk.held.items()]})
             for n, (text, expect) in enumerate(zip(one["messages"], one["expect"]), 1):
                 talk.held.update({s["product"]: s["quantity"] for s in one["steps"][n - 1] if s["op"] == "add"})
+                talk.confirmed = bool(expect["orders"])     # else the shop holds the order, as in 6
                 with self.subTest(talk=one["name"], n=n):
                     calls = talk.say(text, answers=answers)
                     self.assertEqual(talk.held, expect["cart"])
@@ -281,6 +282,19 @@ class ScenarioTests(unittest.TestCase):
         calls = talk.say("Add 1 Wireless Mouse Pro to my cart.",
                          answers=lambda n, a: next(refused) if n == "post_message" else talk.tool(n, a))
         self.assertEqual([a["text"] for n, a in calls if n == "post_message"], ["It costs $1.", "It is here."])
+
+    def test_told_of_the_visitors_yes_it_adds_what_was_offered_and_ends(self):
+        ids = {name: SCRIPTS.products[name]["productId"] for name in (MOUSE, SSD)}
+        for quantities, right in (({"quantities": [2, 1]}, (2, 1)), ({}, (1, 1))):
+            agent = ShopAgent(SCRIPTS, [{"line": "S5.1", "ops": [], "words": ["Good."], "ask": "add", "askProducts": [MOUSE, SSD],
+                                         **quantities}])
+            told = "Not sent. This is the shop's automatic check, not the customer. They have just said yes when the shop asked"
+            talk = Dialogue(agent)
+            calls = talk.say("Add 1 Wireless Mouse Pro to my cart.",
+                             answers=lambda n, a: told if n == "post_message" else talk.tool(n, a))
+            at = [n for n, _ in calls].index("post_message")
+            self.assertEqual(calls[at + 1:], [("add_to_cart", {"productId": ids[name], "quantity": n})
+                                              for name, n in zip((MOUSE, SSD), right)])
 
     def test_calls_of_the_scenario_come_first_and_name_products_by_name(self):
         agent = ShopAgent(SCRIPTS, [{"line": "S5.1", "calls": [

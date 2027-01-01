@@ -324,7 +324,7 @@ class FakeShop:
             write("answer", model=turn["model"], reportedModel=turn.get("reported") or self.reported or turn["model"].partition("/")[2], inputTokens=tokens[0], outputTokens=tokens[1],
                   cost=cost / paid_run.USD, status="known")
         orders = len(v["orders"])
-        lines = self.change(v, turn["ops"])
+        had, lines = dict(v["held"]), self.change(v, turn["ops"])
         facts = turn["facts"]
         if facts is None:
             facts = []
@@ -336,6 +336,8 @@ class FakeShop:
             product = self.scripts.products.get(op.get("product"))
             tool = {"add": "add_to_cart", "remove": "remove_from_cart", "clear": "clear_cart", "order": "place_order",
                     "saveAddress": "save_profile", "set": "add_to_cart"}[op["op"]]
+            if op["op"] == "set" and op["quantity"] < had.get(op["product"], 0):
+                tool = "remove_from_cart"
             arguments = {k: x for k, x in (("productId", product and product["productId"]),
                                            ("quantity", op.get("quantity"))) if x}
             write("tool", name=tool, arguments=arguments, result='{"found": true}', status="done", reason=None)
@@ -351,7 +353,7 @@ class FakeShop:
                   replacedQuestion=None, **(new if turn["new"] else {}))
             if silent and not facts:                    # an address was saved
                 facts = [texts["address_next"].format(address=v["address"])] if v["address"] else [texts["empty"]]
-            mark = {"alone": alone} if turn["new"] else {}
+            mark = {"alone": alone, "removalQuestionOpen": turn.get("which", False)} if turn["new"] else {}
             text = "\n\n".join(p for p in (*facts, own, turn["question"]) if p)
             mid = self._say(v, "assistant", text)
             *earlier, last = turn["asks"] or self._open_by_itself(turn, v)
@@ -360,7 +362,7 @@ class FakeShop:
             if earlier:
                 mid = self._say(v, "assistant", "One more word.")
                 write("reply", replyId=mid, facts=[], ownWords="One more word.", question=None, **_open(last),
-                      **({"alone": None} if turn["new"] else {}))
+                      **({"alone": None, "removalQuestionOpen": False} if turn["new"] else {}))
         v["failed"] = bool(turn["failure"])
         self.steps.setdefault(v["thread"], []).append(
             ("failed", None) if turn["failure"] else ("done", turn["model"]))

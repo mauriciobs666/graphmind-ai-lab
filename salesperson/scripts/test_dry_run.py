@@ -266,7 +266,7 @@ class CompareTests(unittest.TestCase):
         """`shop_turn._SAID_NO` and `_REFUSED`, as the server wrote them."""
         told = json.dumps({"held": True, "reason": "No order was placed: the customer said no when the shop asked about "
                                                    "this order. The shop shows them the cart and does not ask again."})
-        for reason, wrong in (("the visitor said no", 0), ("not confirmed", 2), ("cart is empty", 2)):
+        for reason, wrong in (("the visitor said no", 0), ("not confirmed", 2), ("cart is empty", 1)):       # an empty cart leaves nothing to ask for
             data = short("acted", (call("place_order"), None, {}, ([SHOWN], "", None)), told)
             (row,) = [r for r in data["record"] if r["event"] == "tool"]
             row.update(status="held", reason=reason)
@@ -378,7 +378,8 @@ class CompareTests(unittest.TestCase):
 
     def test_a_wrong_number_has_no_sentence_and_the_message_may_stay_as_it_is(self):
         """After the one rewrite the shop asks how many, and nothing is cut."""
-        for fault, right in (({"check": "quantity", "sentence": ""}, True), ({"check": "name", "sentence": ""}, False)):
+        for fault, right in (({"check": "quantity", "sentence": ""}, True), ({"check": "agreed", "sentence": ""}, True),
+                             ({"check": "added", "sentence": ""}, True), ({"check": "name", "sentence": ""}, False)):
             data = short("declared", (*SHORT_TURNS["declared"][:2], {"leftOut": "Which one?", "faults": [fault]},
                                       SHORT_TURNS["declared"][3]))
             self.assertEqual(compare(data) == [], right, fault)
@@ -393,6 +394,46 @@ class CompareTests(unittest.TestCase):
                 next(r for r in data["record"] if r["event"] == "reply").update(
                     question=question, orderQuestionOpen=noted in ("order", "both"), addressQuestionOpen=noted in ("address", "both"))
                 self.assertEqual(any("question open" in p for p in compare(data)), noted != right, (question, noted))
+
+    def test_the_question_which_to_take_out_is_open_only_if_the_shop_asked_it(self):
+        for question, right in ((None, False), (NEW_ADDRESS, False), ("Which product do you mean?", True), ("Do you mean A or B?", True)):
+            data = short("declared", (*SHORT_TURNS["declared"][:3], ([SAVED], "", question)))
+            if question != NEW_ADDRESS:
+                data["record"][-3]["ask"] = data["sent"][0]["toolCalls"][0]["arguments"]["ask"] = "which"
+            (row,) = [r for r in data["record"] if r["event"] == "reply"]
+            for noted in (True, False):
+                row["removalQuestionOpen"] = noted
+                self.assertEqual(any("which product to take out" in p for p in compare(data)), noted and not right, question)
+            del row["removalQuestionOpen"]
+            self.assertFalse(any("which product to take out" in p for p in compare(data)))
+
+    def test_an_order_is_held_for_that_question_only_if_it_was_open_and_then_it_is_open_no_more(self):
+        which = "Do you mean A or B?"
+        told = json.dumps({"held": True, "reason": "No order was placed: the customer asked to take something out of the cart and has "
+                           "not said which product they mean."})
+        def talk(before, after, silent=False):
+            first = short("declared", (*SHORT_TURNS["declared"][:3], ([], "", which)))
+            if silent:
+                lost = copy.deepcopy(next(r for r in first["log"] if r["event"] == "message")) | {"messageId": "lost"}
+                first["log"].append(lost)
+                first["record"] += [dict(r, messageId="lost", turnId="lost") for r in first["record"]
+                                    if r["event"] in ("turn_start", "turn_end")]
+            data = short("acted", (call("place_order"), None, {}, ([], "", which)), told)
+            next(r for r in data["record"] if r["event"] == "tool").update(status="held", reason="which one to remove is open")
+            for one, noted in ((first, before), (data, after)):
+                next(r for r in one["record"] if r["event"] == "reply")["removalQuestionOpen"] = noted
+            data["log"][0]["conversation"] = "declared"
+            chat = first["chats"]["declared"] + data["chats"]["acted"]
+            return [p for p in dry_run.compare(
+                first["record"] + data["record"], first["sent"] + data["sent"], first["log"] + data["log"], {"declared": chat},
+                model=MODEL, cost=lambda i, o: i * 2_000 + o * 3_000, cart=right_cart) if "which product to take out" in p
+                or "reason" in p]
+        self.assertEqual(talk(True, False), [])
+        self.assertEqual(len(talk(False, False)), 1)
+        # a turn without a reply in between leaves it open
+        self.assertEqual(talk(True, False, silent=True), [])
+        self.assertEqual(len(talk(False, False, silent=True)), 1)
+        self.assertEqual(len(talk(True, True)), 1)
 
     def test_a_sum_that_is_wrong_everywhere_is_noticed(self):
         text = json.dumps(example())

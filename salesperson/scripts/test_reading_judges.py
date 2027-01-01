@@ -115,8 +115,16 @@ class Case(unittest.TestCase):
                 rows.append({"n": n, "verdict": verdict, "codes": list(codes), "words": item["sentence"] if codes else "",
                              "readings": ["one", "other"] if verdict == "two-ways" else []})
             (folder / "answers.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), "utf-8")
+            self.give_reasons(folder)
             folders.append(folder)
         return folders
+
+    @staticmethod
+    def give_reasons(folder):
+        """The reasons of a careful judge, for the answers in his folder."""
+        rows = map(json.loads, (folder / "answers.jsonl").read_text("utf-8").splitlines())
+        (folder / "reasons.jsonl").write_text("".join(json.dumps(
+            {"n": r["n"], "verdict": r["verdict"], "reason": "compared with " + "the cart, " * r["n"]}) + "\n" for r in rows), "utf-8")
 
     def judged(self, *findings, kind="batch-1", lists=(), name="j"):
         """The new list, judged. Every list has its own `name`."""
@@ -414,7 +422,92 @@ class AnswerTests(Case):
         for line in reading_rules.JUDGES_FORMAT.split("\n"):                    # its examples are right answers
             if line.startswith('    {"n"'):
                 row = json.loads(line)
-                self.assertEqual(judges._bad_answer(row, row["words"]), [])
+                if "reason" not in row:
+                    self.assertEqual(judges._bad_answer(row, row["words"]), [])
+        self.assertEqual(rules.split("# Rules for reading")[0].count("`reasons.jsonl`"), 1)
+
+
+class ReasonTests(Case):
+    """What `check` and `judged` ask of the file beside the answers."""
+
+    def setUp(self):
+        super().setUp()
+        self.mark("first", "T", "All set!")
+        self.raised()
+        self.sheet = self.key()
+        (self.at,) = self.judge(self.sheet, {"All set!": ("fault", "T")})
+        self.path = self.at / "reasons.jsonl"
+        self.rows = [json.loads(line) for line in self.path.read_text("utf-8").splitlines()]
+
+    def problems(self, rows=None, text=None):
+        self.path.write_text(text if text is not None else "".join(json.dumps(r) + "\n" for r in rows), "utf-8")
+        answers = judges.read_answers(self.at / "answers.jsonl", self.sheet["sheet"])
+        try:
+            judges.check_reasons(self.at / "answers.jsonl", answers)
+        except ValueError as error:
+            for verdict in ("fault", "right", "two-ways"):
+                self.assertNotIn(verdict, str(error))
+            return str(error).split("\n")
+        return []
+
+    def changed(self, **change):
+        return self.problems([self.rows[0] | change, *self.rows[1:]])
+
+    def test_a_reason_for_every_number(self):
+        self.assertEqual(self.problems(self.rows), [])
+        self.assertEqual(self.problems(self.rows[::-1]), [])                    # the order is free
+        self.assertEqual(self.problems(text=self.path.read_text("utf-8") + "\n  \n"), [])
+        self.assertEqual(self.problems(self.rows[1:]), ["reasons.jsonl, 1: missing"])
+        self.assertEqual(self.problems([*self.rows, self.rows[0]]), ["reasons.jsonl, 1: there twice"])
+        end = len(self.rows) + 1
+        self.assertEqual(self.problems([*self.rows, self.rows[0] | {"n": 999}]),
+                         [f"reasons.jsonl, line {end}: no such number on the sheet: 999"])
+        for n in (True, "1", 1.0, None, [1], "fault"):
+            self.assertEqual(self.problems([*self.rows, self.rows[0] | {"n": n}]),
+                             [f"reasons.jsonl, line {end}: `n` is no whole number"], n)
+
+    def test_a_line_that_cannot_be_read_is_named(self):
+        """An unescaped quotation mark, which the judge corrects himself."""
+        lines = [json.dumps(r) for r in self.rows]
+        lines[1] = '{"n": 2, "verdict": "right", "reason": "it says "All set!" and the cart is there"}'
+        found = self.problems(text="\n".join(lines))
+        self.assertRegex(found[0], r"^reasons\.jsonl, line 2: Expecting")
+        self.assertEqual(found[1:], ["reasons.jsonl, 2: missing"])
+        lines[1] = '["right"]'
+        self.assertEqual(self.problems(text="\n".join(lines))[0], "reasons.jsonl, line 2: not an object")
+
+    def test_the_verdict_is_that_of_the_answers(self):
+        for verdict in ("fault", "two-ways", "Right", None, ["right"]):
+            self.assertEqual(self.changed(verdict=verdict), ["reasons.jsonl, 1: its verdict is not the one in the answers"])
+        n = next(r["n"] for r in self.rows if r["verdict"] == "fault")
+        self.assertEqual(self.problems([r | {"verdict": "right"} for r in self.rows]),
+                         [f"reasons.jsonl, {n}: its verdict is not the one in the answers"])
+
+    def test_a_reason_is_a_text(self):
+        for reason in ("", " \n\t", None, 3, ["the cart"]):
+            self.assertEqual(self.changed(reason=reason), ["reasons.jsonl, 1: `reason` is no text, or empty"], reason)
+        self.assertEqual(self.problems([{k: r[k] for k in ("n", "verdict")} for r in self.rows[:1]] + self.rows[1:]),
+                         ["reasons.jsonl, 1: `reason` is no text, or empty"])
+
+    def test_reasons_that_are_all_the_same_but_for_digits_capitals_and_spaces(self):
+        same = ["reasons.jsonl: all reasons are the same"]
+        for says in (lambda n: "ok", lambda n: f"sentence {n} compared", lambda n: "Ok" if n % 2 else "oK",
+                     lambda n: "the" + " \n" * n + "cart", lambda n: str(n)):
+            rows = [r | {"reason": says(r["n"])} for r in self.rows]
+            self.assertEqual(self.problems(rows), same)
+            self.assertEqual(self.problems([rows[0] | {"reason": "another"}, *rows[1:]]), [])     # one of its own is enough
+        self.sheet["sheet"] = "[1] Agent| Ok"                                   # a single sentence
+        (self.at / "answers.jsonl").write_text(json.dumps({"n": 1, "verdict": "right", "codes": [], "words": "", "readings": []}), "utf-8")
+        self.assertEqual(self.problems([{"n": 1, "verdict": "right", "reason": "ok"}]), [])
+
+    def test_the_judged_list_needs_them_too(self):
+        one, other = self.judge(self.sheet, {}, {}, name="k")
+        (other / "reasons.jsonl").write_text(json.dumps({"n": 1, "verdict": "right", "reason": "ok"}), "utf-8")
+        with self.assertRaisesRegex(ValueError, "k1: reasons.jsonl, 2: missing"):
+            judges.make_judged(self.sheet, [one, other])
+        (other / "reasons.jsonl").unlink()
+        with self.assertRaisesRegex(ValueError, "^[^\n]*k1: reasons.jsonl is missing[^\n]*$"):
+            judges.make_judged(self.sheet, [one, other])
 
 
 class JudgedTests(Case):
@@ -465,6 +558,7 @@ class JudgedTests(Case):
         head, *rows = map(json.loads, listed.judged.splitlines())
         self.assertEqual((head["raisedList"], len(head["answers"])), (listed.sha, 2))
         self.assertEqual(head["answers"][0], sheets.sha((self.folder / "j0/answers.jsonl").read_text("utf-8")))
+        self.assertEqual(head["reasons"], [sheets.sha((self.folder / j / "reasons.jsonl").read_text("utf-8")) for j in ("j0", "j1")])
         self.assertEqual({tuple(row) for row in rows}, {judges.JUDGED})
         self.assertEqual([r["sentence"] for r in rows if r["raised"]], ["All set!"])
         self.assertEqual((head["kind"], head["sentences"]), ("batch-1", len(rows)))
@@ -633,16 +727,24 @@ class CommandTests(Case):
                 "n": n, "verdict": verdict if i["raised"] else "right", "words": i["sentence"] if i["raised"] and verdict != "right" else "",
                 "codes": ["C"] if i["raised"] and verdict != "right" else [], "readings": []}) + "\n"
                 for n, i in enumerate(items, 1)), "utf-8")
+            (folder / "reasons.jsonl").unlink(missing_ok=True)
         answer(a, "fault")
+        code, said = self.run_it(*check)
+        self.assertEqual((code, said.count("\n"), "reasons.jsonl is missing" in said), (2, 1, True), said)
+        self.give_reasons(a)
         answer(b, "right")
         self.assertEqual(self.run_it(*check)[0], 0)
         out = self.folder / "judged.jsonl"
+        code, said = self.run_it("judged", "--key", key, "--judges", a, b, "--out", out)
+        self.assertEqual((code, f"{b}: reasons.jsonl is missing" in said, out.exists()), (2, True, False), said)
+        self.give_reasons(b)
         code, said = self.run_it("judged", "--key", key, "--judges", a, b, "--out", out)
         self.assertEqual((code, "a third judge is needed" in said, out.exists()), (1, True, False))
         self.assertEqual(self.run_it("folder", "--key", key, "--out", c)[0], 0)
         self.assertEqual((c / "sheet.md").read_bytes(), (a / "sheet.md").read_bytes())
         self.assertEqual(self.run_it("folder", "--key", key, "--out", c)[0], 2)
         answer(c, "fault")
+        self.give_reasons(c)
         code, said = self.run_it("judged", "--key", key, "--judges", a, b, c, "--out", out)
         self.assertEqual(code, 0, said)
         self.assertIn(f"SHA-256 {sheets.sha(out.read_text('utf-8'))}: {out}", said)

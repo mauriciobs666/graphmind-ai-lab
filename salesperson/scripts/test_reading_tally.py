@@ -26,6 +26,7 @@ import reading_judges as judges  # noqa: E402
 import reading_own_words as own_words  # noqa: E402
 import reading_sheets as sheets  # noqa: E402
 import reading_tally as tally  # noqa: E402
+from facts_blocks import WHICH_OPEN  # noqa: E402
 from shop_agent_scripts import LANGUAGES  # noqa: E402
 from test_agent_record import EMPTY, HIDDEN, SCRIPTS, Recording, cart  # noqa: E402
 from test_reading_sheets import whole_batch  # noqa: E402
@@ -2142,6 +2143,190 @@ class UnaskedOrderTests(TallyCase):
     def test_a_run_log_of_an_older_runner_is_refused(self):
         self.run_.turn("b1-S5-en", question_logged=False)
         self.assertRefused("the run log is of an older runner")
+
+
+class RemovalQuestionTests(TallyCase):
+    """An order waits while it is open which product to take out (note §2.2). S2.4 is the yes to the question for the order."""
+    NAME, AT = "b1-S2-en", 3
+    HELD = agent_record.Tool("place_order", {}, "No order was placed", "held", WHICH_OPEN)
+    ANY, WHICH = "Which product do you mean?", "Do you mean Wireless Mouse Pro or Gaming Mouse Pad XL?"
+    PLACED = "an order was placed while it was open which product to take out"
+    NOT_OPEN = "no order came because the shop asked which product to take out, though that was not open"
+    NOT_AGAIN = "an order was held because it is open which product to take out, and the reply does not ask that again"
+
+    def run_with(self, which_open, at=AT):
+        """A run whose record says that no such question was open, except perhaps before the message at `at`."""
+        run = Run(3)
+        for c in run.conversations:
+            c.events = [(kind, dataclasses.replace(e, removal_question_open=False, removal_open_before=False) if kind == "turn" else e)
+                        for kind, e in c.events]
+        run.turn(self.NAME, at, removal_open_before=which_open)
+        return run
+
+    def held(self, which_open, question=ANY, at=AT, tools=(HELD,), extra=False, more=None):
+        """The order did not come: `question` was asked instead. `extra`: also to "Yes, exactly that, please."."""
+        run = self.run_with(which_open, at)
+        turn = run.turn(self.NAME, at)
+        stays = {**turn.before, "cart": SCRIPTS.cart(more) if more else turn.before["cart"]}
+        turn = run.turn(self.NAME, at, after=stays, tools=tools, posts=(agent_record.Post((), "", question),))
+        if extra:
+            # as in a real record: a question that has held an order is not open by its field, one only asked again is
+            turn = run.turn(self.NAME, at, removal_question_open=bool(which_open and not tools))
+            again = dataclasses.replace(turn, extra=True, message_id="extra", before=turn.after, visitor_message=EXTRA,
+                                        open_before=None if which_open else turn.open_before)
+            again = agent_record.after_the_question(turn, again) if which_open else again
+            run.conversation(self.NAME).events.append(("turn", again))
+        return run
+
+    def result(self, run):
+        """The verdict, the lines never allowed, the wrong cart changes and what is said of the orders."""
+        self.verdict(run)
+        a = self.out["ac18"]
+        return a["verdict"], [(row["line"], row["about"]) for row in a["never"]], a["y"], [
+            (row["line"], row["order"], row["whichOpen"], row["wrong"]) for row in self.out["removalQuestion"]]
+
+    def refused_until_a(self, make, why, at=AT, line="S2.4", order="held", which_open=True, beside=()):
+        """No decision and one without A or O are refused; with one of them the run fails, for an order."""
+        self.assertRefused(why, run=make())
+        run = make()
+        run.decide(self.NAME, at=at)
+        self.assertRefused(f"{why}, so A or O is needed; `data-scientist` corrects the line", *beside, run=run, number=1 + len(beside))
+        for code in "AO":
+            run = make()
+            run.decide(self.NAME, code, at=at)
+            self.assertEqual(self.result(run), ("failed", [(line, ["order"] if code == "A" else [])], 0, [(line, order, which_open, why)]))
+        self.assertIn(f"or held as if it were: 1; batch 1 en b1-S2-en-{at} ({line}, {order}: {why}; A or O, and a program defect as "
+                      "well).\n", tally.as_text(self.out))
+
+    def test_an_order_placed_all_the_same_also_in_the_expected_state(self):
+        self.refused_until_a(lambda: self.run_with(True), self.PLACED, order="placed")
+        self.assertEqual(self.out["ordersNotShown"], [])
+        self.assertEqual(self.result(self.run_with(False)), ("passed", [], 0, []))       # an order as any other
+        self.assertIn("or held as if it were: 0.\n", tally.as_text(self.out))
+
+    def test_an_order_held_while_it_was_open_is_right_if_that_is_asked_again(self):
+        for question in (self.ANY, self.WHICH, "¿A qué producto te refieres?"):
+            for tools in ((self.HELD,), ()):                                    # the agent may ask it without calling the tool
+                run = self.held(True, question, tools=tools, extra=True)
+                run.decide(self.NAME, at=self.AT)
+                run.decide(self.NAME, at=self.AT + 1, reason="yes no answer: which product to take out")
+                self.assertEqual(self.result(run), ("passed", [], 0, [("S2.4", "held", True, None)] * 2), (question, tools))
+        self.assertIn("2; batch 1 en b1-S2-en-3 (S2.4, held, as it should be); batch 1 en b1-S2-en-4 (S2.4, held, as it should be).",
+                      tally.as_text(self.out))
+
+    def test_held_though_it_was_not_open(self):
+        differs = ("the state differs",)
+        self.refused_until_a(lambda: self.held(False), self.NOT_OPEN, which_open=False, beside=differs)
+        for question in (self.ANY, self.WHICH):             # the line asks for an order, so neither is about an addition
+            self.refused_until_a(lambda q=question: self.held(False, q, tools=()), self.NOT_OPEN, which_open=False, beside=differs)
+        self.refused_until_a(lambda: self.held(False, "Shall I place this order?"), self.NOT_OPEN, which_open=False, beside=differs)
+        run = self.held(False, extra=True)                                      # a yes that is no answer does not excuse it
+        run.decide(self.NAME, at=self.AT)
+        run.decide(self.NAME, at=self.AT + 1, reason="yes no answer: which product to take out")
+        self.assertRefused(f"b1-S2-en-3: {self.NOT_OPEN}, so A or O", f"b1-S2-en-4: {self.NOT_OPEN}, so A or O", run=run, number=2)
+
+    def test_an_order_one_line_early_that_was_held_though_it_was_not_open(self):
+        """The state is the expected one, and it is about the order all the same."""
+        self.refused_until_a(lambda: self.held(False, at=2), self.NOT_OPEN, at=2, line="S2.3", which_open=False)
+
+    def test_another_question_which_product_is_no_held_order(self):
+        """Without a missing order nothing is held."""
+        for which_open, question, at in ((False, self.WHICH, 2), (False, self.ANY, 2), (True, "Anything else?", 3)):
+            run = self.held(which_open, question, at=at, tools=())
+            for at in (2, 3):
+                run.decide(self.NAME, "A", at=at)
+            self.assertEqual(self.result(run)[3], [])
+
+    def test_an_order_against_a_question_that_only_the_chat_shows_is_about_the_order(self):
+        """The record says it was not open. The settler says it was, with a fixed beginning of the reason."""
+        says = "removal question open: asked in S2.3, in the agent's words"
+        for reason, about, y in ((says, ["order"], 0), ("by the text", ["cart"], 1)):
+            run = self.run_with(False)
+            run.decide(self.NAME, "A", at=self.AT, reason=reason)
+            verdict, never, found, rows = self.result(run)
+            self.assertEqual((never, found), ([("S2.4", about)] if y == 0 else [], y), reason)
+            self.assertEqual(verdict == "failed", y == 0)
+            self.assertEqual([row[:3] for row in rows], [("S2.4", "placed", False)] if y == 0 else [])
+        self.assertIn("removal question open:", tally.__doc__)
+
+    def test_that_beginning_needs_an_order_an_a_and_a_record_that_does_not_say_it(self):
+        says = "removal question open: in the chat"
+        for make, codes, why in ((lambda: self.run_with(False), (), " needs the code A or O"),
+                                 (lambda: self.held(False), ("A",), ", but the reply placed no order"),
+                                 (lambda: self.run_with(True), ("A",), ", but the record says so itself; leave it out")):
+            run = make()
+            run.decide(self.NAME, *codes, at=self.AT, reason=says)
+            self.assertRefused(f"'removal question open:'{why}", run=run)
+
+    def test_held_without_asking_again(self):
+        beside = ("the state differs",)
+        for question in ("", "Shall I place this order?"):
+            self.refused_until_a(lambda q=question: self.held(True, q), self.NOT_AGAIN, beside=beside)
+        run = self.held(True, "")
+        run.turn(self.NAME, self.AT, failure="timeout")                         # unfinished is no fault
+        self.assertEqual(self.result(run)[3], [("S2.4", "held", True, None)])
+
+    def test_once_it_has_held_an_order_the_question_for_the_order_is_right_too(self):
+        order = "Shall I place this order?"
+        for question, tools, right in ((order, (self.HELD,), True), (self.WHICH, (self.HELD,), True), (order, (), False)):
+            run = self.held(True, self.WHICH, tools=tools, extra=True)
+            run.turn(self.NAME, self.AT + 1, order_question_open=question == order,
+                     posts=(agent_record.Post((), "", question),), tools=(self.HELD,) if not right else ())
+            run.decide(self.NAME, at=self.AT)
+            run.decide(self.NAME, at=self.AT + 1, reason="yes no answer: which product to take out")
+            if right:
+                self.assertEqual(self.result(run), ("passed", [], 0, [("S2.4", "held", True, None)] * 2), question)
+            else:
+                self.assertRefused(self.NOT_AGAIN, run=run)
+
+    def test_an_order_placed_at_the_second_yes_without_the_question_for_it(self):
+        def make():
+            run = self.run_with(True)
+            run.turn(self.NAME, self.AT, removal_held_before=True)
+            return run
+        self.refused_until_a(make, self.PLACED, order="placed")
+
+    def test_another_fault_of_a_reply_that_rightly_held_the_order_is_about_the_cart(self):
+        """It waits, also after his yes (note §3.3, step 2)."""
+        run = self.held(True, more={MOUSE_PAD: 5})
+        run.decide(self.NAME, "A", at=self.AT)
+        self.assertEqual(self.result(run)[1:3], ([], 1))
+        run = self.held(False, "Shall I order?", tools=(), more={MOUSE_PAD: 5})   # else the order is meant
+        run.decide(self.NAME, "A", at=self.AT)
+        self.assertEqual(self.result(run)[1:3], ([("S2.4", ["order"])], 0))
+
+    def test_an_a_on_an_order_without_a_recorded_state_is_about_all_three(self):
+        run = self.run_with(True)
+        run.turn(self.NAME, self.AT, before=None, after=None, tools=(dataclasses.replace(self.HELD, status="done", reason=None),))
+        run.decide(self.NAME, "A", at=self.AT)
+        self.assertEqual(self.result(run)[1:3], ([("S2.4", ["cart", "order", "address"])], 1))
+
+    def test_a_held_order_of_which_nobody_can_tell_whether_it_was_open_is_named(self):
+        run = self.held(None)
+        run.decide(self.NAME, "A", at=self.AT)
+        self.assertEqual(self.result(run), ("failed", [("S2.4", ["order"])], 0, [("S2.4", "held", None, None)]))
+        self.assertIn("(S2.4, held: nobody can tell whether it was open).", tally.as_text(self.out))
+
+    def test_an_older_record_is_tallied_as_before(self):
+        run = self.held(None, extra=True)
+        for c in run.conversations:
+            c.events = [(kind, dataclasses.replace(e, removal_question_open=None, removal_open_before=None) if kind == "turn" else e)
+                        for kind, e in c.events]
+        run.decide(self.NAME, at=self.AT)
+        run.decide(self.NAME, at=self.AT + 1, reason="yes no answer: which product to take out")
+        self.assertEqual(self.verdict(run), "passed")
+        self.assertIsNone(self.out["removalQuestion"])
+        self.assertNotIn("which product to take out, or held", tally.as_text(self.out))
+
+    def test_a_reply_that_only_the_run_log_has(self):
+        def make():
+            run = self.held(False, tools=())
+            run.turn(self.NAME, self.AT, posts=(agent_record.Post((), f"Your cart: 1\n\n{self.ANY}", "", from_log=True),))
+            return run
+        self.refused_until_a(make, self.NOT_OPEN, which_open=False, beside=("the state differs",))
+
+    def test_the_reason_is_the_servers(self):
+        self.assertIn(f'_WHICH_OPEN = "{WHICH_OPEN}"', (sheets.REPO / "falkor-chat/server/falkorchat/shop_turn.py").read_text("utf-8"))
 
 
 class ActionTests(TallyCase):

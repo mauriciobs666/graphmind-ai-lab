@@ -2978,7 +2978,8 @@ def test_the_policy_records_checks_and_replies(shop):
     assert shop.record.of("reply") == [{
         "replyId": shop.rows[-1]["msgId"], "facts": [page], "ownWords": "Ok.",
         "question": None, "alone": None, "orderQuestionOpen": False,
-        "addressQuestionOpen": False}]
+        "addressQuestionOpen": False,
+        "removalQuestionOpen": False}]
 
 
 @pytest.mark.parametrize(("address", "steps", "is_open"), [

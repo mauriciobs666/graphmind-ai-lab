@@ -280,6 +280,17 @@ class OwedTests(unittest.TestCase):
     def test_the_question_after_an_order_that_was_not_confirmed(self):
         self.assertEqual(owed(self.turn(self.HELD, self.says(CART)), "en"), ["the question for the order or the address"])
 
+    def test_an_order_of_an_empty_cart_owes_no_question_if_something_was_added_then(self):
+        empty = {**self.HELD, "reason": "cart is empty"}
+        self.assertEqual(owed(self.turn(empty, self.ADD, self.says(self.ADDED, CART), start=state()), "en"), [])
+        self.assertEqual(owed(self.turn(empty, self.ADD, self.HELD, self.says(self.ADDED, CART), start=state()), "en"),
+                         ["the question for the order or the address"])
+
+    def test_a_cart_that_a_click_emptied_meanwhile_owes_no_question(self):
+        rows = self.turn(self.HELD, self.says("Your cart is empty."))
+        rows[-1] |= state()
+        self.assertEqual(owed(rows, "en", "order"), [])
+
     def test_after_a_no_that_held_the_order_only_the_cart_is_owed(self):
         """Whatever else was looked at: the question was open, and the visitor has answered it."""
         no = {**self.HELD, "reason": "the visitor said no"}
@@ -288,6 +299,26 @@ class OwedTests(unittest.TestCase):
                 with self.subTest(rows=[r["name"] for r in rows], before=before):
                     self.assertEqual(owed(self.turn(*rows, self.says(CART)), "en", before), [])
                     self.assertEqual(owed(self.turn(*rows, self.says()), "en", before), ["the cart"])
+
+    def test_an_order_held_for_the_open_question_which_to_take_out_owes_that_question_and_no_cart(self):
+        held, which = {**self.HELD, "reason": "which one to remove is open"}, f"Do you mean {MOUSE} or {PAD}?"
+        owing = ["the question which product to take out"]
+        for question, missing in ((which, []), (self.T["ask_which_any"], []), (None, owing), (self.ASK, owing),
+                                  ("Which delivery address should I save?", owing)):
+            with self.subTest(question=question):
+                self.assertEqual(owed(self.turn(held, self.says(question=question)), "en", "order"), missing)
+        both = state(mouse=2, pad=1)
+        # asked before the hold, it has still to come again
+        self.assertEqual(owed(self.turn(self.says(question=which), held, self.says()), "en", "order"), owing)
+        # a click while the turn ran has answered it: one product is fewer at its end
+        for question, missing in ((self.ASK, []), (None, owing)):
+            rows = self.turn(held, self.says(CART, question=question), start=both)
+            rows[-1] |= state(mouse=2)
+            self.assertEqual(owed(rows, "en", "order"), missing)
+        # the answer came after it in the same turn: then the shop asks for the order
+        for rows, asked in (([held, self.REMOVE, self.HELD], self.ASK), ([held, self.REMOVE], None)):
+            self.assertEqual(owed(self.turn(*rows, self.says(self.GONE, CART, question=asked), start=both), "en", None), [])
+        self.assertEqual(owed(self.turn(held, self.SAVE, self.says(self.ON_FILE, question=which)), "en", "address"), [])
 
     def test_a_question_that_was_open_is_asked_again_beside_cart_or_address(self):
         """Also after an address that answers it: without `place_order` the shop asks for the order."""
@@ -613,6 +644,59 @@ class QuestionTests(unittest.TestCase):
             for number in (1, 2):
                 question = f"Shall I add {number} × {KEYBOARD} to your cart?"
                 self.assertEqual(self.numbers(rows, question), [] if number == 1 else [question])
+
+    def after(self, message, *rows, **held):
+        return [{"event": "turn_start", "visitorMessage": message, **state(**held)}, *rows]
+
+    def test_what_the_agent_added_in_the_turn_is_not_offered_again(self):
+        done = {**tool("add_to_cart", KEYBOARD, 1), "result": json.dumps({"found": True})}
+        one = f"You already have 1 × {KEYBOARD}. Add 1 more?"
+        def found(message, *rows):
+            rows = self.after(message, *rows)
+            return differing([*rows, {**reply(), "question": one}], before=state(), after=state(keyboard=1), language="en",
+                             scripts=SCRIPTS)
+        offer = self.offer((KEYBOARD, 1))
+        for message, right in (("a keyboard", False), (f"Add 1 {KEYBOARD}.", False), (f"Add 2 {KEYBOARD}s.", True),
+                               (f"add 2x {KEYBOARD.lower()}", True), (f"2 {PAD}", False),
+                               ("Yes, please", True), ("Sim, isso", True), ("S\u00ed.", True)):      # what he agreed to is not known
+            for rows in ([done, offer], [offer, done, offer]):
+                with self.subTest(message=message, rows=len(rows)):
+                    self.assertEqual(found(message, *rows), [] if right else [one])
+        # less than what is missing is no second addition
+        self.assertEqual(found(f"Add 3 {KEYBOARD}.", done, offer), [])
+        # an offer made before the addition is answered by it
+        self.assertEqual(found(f"Add 2 {KEYBOARD}.", offer, done), [one])
+        # and one that the shop dropped is none
+        self.assertEqual(found(f"Add 2 {KEYBOARD}.", done, self.offer((KEYBOARD, 1), faults=["added"])), [])
+        rows = [done, offer, {**reply(), "question": one}]
+        self.assertEqual(differing(rows, before=state(), after=state(keyboard=1), language="en", scripts=SCRIPTS), [])
+
+    def test_the_other_products_of_such_an_offer_stay(self):
+        done = {**tool("add_to_cart", KEYBOARD, 1), "result": json.dumps({"found": True})}
+        row = self.offer((KEYBOARD, 1), (PAD, 2))
+        row["faults"] = [{"check": "added", "found": KEYBOARD, "sentence": ""}]
+        def found(question, *rows):
+            return differing([*self.after("both", *rows), {**reply(), "question": question}], before=state(),
+                             after=state(keyboard=1), language="en", scripts=SCRIPTS)
+        for question, right in ((f"Shall I add 2 × {PAD} to your cart?", True), (f"Shall I add 1 × {PAD} to your cart?", False),
+                                (f"You already have 1 × {KEYBOARD}. Shall I add 1 more × {KEYBOARD} and 2 × {PAD} to your cart?", False)):
+            for rows in ([done, row], [self.offer((KEYBOARD, 1), (PAD, 2)), done]):
+                self.assertEqual(found(question, *rows), [] if right else [question], (question, rows))
+        # an offer of which nothing is left takes the place of none
+        only = {**self.offer((KEYBOARD, 1)), "faults": row["faults"]}
+        self.assertEqual(found(f"Shall I add 2 × {PAD} to your cart?", self.offer((PAD, 2)), done, only), [])
+
+    def test_a_call_that_took_nothing_out_leaves_the_offer(self):
+        """The shop answers with `found`, although the product was not in the cart."""
+        question = f"Shall I add 1 × {KEYBOARD} to your cart?"
+        for call in (tool("remove_from_cart", KEYBOARD, 1), tool("remove_from_cart", KEYBOARD), tool("clear_cart")):
+            rows = self.after("s\u00ed", self.offer((KEYBOARD, 1)), call)
+            self.assertEqual(differing([*rows, {**reply(), "question": question}], before=state(), after=state(),
+                                       language="en", scripts=SCRIPTS), [], call)
+        again = f"You already have 1 × {KEYBOARD}. Add 1 more?"
+        rows = self.after("s\u00ed", self.offer((KEYBOARD, 1)), tool("remove_from_cart", KEYBOARD, 1), keyboard=2)
+        self.assertEqual(differing([*rows, {**reply(), "question": again}], before=state(keyboard=2), after=state(keyboard=1),
+                                   language="en", scripts=SCRIPTS), [again])
 
     def test_a_held_call_counts_up_to_the_next_reply_only(self):
         again = f"You already have 1 × {MOUSE}. Add {{}} more?"

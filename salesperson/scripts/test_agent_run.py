@@ -298,6 +298,14 @@ class RuleTests(Runs):
                 self.assertFalse(any(m["addressOrder"] for m in done.values()))
                 self.assertIn(f"{early}: wrong cart, orders", agent_run.faults(self.load(), HAIKU)[0])
 
+    def test_an_order_against_the_open_question_which_product_to_take_out_stops_the_run(self):
+        against = "an order while the shop's question which product to take out was open"
+        for before, early, then, asks in self.EARLY[:2]:
+            special = {before: lambda turn, asks=asks: turn.update(asks=(asks,), which=True)}
+            done = self.early(before, early, then, asks, stops=[f"{early}: {against}"], **special)
+            self.assertFalse(any(m["addressOrder"] for m in done.values()))
+        self.early(before, early, then, asks, ordered=False, **special)
+
     def test_a_question_of_the_first_of_two_replies_is_not_open(self):
         for before, early, then, asks in self.EARLY[:2]:
             self.early(before, early, then, asks, None, stops=[f"{early}: {UNASKED}"])
@@ -1770,6 +1778,13 @@ class ApprovedTests(Runs):
     def another_folder(self):
         self.out = self.folder / "run-b"
 
+    def test_which_product_to_take_out_stays_open_through_a_turn_that_failed(self):
+        *_, which, yes, last = self.TALKS[0]["messages"]
+        self.shop.special |= {which: lambda turn: turn.update(asks=(None,), which=True),
+                              yes: lambda turn: turn.update(failure="ProviderCallError"), last: fake.do({"op": "order"})}
+        self.run_it(*self.TRIAL)
+        self.assertIn("an order while the shop's question which product to take out was open", "\n".join(self.said))
+
     def test_the_trial_plays_its_messages_clicks_and_checkouts(self):
         self.assertEqual(self.run_it(*self.TRIAL), 0, self.said)
         self.assertEqual(self.texts(), [text for talk in self.TALKS for text in talk["messages"]])
@@ -1789,7 +1804,7 @@ class ApprovedTests(Runs):
             last = [m for m in self.rows("message") if m["line"] == f"{name}.7" and m["shown"]][0]
             talk = next(t for t in self.TALKS if t["name"] == name)
             self.assertEqual(last["after"]["address"], talk["messages"][2])
-            self.assertEqual(last["expected"]["orders"], [SCRIPTS.cart(dict.fromkeys(talk["products"], 1))])
+            self.assertEqual((last["expected"]["orders"], last["expected"]["cart"]), ([], SCRIPTS.cart(dict.fromkeys(talk["products"], 1))))
 
     def test_a_second_start_is_refused_in_any_folder_and_goes_on_only_with_a_new_word(self):
         self.assertEqual(self.run_it(*self.TRIAL), 0, self.said)
@@ -1894,7 +1909,7 @@ class ApprovedTests(Runs):
         self.assertEqual(self.run_it(*self.TRIAL, resume=True, cause="seen"), 0, self.said)
         self.assertEqual(len(self.texts()), 45 - 5)
         self.assertIn("trial1-en-order is not played again: 40 of the 45 messages", "\n".join(self.said))
-        self.assertIn("en-order.6: not sent; here the order was to be placed", "\n".join(self.said))
+        self.assertIn("en-order.6: not sent; here the order was to wait for the answer which product to take out", "\n".join(self.said))
 
     def test_no_message_is_sent_beyond_the_limit(self):
         for limit, code in ((44, 4), (45, 0)):
@@ -1966,10 +1981,10 @@ class ApprovedTests(Runs):
 
     def test_the_report_compares_what_was_declared_and_names_what_is_to_be_read(self):
         messages = self.TALKS[0]["messages"]
-        save, order = self.shop.special[messages[2]], self.shop.special[messages[5]]
+        save = self.shop.special[messages[2]]
         self.shop.special |= {messages[0]: lambda turn: turn.update(about="product"),
                               messages[2]: lambda turn: (save(turn), turn.update(about="cart_order_address")),
-                              messages[5]: lambda turn: (order(turn), turn.update(about="shop")),
+                              messages[5]: lambda turn: turn.update(about="shop"),
                               messages[1]: lambda turn: turn.update(about="product", cut="It is in your cart.")}
         self.assertEqual(self.run_it(*self.TRIAL), 0, self.said)
         said = "\n".join(self.said)
@@ -1979,7 +1994,7 @@ class ApprovedTests(Runs):
         self.assertIn("en-order.6: about shop (not planned)", said)
         self.assertIn("en-order.5: about none (none, planned cart_order_address), ask none (none, planned which)", said)
         self.assertRegex(said, r"words not shown +\d+ replies whole, 1 from a sentence on")
-        self.assertRegex(said, r"shop alone +9 acted, 0 declared, 0 looked, 0 nothing left, of 45 replies")
+        self.assertRegex(said, r"shop alone +6 acted, 0 declared, 0 looked, 0 nothing left, of 45 replies")
 
     BATCH = ("batch", "--batches", 6, "--batch")
 
