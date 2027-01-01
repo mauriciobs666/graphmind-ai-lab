@@ -134,3 +134,4 @@ None.
 2026-12-31 — Batch 1 of the new run had one wrong cart change (a yes answered with the same question): how to go on? → Correct it and the offer to add more of what was just added, then all six batches again from zero (AC-18).
 2026-12-31 — May the paid total cross the US$5 stop, and up to what? → Yes, up to US$6.
 2026-12-31 — Should the program itself hold an order while "which item should I remove?" is unanswered? → Yes (FR-13, AC-18).
+2026-12-31 — The order was held once for the unanswered removal question; the visitor ignores it again, presses checkout, sees the whole cart and says yes: place the order or first say the removal is unanswered? → Place the order (FR-13, AC-18).
