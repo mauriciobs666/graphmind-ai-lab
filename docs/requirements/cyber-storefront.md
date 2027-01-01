@@ -136,3 +136,4 @@ None.
 2026-12-31 — Should the program itself hold an order while "which item should I remove?" is unanswered? → Yes (FR-13, AC-18).
 2026-12-31 — The order was held once for the unanswered removal question; the visitor ignores it again, presses checkout, sees the whole cart and says yes: place the order or first say the removal is unanswered? → Place the order (FR-13, AC-18).
 2027-01-01 — If the paid total needs to pass the US$6 stop (replaying one batch), is the extra cost approved? → Yes; taken as up to US$6.50 (overturns the US$6 of 2026-12-31).
+2027-01-01 — May the paid total go further? → Yes, even if it reaches US$10; taken as a stop of US$10 in total (overturns the US$6.50 of 2027-01-01).
