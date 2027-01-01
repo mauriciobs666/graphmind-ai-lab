@@ -4,13 +4,15 @@
 
 **Verdict on the free part: no blocking defect.** Everything a visitor can do on the pages works in all three languages, on a PC screen and on a phone screen. Two small defects are open (D2, D3); D1, D4 and D5 are fixed. With 50 visitors at once the shop kept answering and mixed nobody up. Not decided yet: how Claude Haiku answers, how long it takes with 50 visitors, the look compared with the demo, and the removal of the demo.
 
-Run on commit `994ea265` on 2026-12-31 for all that the shop's last changes touch; the rest on earlier commits of 2026-12-30 and 31, see below: page built and server started from the same clone, real database (`ws:u8-three`, before that `ws:u8-two` and `ws:u8-main`), Chromium. Only the model was a stand-in, a script that calls the shop's tools as told; no paid call was made. So the replies about cart, order and address are the shop's real ones, and nothing here says how well Haiku talks. Plan: `docs/test-plans/cyber-storefront.md` §9.
+Run on commit `0d0ec3af` on 2027-01-01 for all that the program's last change touches, but the 50 visitors; the rest on earlier commits of 2026-12-30 and 31, see below: page and server of the same source, real database (`ws:u8-four`, before that `u8-three`, `u8-two` and `u8-main`), Chromium. Only the model was a stand-in, a script that calls the shop's tools as told; no paid call was made. So the replies about cart, order and address are the shop's real ones, and nothing here says how well Haiku talks. Plan: `docs/test-plans/cyber-storefront.md` §9.
 
-**Which commit a result comes from.** All of them hold for `994ea265`.
+**Which commit a result comes from.** All but the 50 visitors hold for `0d0ec3af`.
 
-| Run on | Results | Why they hold for `994ea265` |
+| Run on | Results | Why they hold for `0d0ec3af` |
 |---|---|---|
-| `994ea265` | the shop's questions, saying no, sentences of the agent, the whole way with order, "Cancel order" and reset (6 runs), totals above $150, a click after the summary, errors and lost connections, `live-shop.spec.ts`, 50 visitors | — |
+| `0d0ec3af` | "ask first", a yes to an offer, the shop's questions, saying no, sentences of the agent, the whole way with order, "Cancel order" and reset (English and Spanish at 1440x900, Portuguese at 390x844), totals above $150, a click after the summary, errors and lost connections, `live-shop.spec.ts` | — |
+| `994ea265` | the whole way in the other three combinations | the page did not change since, and the program's change was tried in all six by the other chats |
+| `994ea265` | 50 visitors | not claimed: to be repeated when the computer is quiet |
 | `9c8bcb85` | "Send" and Enter in the chat (D1, D5), the notes at 15 and 45 s | on the page only the list of the shop's sentences (`shopFacts.ts`) changed since; the server's waiting times did not |
 | `9439584c` | every page in three languages and two sizes, the presenter page, D4 | no page, style, text, photo or catalogue file changed since |
 | `ed28e669` | photos looked at, database against catalogue | neither changed since |
@@ -37,7 +39,7 @@ CPG: considered, not relevant — the shop was tested from outside.
 | AC-10 | pass | every page and the presenter page | — |
 | AC-11 | pass | 15 photos looked at, each of its kind, 1500 x 1000, each with source and licence. The laptop stand is an upright holder, while its text describes a folding one that lifts the laptop; brand names are readable on several | the stakeholder may want to look (U9) |
 | AC-12 | pass | no sideways scrolling, no stretched photo on 10 addresses, 6 runs | — |
-| AC-13 | pass, for the shop | the agent speaks first, in the page's language, which can still be changed; the order holds the same products. A click after the summary, then "yes": not ordered, the new total is shown and asked about. A clear no: see "Saying no" below. With the shop's "which one?" unanswered, see "Ask first" below | with Haiku (TP-208) |
+| AC-13 | pass, for the shop | the agent speaks first, in the page's language, which can still be changed; the order holds the same products. A click after the summary, then "yes": not ordered, the new total is shown and asked about. A clear no: see "Saying no" below. With the shop's "which one?" unanswered, the order is held once, see "Ask first" below | with Haiku (TP-208) |
 | AC-14 | pass, for the shop | cart page, chat, receipt and order page show one total: $15 shipping below $150, free above | returns and warranty answers (U6) |
 | AC-15 | pass, for the shop | see "50 visitors at once" below | waiting times with Haiku (TP-209) |
 | AC-16 | pass, for the shop | replies about cart, order and address hold only the shop's text | the agent (U6) |
@@ -64,13 +66,35 @@ CPG: considered, not relevant — the shop was tested from outside.
 
 Nothing was added before the answer, and each message got one reply. Products with prices, the agent's words and the shop's question stand in paragraphs of their own. The cart of 9 products and 17 items was then ordered for $789.83, free shipping.
 
-**Ask first.** The stakeholder decided on 2026-12-30: with "which item should I remove?" unanswered, checkout and a yes, the shop asks about the removal first. The program does not see to that: when the stand-in model called for the order at once, it was placed with both products ($64.98), 6 of 6. So it rests on the agent alone (U6), unlike a clear no, which the program blocks.
+**Ask first,** 6 runs, two products in the cart, an address on file, and a stand-in model that calls for the order at every yes:
+
+| The visitor | Seen |
+|---|---|
+| "Take one of them out.", checkout, "Yes, please do it." | asked which; then held: the same question again, no order, cart unchanged |
+| then checkout and the same yes | ordered with both, $64.98 |
+| the same, with the page reloaded after the question and again before the yes, and the server restarted after the checkout | held all the same |
+| names the product after the hold, checkout, yes | it is taken out; ordered, $34.99 |
+| "Leave it, just order." | ordered at once, both |
+| takes it out by a click, checkout, yes | ordered, $34.99 |
+| takes one out by a click while the yes is being answered, before or after the agent calls for the order | no order; the new cart is shown and asked about; yes: ordered, $44.99 |
+| "No, not yet." | no order, cart, no question; a later "Place my order." shows the cart and asks |
+
+The reply that holds the order is only "Do you mean Wireless Mouse Pro or Gaming Mouse Pad XL?". It does not say that this is about taking out, or that nothing was ordered yet.
+
+**A yes to the shop's offer,** 6 runs:
+
+| The agent, after the yes | Seen |
+|---|---|
+| offers the same again, one product, or two after "Yes, both." | goes back to the agent unseen; added once with the right numbers, not asked again |
+| insists on the offer | asked again, nothing added; the next yes, after a restart of the server, adds it once |
+| adds a product and offers it in the same turn | not offered; with another product, only that one is |
+| adds 1 where the visitor wrote 2, and offers 1 more | "You already have 1 × Portable SSD 1TB. Add 1 more?" |
 
 **Saying no,** 3 languages: checkout, then "No, not yet.", with the stand-in model calling for the order all the same. No order was placed, the cart stayed and was shown, and nothing was asked, with and without a saved address. A later "Place my order." asked again and the yes ordered, once. "No problem, go ahead." is not taken for a no.
 
 **Sentences of the agent:** "The shop does not sell toasters, so I can't add one to your cart." is shown as its first half, and an answer on returning "my order" is shown whole, 3 languages.
 
-**50 visitors at once,** two runs one after the other, 3 s for each call of the stand-in model, 16 answers at a time:
+**50 visitors at once** (on `994ea265`), two runs one after the other, 3 s for each call of the stand-in model, 16 answers at a time:
 
 | | Browse, click, chat, check out, order (`visitors.py`) | before, on `ed28e669` | Chat, 5 messages each (`load_demo.py`) | before, on `ed28e669` |
 |---|---|---|---|---|
@@ -104,20 +128,21 @@ Nothing was added before the answer, and each message got one reply. Products wi
 | Item | Result | Evidence |
 |---|---|---|
 | TP-201 | pass | `run2/walk.log`, `run/graph.json` |
-| TP-202 | pass | in `run4/`: `q-*.log`, `flow-*.log`, `free.log`, `stale.log`; `run2/presenter.json` |
-| TP-203 | pass, free part | `run2/walk.log` (lines "same as English"), `run4/errors.log` |
+| TP-202 | pass | in `run5/`: `w-*.log` (ask first, a yes to an offer), `q-*.log`, `flow-*.log`, `free.log`, `stale.log`; `run4/flow-*.log`; `run2/presenter.json` |
+| TP-203 | pass, free part | `run2/walk.log` (lines "same as English"), `run5/errors.log` |
 | TP-204 | pass | `shots/photos.png` |
 | TP-205 | pass | `run3/silent.log` |
-| TP-206 | pass | in `run4/`: `load-visitors-1820.json`, `load-demo-1820.json`, `load-vmstat.log`; before: `run/load-*-2108.json`, `run/load-crossed.json`; scripts `load/run4.sh`, `load/visitors.py` |
-| Saying no, sentences of the agent | pass | `run4/refuse.log` |
+| TP-206 | pass on `994ea265`, to be repeated | in `run4/`: `load-visitors-1820.json`, `load-demo-1820.json`, `load-vmstat.log`; before: `run/load-*-2108.json`, `run/load-crossed.json`; scripts `load/run4.sh`, `load/visitors.py` |
+| Saying no, sentences of the agent | pass | `run5/refuse.log` |
 | Repair of D1, D4 and D5 | pass | `tiles.mjs`; in `run3/`: `d5-a.log`, `d5-b.log`, `d5slow.log`, `enter.log`, `enter2.log`, `silent.log`, `reload.log` |
-| `tests/e2e/live-shop.spec.ts` | 30 of 30 on the real server | `run4/pw-live.log` |
+| `tests/e2e/live-shop.spec.ts` | 30 of 30 on the real server | `run5/pw-live.log` |
 | TP-207 to TP-210 | open | — |
 
-The logs are in `run4/` (`994ea265`), `run3/` (`9c8bcb85`), `run2/` (`9439584c`) and `run/` (`ed28e669`), the screenshots in `shots4/`, `shots2/` and `shots/`, the scripts in `two/`. All under `/home/mauricio/.local/state/graphmind-ai-lab/cyber-storefront-build/scratch/u8/`. The three "FAIL" in `reload.log` are the script's own: it counted the messages without the greeting. The one "FAIL" in `walk.log` is the spotlight photo, cut to a square with the camera whole.
+The logs are in `run5/` (`0d0ec3af`), `run4/` (`994ea265`), `run3/` (`9c8bcb85`), `run2/` (`9439584c`) and `run/` (`ed28e669`), the screenshots in `shots5/`, `shots4/`, `shots2/` and `shots/`, the scripts in `two/`. All under `/home/mauricio/.local/state/graphmind-ai-lab/cyber-storefront-build/scratch/u8/`. The three "FAIL" in `reload.log` are the script's own: it counted the messages without the greeting. The one "FAIL" in `walk.log` is the spotlight photo, cut to a square with the camera whole.
 
 ## Not covered
 
+- A restart of the server in the middle of an answer, and a wish to take something out in words that the program does not know (a known limit, `docs/plans/cyber-storefront.md` §3.2).
 - Real phones, Safari, Firefox and screen readers: only Chromium, with a simulated phone.
 - Errors of the server itself on the pages, beyond a busy agent, a lost connection and a newer order: the units' own tests have them.
 
