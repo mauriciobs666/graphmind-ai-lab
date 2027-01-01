@@ -217,3 +217,21 @@
 {"evid":"ac2e73fa1bf24522","ts":1798744184937540930,"ev":"new","id":"GAL-I02-K0112","type":"K","parent":"GAL-I02","home":"model-bench","slug":"older-version-ranking-top","title":"A ranking of one older version: top model and power sentence (owner question)"}
 {"evid":"e34912ecd76a4dcf","ts":1798746105459873201,"ev":"new","id":"GAL-I01-D0006-T01","type":"T","parent":"GAL-I01-D0006","home":"repo","slug":"second-device-check","title":"Check from a second device that the database cannot be reached"}
 {"evid":"96df0abc182c4f91","ts":1798810727217321974,"ev":"new","id":"GAL-F0085","type":"F","parent":null,"home":"dashboard","slug":"dashboard-cpu-peaks","title":"Dashboard periodic CPU peaks"}
+{"evid":"62b2b29a46f541a7","ts":1798831489972874830,"ev":"new","id":"GAL-I01-D0017","type":"D","parent":"GAL-I01","home":"falkor-chat","slug":"shop-removes-item-on-cheapest-question","title":"The agent removes a product when asked which one is cheapest"}
+{"evid":"01c6cc294a454324","ts":1798831490067312473,"ev":"new","id":"GAL-I01-D0018","type":"D","parent":"GAL-I01","home":"falkor-chat","slug":"shop-answer-to-question-not-acted-on","title":"A visitor's answer to a question of the shop can end with nothing done"}
+{"evid":"5a6a802ec3534f26","ts":1798831490161420208,"ev":"new","id":"GAL-I02-K0113","type":"K","parent":"GAL-I02","home":"falkor-chat","slug":"shop-asks-before-adding-often","title":"The shop asks for a second yes on most requests to add"}
+{"evid":"02b345448c52454c","ts":1798831490254902945,"ev":"new","id":"GAL-I01-D0019","type":"D","parent":"GAL-I01","home":"falkor-chat","slug":"shop-removal-question-unclear","title":"The question which product to take out does not say what it holds"}
+{"evid":"acd3402847e54f1a","ts":1798831490348570449,"ev":"new","id":"GAL-I01-D0020","type":"D","parent":"GAL-I01","home":"falkor-chat","slug":"shop-replies-that-do-not-fit","title":"Some replies do not fit what the visitor asked"}
+{"evid":"9030e109918c4e0d","ts":1798831490439422743,"ev":"new","id":"GAL-I01-D0021","type":"D","parent":"GAL-I01","home":"falkor-chat","slug":"shop-page-small-faults","title":"Reset during a slow answer, unnamed conversation and order-line order on the shop pages"}
+{"evid":"94cb3555fefb4758","ts":1798831490532891652,"ev":"new","id":"GAL-I01-D0022","type":"D","parent":"GAL-I01","home":"falkor-chat","slug":"shop-agent-add-no-upper-limit","title":"The agent's add has no upper limit and a huge cart slows the reply checks"}
+{"evid":"bafd18aa1992441b","ts":1798831490644367219,"ev":"new","id":"GAL-I01-D0023","type":"D","parent":"GAL-I01","home":"falkor-chat","slug":"shop-sentence-checks-wrong-verdicts","title":"The shop's sentence checks reject right sentences and leave an untrue remainder"}
+{"evid":"2885379a07ab4333","ts":1798831490741462974,"ev":"new","id":"GAL-I02-K0114","type":"K","parent":"GAL-I02","home":"falkor-chat","slug":"shop-test-tool-gaps","title":"Small gaps in the shop's load, rehearsal and reading tools"}
+{"evid":"49ba291371d846f7","ts":1798831520881311337,"ev":"link","rel":"concerns","from":"GAL-I01-D0017","to":"GAL-F0081","op":"set"}
+{"evid":"2170f93814d748f0","ts":1798831520973797210,"ev":"link","rel":"concerns","from":"GAL-I01-D0018","to":"GAL-F0081","op":"set"}
+{"evid":"811b01b53f2d4c1e","ts":1798831521064658441,"ev":"link","rel":"concerns","from":"GAL-I02-K0113","to":"GAL-F0081","op":"set"}
+{"evid":"8fc5b81871f1498f","ts":1798831521173291805,"ev":"link","rel":"concerns","from":"GAL-I01-D0019","to":"GAL-F0081","op":"set"}
+{"evid":"ae033c1d0438493c","ts":1798831521310751171,"ev":"link","rel":"concerns","from":"GAL-I01-D0020","to":"GAL-F0081","op":"set"}
+{"evid":"4cc5ed8516b54554","ts":1798831521431749608,"ev":"link","rel":"concerns","from":"GAL-I01-D0021","to":"GAL-F0081","op":"set"}
+{"evid":"dca3476cc05548c9","ts":1798831521585950946,"ev":"link","rel":"concerns","from":"GAL-I01-D0022","to":"GAL-F0081","op":"set"}
+{"evid":"05f76bb78c6f4365","ts":1798831521799263283,"ev":"link","rel":"concerns","from":"GAL-I01-D0023","to":"GAL-F0081","op":"set"}
+{"evid":"f21d07c8ac6c4631","ts":1798831521983578819,"ev":"link","rel":"concerns","from":"GAL-I02-K0114","to":"GAL-F0081","op":"set"}

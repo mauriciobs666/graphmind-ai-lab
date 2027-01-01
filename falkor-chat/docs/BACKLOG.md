@@ -1012,6 +1012,166 @@ passes. The plan's optional run of the test before the change is skipped if no c
   term) should not flood the shortlist — both belong in `test_repository.py` plus a
   `test_queries.sh` addition per the plan's own "every new Cypher shape raises the baseline" rule.
 
+Filed from the Cyber storefront build (`GAL-F0081`), highest priority first (`GAL-I01-D0017` to
+`GAL-I02-K0114`). A change to the shop agent's prompt, checks, tools or model needs a new full paid run
+before the measured result holds again.
+
+### GAL-I01-D0017 — The shop: the agent removes a product when asked which one is cheapest
+
+- **Status:** 🔵 proposed — filed 2027-01-01 from `docs/test-reports/cyber-storefront-report.md` (defects 7 and 10)
+- **Priority:** high
+- **Depends on:** none
+- **Touches:** `falkor-chat/server/falkorchat/proof_defs.py`, `falkor-chat/server/falkorchat/shop_turn.py`
+
+Asked in Portuguese which product in the cart is the cheapest, the agent removes a product, and the
+dearest one; the reply says "Removed: …" and an order placed afterwards goes without it. Seen once in the
+216 conversations of the measured run, which is once in its 18 long chats that ask this. The same question
+otherwise gets the whole cart with its prices and no product name. Any change to the shop agent's prompt,
+checks, tools or model voids that run's result, which only a new paid run restores.
+
+- **Done when:** a question about the cart changes nothing in it, and "which is the cheapest in my cart?" is answered with the product's name, in English, Portuguese and Spanish.
+- **Owner:** `architect`, then `coder`.
+
+### GAL-I01-D0018 — The shop: a visitor's answer to a question of the shop can end with nothing done
+
+- **Status:** 🔵 proposed — filed 2027-01-01 from `docs/test-reports/cyber-storefront-report.md` (defect 5) and `docs/reviews/cyber-storefront-impl.md` (AP-1, AP-5, TB-5)
+- **Priority:** high
+- **Depends on:** none
+- **Touches:** `falkor-chat/server/falkorchat/shop_turn.py`, `falkor-chat/server/falkorchat/shop_refusals.py`
+
+- After a "yes" to an offer the agent can offer or announce the same again instead of adding. The shop
+  sends such a message back once in a turn, and only if the agent marks it as an offer; a second repeat
+  reaches the visitor with nothing added.
+- A partial answer counts as an answer for every product that the question names: after "Shall I add
+  …, … and …?", "only the hub" leaves the agent free to add the others.
+- An addition that the shop holds back to ask about is lost without a word if the same turn also calls
+  for the order, while the text given to the agent says that the shop will ask.
+- Common phone ways of saying no to the order question are not recognised and stay with the agent:
+  "No thx", "No 😊", "dont", "i dont want it", "não, deixa", "déjalo".
+
+- **Done when:** each of the four has a test: the agreed product is added or the visitor is told that it was not, only the products the answer picks can be added, a held addition is asked about or reported, and the listed phrases hold the order.
+- **Owner:** `tdd-engineer`.
+
+### GAL-I02-K0113 — The shop asks for a second yes on most requests to add
+
+- **Status:** 🔵 proposed — filed 2027-01-01 from `docs/test-reports/cyber-storefront-report.md` (beside the limits) and `docs/plans/cyber-storefront-coordination.md` (F6)
+- **Priority:** high
+- **Depends on:** none
+- **Touches:** `falkor-chat/server/falkorchat/proof_defs.py`, `falkor-chat/server/falkorchat/shop_turn.py`, `falkor-chat/server/falkorchat/shop_replies.py`
+
+In the measured run 161 of 270 requests to add something (60%) got "Shall I add …?" or "Add … more?"
+and needed a second "yes": English 68 of 90, Portuguese 45 of 90, Spanish 48 of 90. The rules count no
+fault for it; a demo audience notices it. The order has a similar doubled step: the shop says "I will
+place the order once I have it" about the address, and after receiving it asks "Shall I place this
+order?". An order without the visitor's agreement stays impossible. How seldom the shop should ask is
+the stakeholder's decision.
+
+- **Done when:** the stakeholder has decided when the shop asks before adding; the share of requests that need a second "yes" is measured against that decision without more wrong cart changes; and the address question promises no order that still needs a "yes".
+- **Owner:** `tico` (decision), then `architect`.
+
+### GAL-I01-D0019 — The shop: the question which product to take out does not say what it holds
+
+- **Status:** 🔵 proposed — filed 2027-01-01 from `docs/test-reports/cyber-storefront-acceptance-report.md` and `docs/reviews/cyber-storefront-impl.md` (CY-13, CY-14)
+- **Priority:** medium
+- **Depends on:** none
+- **Touches:** `falkor-chat/server/falkorchat/shop_turn.py`, `falkor-chat/server/falkorchat/shop_replies.py`, `falkor-chat/server/tests/test_shop_alone.py`
+
+- An order held for an unanswered "which one should I remove?" is answered only with "Do you mean … or
+  …?". It does not say that this is about removing, or that nothing is ordered yet.
+- The visitor removes one of the two by a click and then adds one of them in chat: the answered question
+  comes back and holds the next order once. The cart is compared only after the addition, which has
+  filled the gap; `_open_which` does not compare it at the turn's start.
+- No test holds that adding another product leaves the question open, or that a later word for removing
+  turns a repeated question into a wish.
+
+- **Done when:** the reply that holds an order says that nothing was ordered and what the question is about, in the three languages; the click-then-add sequence asks nothing; and the two missing tests exist.
+- **Owner:** `tdd-engineer`.
+
+### GAL-I01-D0020 — The shop: some replies do not fit what the visitor asked
+
+- **Status:** 🔵 proposed — filed 2027-01-01 from `docs/test-reports/cyber-storefront-report.md` (defects 3, 4, 8 and 9)
+- **Priority:** medium
+- **Depends on:** none
+- **Touches:** `falkor-chat/server/falkorchat/proof_defs.py`, `falkor-chat/server/falkorchat/shop_turn.py`
+
+- A closing question that does not fit: "Which product do you mean?" after a greeting or a complete
+  list, "Which address should I save?" after a question on delivery days, an offer to add after a
+  question about a product. A "yes" to "Add 1 more?" there would add one that nobody asked for.
+- A lead-in ends with a colon and nothing follows ("Here they are:" below the list it means).
+- "What was the very first thing I asked you?" gets the cart.
+
+- **Done when:** replays of these cases show no closing question that offers or asks what the visitor did not raise, no reply ending on a bare lead-in, and an honest answer to the question about the first message.
+- **Owner:** `architect`, then `coder`.
+
+### GAL-I01-D0021 — The shop pages: reset during a slow answer, unnamed conversation, order-line order
+
+- **Status:** 🔵 proposed — filed 2027-01-01 from `docs/plans/cyber-storefront-coordination.md` (F-1, F-2), `docs/reviews/cyber-storefront-impl.md` (the message id and `visit`, AP-6) and the acceptance report (D3)
+- **Priority:** medium
+- **Depends on:** none
+- **Touches:** `salesperson/src/api/endpoints.ts`, `salesperson/src/chat/shopFacts.ts`, `falkor-chat/server/falkorchat/storefront_api.py`, `falkor-chat/server/falkorchat/storefront.py`
+
+- "Reset my session" while the model is silent: the page gives up after 20 s and the server waits up to
+  30 s. Early in the silence nothing is reset; later the page says "could not confirm" and the reset
+  still comes, removing what was added in between.
+- An order lists its products in another order than the cart did. Amounts are right.
+- `POST /shop/api/messages` carries no `visit` and no message id. A message sent just as another tab
+  resets the session lands in the new conversation, and the page cannot repeat a lost one safely.
+- The page takes some sentences of the agent ("How many of each would you like?") for the shop's, which
+  only changes the note shown below a failed turn.
+
+- **Done when:** the page and the server agree on whether a reset happened; receipt and order page list products as the cart did; a message from before a reset is refused and a repeated one is stored once; the note below a failed turn is right for the quoted sentences.
+- **Owner:** `frontend-engineer` (pages), `coder` (server).
+
+### GAL-I01-D0022 — The shop: the agent's add has no upper limit and a huge cart slows the reply checks
+
+- **Status:** 🔵 proposed — filed 2027-01-01 from `docs/reviews/cyber-storefront-impl.md` (RG-5)
+- **Priority:** low for the demo, high before strangers use the shop
+- **Depends on:** none
+- **Touches:** `falkor-chat/server/falkorchat/tools.py`, `falkor-chat/server/falkorchat/shop_checks.py`
+
+A click adds at most 20; `add_to_cart`, the agent's tool, takes any positive quantity. The amount check
+builds a set of every multiple up to the quantity in the cart, so with 3,000,000 of one product each
+checked sentence takes seconds and hundreds of megabytes, and a larger number can exhaust the machine.
+
+- **Done when:** the chat cannot put more of a product in the cart than the page allows, or a stated higher limit, and a check over the largest allowed cart costs about what it costs for a small one.
+- **Owner:** `coder`.
+
+### GAL-I01-D0023 — The shop's sentence checks reject right sentences and leave an untrue remainder
+
+- **Status:** 🔵 proposed — filed 2027-01-01 from `docs/reviews/cyber-storefront-impl.md` (RG-6 to RG-10) and `docs/plans/cyber-storefront-coordination.md`
+- **Priority:** low
+- **Depends on:** none
+- **Touches:** `falkor-chat/server/falkorchat/shop_checks.py`
+
+Rejected although right: the former fee ("You no longer pay the $15 for shipping"), "over $150" said of
+a total above it, "two cameras and the mouse", a suggested list with quantities and no heading, and
+"$2000" for a visitor's "até 2 mil". After a cut comparison a sentence such as "It costs less than the
+mouse." can stay with nothing to refer to. The checks are known to miss their limits in both directions
+(report, "The automatic checks miss their limits"); this item covers only these cases.
+
+- **Done when:** the quoted sentences are tests that pass, and no cut leaves a sentence that begins by referring to the one removed.
+- **Owner:** `tdd-engineer`.
+
+### GAL-I02-K0114 — The shop: small gaps in the load, rehearsal and reading tools
+
+- **Status:** 🔵 proposed — filed 2027-01-01 from the acceptance report (D2), `docs/reviews/cyber-storefront-impl.md` (TB-6) and `docs/plans/cyber-storefront-coordination.md`
+- **Priority:** low
+- **Depends on:** none
+- **Touches:** `salesperson/scripts/load_demo.py`, `salesperson/scripts/dry_run.py`, `salesperson/scripts/agent_run.py`, `salesperson/scripts/facts_blocks.py`, `salesperson/scripts/paid_run.py`
+
+- `load_demo.py` clicks nothing and detects mixed-up visitors only by name. The script that does both,
+  `visitors.py`, is only in the build's work folder, not in the repository.
+- `dry_run.py` reads every result starting "Not sent." as a request to rewrite; when the agent then acts
+  instead of writing, rehearsal case 45 reports a difference.
+- `agent_run.py` counts a sentence shortened at its end as cut "from a sentence on".
+- `owed` in `facts_blocks.py` reports a missing question after a clear "no" when the agent only looked at
+  the cart, although the shop rightly asks nothing.
+- By a reviewer's reading, not reproduced for this item: the paid runner stops on a right order after
+  order held, checkout button, a turn without reply and "yes".
+
+- **Done when:** each point is fixed with a test, or dropped with a reason.
+- **Owner:** `coder`.
+
 ## Deferred — M2.5 hardening track
 
 Auth + real-time. Not on the M5 path; no scheduled start.
