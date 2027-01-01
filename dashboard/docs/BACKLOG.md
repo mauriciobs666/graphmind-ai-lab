@@ -91,3 +91,17 @@ Let the owner mark a service as expected down so it renders as a muted row, not 
 
 A view-only page beside Initiatives with the same hosted-spending figures as `llm-gateway/bin/spend`; an unreadable record
 shows a notice, not zero (`docs/requirements/simple-hosted-key.md` FR-16, AC-14; `docs/plans/simple-hosted-key.md` §4, U11).
+
+### GAL-F0085 — Dashboard periodic CPU peaks
+
+- **Status:** 🔵 proposed
+- **Depends on:** none
+- **Priority:** low
+- **Touches:** `dashboard/dashboard/checks/probe_mcp.py`, `dashboard/dashboard/scheduler.py`, `dashboard/dashboard/config.py`
+
+Check in detail why the dashboard causes periodic CPU peaks on the host, and whether to reduce them. Observed 2027-01-01 in a
+45 s per-process sample on a 4-core host (other work was running): bursts about every 15 s (`DASHBOARD_CYCLE_S` default), each
+3-4 s long, total CPU from about 30% to about 90%. Seen in a burst: the dashboard's Python process, a new `cypher-mcp`
+container (`docker run` and `python server.py` startup) and `git`. The user reported a period of about 10 s; the page's 10 s
+poll was not measured. Options to weigh: a longer `DASHBOARD_CYCLE_S` (at most 32 with the default timeout), running the
+`cypher-mcp` probe less often than the other checks, cheaper `git` reads.

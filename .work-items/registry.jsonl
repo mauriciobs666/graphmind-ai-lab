@@ -216,3 +216,4 @@
 {"evid":"9b9dc97b554d4abb","ts":1798744184834687243,"ev":"new","id":"GAL-I01-D0016","type":"D","parent":"GAL-I01","home":"model-bench","slug":"mixed-content-power-n","title":"rank: the single-comparison power line can take its item count from other content"}
 {"evid":"ac2e73fa1bf24522","ts":1798744184937540930,"ev":"new","id":"GAL-I02-K0112","type":"K","parent":"GAL-I02","home":"model-bench","slug":"older-version-ranking-top","title":"A ranking of one older version: top model and power sentence (owner question)"}
 {"evid":"e34912ecd76a4dcf","ts":1798746105459873201,"ev":"new","id":"GAL-I01-D0006-T01","type":"T","parent":"GAL-I01-D0006","home":"repo","slug":"second-device-check","title":"Check from a second device that the database cannot be reached"}
+{"evid":"96df0abc182c4f91","ts":1798810727217321974,"ev":"new","id":"GAL-F0085","type":"F","parent":null,"home":"dashboard","slug":"dashboard-cpu-peaks","title":"Dashboard periodic CPU peaks"}
