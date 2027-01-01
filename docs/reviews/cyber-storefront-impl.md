@@ -3583,3 +3583,132 @@ CPG: considered, not relevant — `cpg_falkorchat` has no build marker and count
 **Growth-stops check:** passed; both places in the plan are replaced in place.
 
 *Runs,* copy of the working files, `127.0.0.1:6398`, one process: `test_shop_alone` and `test_shop_replies` 670 passed, `test_shop_turn` 634, `test_facts_blocks` and `test_dry_run` 88. The developer's 10 mutants of the server are red in his log (read, not repeated). *Not run:* the full suite, the rehearsal, a browser, a model. Work files: `scratch/opt-c/asknum-rev/` (`tree2/falkor-chat/server/tests/test_nr_probe.py`, `claims.log`, `fuzz2.log`, `fuzz2b.log`).
+
+## The clear yes, the offer just added, the order hold
+
+**Date:** 2026-12-31 · **Reviewed:** the uncommitted change of `falkor-chat/server`, `salesperson` and `docs/plans/cyber-storefront.md` against `872440c9` (`shop_turn.py` SHA-256 `86cd811e9ba7…`, `shop_refusals.py` `e65de30b183c…`, `facts_blocks.py` `07ac1c7b1d97…`), the three orders (`docs/reviews/cyber-storefront-unanswered-yes-rca.md` option (b), the offer just added, the decision "Ask first").
+
+**Verdict: needs changes.** The clear yes and the dropped offer do what was ordered; one crash must go (CY-4). The order hold works in the sequence it was built for, but ordinary sequences still place the order with the question unanswered (CY-1 to CY-3). CY-1 to CY-4 should be closed before the freeze; CY-5 is the stakeholder's.
+
+CPG: considered, not relevant — `cpg_falkorchat` has no build marker and counts as stale; grep, reading and runs used instead.
+
+All cases were run with the real services and a scripted model. Cart: a mouse and a pad; "asked which" is "Do you mean Wireless Mouse Pro or Gaming Mouse Pad XL?". They show what the program lets through if the agent calls `place_order`, not how often an agent does.
+
+### Major
+
+- **CY-1 — The hold is lost when he looks at his cart or a turn fails** (run; `_question`, `_open_which`).
+  (a) "Take one of them out." → asked which → "What is in my cart?" → the cart without the question → checkout → "yes" → **order placed with both**. Plan §3.2 says "While it is open, a look at the cart repeats it"; that holds only if the question for the order was open as well. Looking before choosing is what a visitor does.
+  (b) The same if his message in between got no answer (failed turn): `_open_which` stops at it. Here the tools disagree: `removal_before` still says open (run), so the runner would stop the paid run and the tally would ask for A or O.
+  *Fix (run):* in `_question`, before the question for the order, return `("which", which)` after `view_cart` or `get_profile` unless the message is a clear no to an open order; in `_open_which`, pass over messages of the visitor without an answer. Both sequences then hold.
+- **CY-2 — Ordinary ways to ask for a removal are not known, above all in Spanish** (run; `_TAKE_OUT`). Missed: "Quítame uno", "Sácame uno de ellos", "Bórrame uno", "¿Puedes quitarlo?", "Puedes sacarlo"; "Take one of the smart home hubs out" (more than four words between), "Take the 27-inch 4K monitor out" (hyphen); "I don't want the mouse", "No quiero el mouse", "Não quero o mouse", "I want one less". After each the shop asks which, `removalQuestionOpen` is false, and the yes after checkout orders. The record then says "not open", so **no reading tool can see it**. The developer's known limit (3) is the same, but wider than "I only need two of these" suggests.
+  *Fix (not run):* do not rest on the verb alone. The agent has just asked "which" about products that are all in the cart; only a message that clearly adds or asks for information should be exempt. Or extend the list by the endings -me/-lo/-la/-los/-las/-melo on stem and infinitive, and any text up to the end of the sentence between "take" and "out". Test with a generated table, verb × ending × object × language, not with single sentences. The implementer should choose: the first way holds more orders without need, at one extra question each.
+- **CY-3 — An answer that keeps one product counts as "leave all in"** (run; `leaves_all_in`). After asked which and checkout, "Keep the mouse", "Forget the pad", "never mind that, take the pad" and "All of them" lift the hold; if the agent calls `place_order`, both products are ordered at once. "Keep the mouse" means: take the pad out. "Deja el pad" and "deixa o mouse" are read the same way. It needs a mistake of the agent, but the hold exists for that, and the result is an order he did not agree to.
+  *Fix (run for the first three):* the message leaves all in only if it names none of the products of the question. "All of them", "todos", "tudo" alone stay unclear: count them only beside a word for keeping or ordering (not run).
+- **CY-4 — A product named twice in an offer breaks the turn off** (run; new with this change; `_declare`). The agent adds 2 hubs, then offers `[hub 1, hub 2, pad 1]`: `ValueError: too many values to unpack`. The hub is dropped as just added, so `_wrong_numbers` no longer looks at it, but `numbers` is still built from all of `given`. The visitor sees cart and change, the pad is not offered, and the turn counts as failed. Without another product in the offer it goes well. *Fix (run):* build `numbers` from `products` only.
+
+### Question for the stakeholder
+
+- **CY-5 — The second yes after the checkout button orders, with the question unanswered** (run; the developer's test `test_the_same_question_holds_only_one_order` wants it so).
+  - In the chat: yes → asked which again → yes → **cart, address, "Shall I place this order?"** → yes → order. In the spirit of "Ask first": asked twice, then the full cart shown.
+  - With the button: yes → asked which again → checkout → cart and the question for the order → yes → **order at once**. He sees the cart here too, but it is word for word the situation that he decided on, a second time. Nothing says that both products stay in.
+  - *Without a circle:* after one held order, the next question for the order, also that of `POST /checkout`, says it: "You have not said which product to take out. Shall I place this order with everything in the cart?" A yes to that answers both questions, so nothing has to be held again. It costs one text in three languages, the same in `facts_blocks.py`, and the state "held once" kept with the reply.
+  - **Recommendation:** ask him whether the second yes may order as it is. If yes, one line in the decision log; if no, the sentence above. Related: after any other message that is answered ("Is delivery fast?") the question is closed, and checkout and yes order (run; plan §3.2 says so). He should know this when he answers.
+
+### Minor
+
+- **CY-6 — "Which one?" that the shop did not get as `ask` holds nothing** (run). The agent writes "Which one do you mean?" in its own words; or its question has a wrong name twice and the shop puts "Do you mean … or …?" in its place. Both leave the field false, and the order goes through. In the second case the question is the shop's own. *Fix (not run):* let `_asks_which_to_remove` also see the replaced question; name the first case as a known limit in §3.2.
+- **CY-7 — A click while the turn runs gives an empty answer** (run). Order held, then he takes the pad out by click before the reply: "I could not answer that. Could you ask it another way?". *Fix (run):* if an order was held for the question and it is answered by then, show the cart and ask for the order.
+- **CY-8 — The clear-yes list** (run). *Too wide:* "That's it." can mean "nothing more"; with an agent that offers again, the push tells it to add. Take it out. "Yes, but …" and every number, product or question are refused rightly. *Too narrow, harmless:* "Yes, both", "Sim, os dois", "Sí, los dos", "Vale", "Perfeito", "Sí, agrega", "Yes, I do" are missed, and the agent decides as before. For a question about two products "both" in three languages is worth adding.
+- **CY-9 — Words that hold without need** (run). "Me tira uma dúvida: …" is everyday Portuguese for "a quick question" and counts as a removal; "Neither, order it", "Nenhum, pode finalizar", "Ninguno, confirma" and "No, order it" do not count as leaving all in. Each costs one or two more questions, no wrong order. *Fix:* except "tirar … dúvida", and add neither / none / nenhum / ninguno to `_LEAVES_ALL`.
+- **CY-10 — The trial still expects the order** (read; the developer's point 1, confirmed). `shop_alone_trial.json` messages 6 and 7, plan §5.3 row 7 ("the order, and that the order page cancels it": there is none now), and the result table ("in 6 and 12 the order placed"). Row 6 alone was changed, so the plan contradicts itself. The free dry run plays this file. *Fix:* 6 holds, 7 says that there is no order yet.
+- **CY-11 — What no test holds** (my mutants, run; all survive):
+  - server: the push is not sent after an order in the same turn; a cleared product may be offered again; an order in the turn closes the question; "asked again" only for products of the open question; a question asked earlier in the same turn is remembered; "You already have …" is understood in Portuguese and Spanish (both wordings); a question naming a product with none in the cart; the question, not the order, after a saved address alone; the stop at an unanswered message (CY-1 b);
+  - tools: a turn without a reply, and a lost turn, in `load_turns` and in the runner; several products of which only one is fewer, in `removal_before`; an offer below what is missing, in `may_offer`; the asked-again question must come after the hold, in `owed`.
+  *Fix:* one test each. The language ones matter most: all tests of "more" are in English, and the case that started this was Spanish.
+
+### Answers
+
+- **a.** *Double or wrong addition:* none found; after the push an equal second call is refused by the executor, and nothing is added by the program. *Lost question:* only after an addition without a number in his message ("two hubs", added 1, offers 1): he sees the cart, as planned. *Endless circle:* none; one push per turn, one hold per question. *Order without agreement:* CY-1 to CY-3, CY-5. *Empty reply:* CY-4, CY-7. Yes twice, yes after a click, two products, a wrong price in the same turn, no address, a removal by click: right. A restart loses nothing, because the question is stored with the reply (every turn in these tests starts from the graph alone).
+- **b.** CY-5. **c.** CY-8.
+- **d. Reading tools.** In 5,100 random turns (two seeds; my own run of the developer's generator) no false alarm, and all 3,568 altered questions are reported. Older records: all fields, what an A is about and "unasked order" of the 909 turns of c4 to c6 are equal with the old and the new code. *Missed:* whatever the program does not record as open (CY-2, CY-6); by design the tools trust its field, so a reader has to see it in the chat. *False alarm:* CY-1 (b), and "keep it all, just order" (the developer's point 2, confirmed). None of the 391 different messages of c4 to c6 that order something is read as leaving all in, so the second cannot come from the script as it was. The judges' `reasons.jsonl`: all five mutants of it are red. One reason of its own among copies passes; the note says that only the transcript shows this.
+- **The developer's evidence.** His *replay* shows the first two corrections, each on its recorded case, and that no recorded order is lost. It says **nothing about the hold**: in the 909 turns no wish for a removal was ever answered with "which one?" (counted). Nor can it show that the agent obeys the push, because it plays recorded calls. His *random turns* hold the order against the program's own field, so a question that the program failed to record is invisible. They have no failed turn, no click during a turn, no product twice in an offer and only three removal sentences; hence CY-1 to CY-4 and CY-7 were not found.
+- **e. Texts and plan.** The two new texts to the agent carry no product name and no phrase of the scripts (four words or more in common: only "out of the cart"). Growth-stops check: passed, all additions are new facts; two sentences are not true (CY-1, CY-10).
+
+### What is solid
+
+The push acts only on a whole clear yes, never after a click or another question, leaves the one rewrite free and is told what is left of a yes to several. Keeping the offer when what he asked for is only partly in works with numbers in the message and after a yes. The clear no still goes first.
+
+*Runs,* copies of the working files, `127.0.0.1:6397` and `6398`: `test_shop_alone`, `test_shop_refusals`, `test_shop_turn` 1,905 passed, and the same with my fixes of CY-1, CY-3, CY-4 and CY-7. That suite has no assertion on these cases; the proof is my probe before and after. 13 server mutants (the last seven against `test_shop_alone` only) and 15 of the tools. For a few minutes two of my own test processes ran on 6397 together; everything they touched was thrown away and run again alone. *Only read:* the developer's full suite (13,184) and his mutants. *Not run:* the full suite, the dry run, a browser, a model. Work files: `scratch/opt-c/review-yes/` (`test_rev_probe.py`, `p1.log` before, `p3.log` after, `fixes.diff`, `mut*.log`, `fuzz*.log`).
+
+### The clear yes, the offer just added, the order hold, Pass 2 — the fixes, 2026-12-31
+
+**Reviewed:** the uncommitted working files against those of the first pass (`shop_turn.py` SHA-256 `483655870a87…`, `shop_refusals.py` `9f0f0bab28dd…`, `facts_blocks.py` `074674a1e087…`, `agent_record.py` `ebe5c2bdf9b3…`, `agent_run.py` `399004b7c38c…`).
+
+**Verdict: needs changes,** for one new fault with a one-line fix (CY-12). CY-1 to CY-4 are closed.
+
+CPG: considered, not relevant — `cpg_falkorchat` has no build marker and counts as stale; reading and runs used instead.
+
+**New, major**
+
+- **CY-12 — After an addition the shop asks "Do you mean … or …?" once more, and that question holds nothing** (run; the new branch in `_question` against `_asks_which_to_remove`). The branch asks whenever the cart is shown and no product became fewer. An addition shows the cart and makes none fewer, while the other function calls the question closed as soon as one of its products was changed.
+  - *He never wanted a removal:* "I want three of that one" → asked which → "the pad" → "Added 2 × pad … **Do you mean Wireless Mouse Pro or Gaming Mouse Pad XL?**" The same after "Make it three", "Quero três desse", "Dame otro", "I need more of these", "Aumenta para 3", none of which `wants_more` knows. He has just answered.
+  - *He did want one:* "Take one out" → asked which → "Add another pad" → added, asked which → checkout → "yes" → **order placed** with the question just asked. The record says "not open", so runner and tally are silent.
+  *Fix (run):* in that branch also require `state.changed.isdisjoint(state.open_which.quantities)`. Then neither case asks again, and what is asked is also recorded as open. `test_shop_alone` and `test_shop_refusals` pass with it (1,388), but have no assertion on this: add both sequences, and as a rule for the tests "a reply of the shop that asks this again either held the order or has `removalQuestionOpen`".
+
+**First pass**
+
+- **CY-1: fixed.** Look, address and failed turn keep the question, and the runner agrees. **An order can always be reached:** after any number of looks, checkout → yes (held, asked again) → checkout → yes orders, or in the chat "order" → "order" → yes. That is one round more than without the question, never two. If he names the product, leaves all in, or takes one out by click, there is no extra round.
+- **CY-2: fixed.** All wishes of the first pass hold, and so do "Ya me sobra uno" and "I only need one of these" if the agent declares the message as about the cart. See below.
+- **CY-3: fixed,** "All of them" included. **CY-4: fixed.** **CY-7: fixed,** also with an empty cart and without an address.
+- **CY-5: with the stakeholder,** unchanged. **CY-6: fixed** for the shop's own question in place of a faulty one; the agent's own words are named as a known limit.
+- **CY-8: fixed.** "Both" counts only for an offer of exactly two; "Not both", "both?", "No, both", "Yes, both, 2 each", "Sim, os dois, mas preto" are no yes. **CY-9: fixed.** **CY-10: fixed** in the trial file and in both places of §5.3.
+- **CY-11: fixed.** Of 7 new mutants of mine in the new code 6 are red. `which_due` kept after a post survives; it is harmless, because only an order held again could follow (read).
+
+**The declaration as the basis (CY-2)**
+
+- *In the records:* of 909 turns, 6 asked "which one?", all with an empty cart and none declared as about the cart. So no recorded order would be held, but the records also do not show how the agent declares a removal. That stays unmeasured until the next run.
+- *Declared as about the cart, but only a question:* "Is the one in my cart wireless?" → asked which → "the mouse" → answered: closed, the order goes through. If the agent looks at the cart for the answer, the shop asks "which one?" again, and the next order is held once. Cost: one useless question and one round; no order is lost. The plan names this limit.
+- *Declared as `product`, `shop` or nothing:* the word list decides. "I only need one of these" then goes through, as the plan says. The same if one of the named products is not in the cart.
+- *New words that hold without need:* "Não quero o frete", "No necesito la garantía", "I don't need the address", "remove my address" count as a removal. They matter only if the agent then asks "which one?" about products in the cart; one extra round. Not worth a change.
+
+**The two clauses removed as dead code:** right. After a post in the same turn `_agreed` refuses every order (run: the shop shows the cart and asks). After a yes to an offer no summary is valid, so no order can come before the push (read). After an order, "which one?" in the same turn finds none of the ordered products in the cart and stays closed (run).
+
+**Reading tools**
+
+- *After a hold* the question counts as open until the shop asks for the order, the cart changes, or another reply follows; then the cart with the question for the order is right, and an order without it is called wrong. This is what the program does. The second yes after the button is not flagged, which fits CY-5 as built; **if the stakeholder decides otherwise, this rule changes too.**
+- *`removal question open:`* asks for A or O, for a placed order, and for a record that does not say it itself. It is the only way to catch CY-12 or CY-6, and depends on a reader who sees it in the chat.
+- *"Keep it all, just order":* the runner still stops for it. The note says so, and no line of the script is such a message. Accepted.
+- *Older records:* all 909 turns of c4 to c6 are read as with the code before the change.
+- *Rare false alarm, not from this change:* an order is asked about or held, and a click empties the cart before the reply, with an older order on file: `owed` wants "the last order", the shop shows only the empty cart. Minor; 3 in 2,568 random turns that have such clicks on purpose. One more alarm there, about a receipt, I did not trace; the code that reads receipts is unchanged.
+
+**Growth-stops check:** passed; the three bullets in §3.2 and the rows in §5.3 are replaced in place, the added known limit is a new fact.
+
+*Runs,* copies of the working files, `127.0.0.1:6397`, one process: my probes of the first pass and 22 new cases; 2,568 random turns with my own generator, which judges by the texts and the graph and not by the program's field, with failed turns, clicks during a turn and doubled products: no crash, no order while the question stood, no empty answer, every held order had been asked about (one case flagged by my check was a click on a third product). It did not hit CY-12, which the probes found. 2,550 turns of the developer's generator: no false alarm, 1,837 of 1,837 altered questions reported. Tests of `agent_record`, `facts_blocks`, `dry_run`, `reading_judges`, the removal tests of `reading_tally` and the two of `agent_run` passed. *Not finished:* the whole of `test_reading_tally` (over my time limit). *Not run:* the full suites, the dry run, a model. Work files: `scratch/opt-c/review-yes/pass2/`.
+
+### The clear yes, the offer just added, the order hold, Pass 3 — CY-12, 2027-01-01
+
+**Reviewed:** only the fix of CY-12: `shop_turn.py` `1797c1a1a1a7…` against `483655870a87…`, its new tests in `test_shop_alone.py` (`0a6e17ad6add…`), and the two bullets of plan §3.2.
+
+**Verdict: approve with suggestions.** The version may be frozen. No order went through while the shop's question stood.
+
+CPG: considered, not relevant — `cpg_falkorchat` has no build marker and counts as stale; grep, reading and runs used instead.
+
+- **CY-12: fixed** (run, English, Portuguese, Spanish). Wanted more: the addition answers, nothing is asked again, checkout and one yes order. Wanted something out: asked again under the cart, recorded as open, the next order held once, the following one placed. The developer's way is better than the one proposed in Pass 2, which would have dropped the second visitor's wish.
+
+**New, minor**
+
+- **CY-13 — He takes one out himself, then adds: the answered question comes back** (run; `_open_which`, `_which_to_remove`; new with this fix). "Take one of them out." → asked which → he takes the pad out by click → "Add a pad after all" → added, **"Do you mean Wireless Mouse Pro or Gaming Mouse Pad XL?"**, and the next order is held once. The cart is compared only after the addition, which has filled the gap; before the fix any addition closed the question. No wrong order; one useless question and one round more. *Fix (run):* in `_open_which`, return `None` if the cart at the turn's start has fewer of a product of the question than stored. All nine sequences of my probe are then right, and `test_shop_alone` and `test_shop_refusals` pass (1,407) but have no assertion on this: add the sequence. The same with a click *during* the addition's turn stays; there the question is shown once and holds nothing.
+- **CY-14 — What no test holds** (my mutants, run). Red: a question stored without the mark counts as a wish; the record says "open" only for a wish. Survive: an addition of *another* product answers the question; a word for taking out in a later message, while the shop repeats the question, does not make it a wish; the mark passes to a question about other products. *Fix:* one test each for the first two; the third only costs a round.
+
+**Answers**
+
+- *Held twice, without end:* no. At most one hold per question, and the second order goes through in every ended sequence, also after four additions in a row. The question itself returns under each addition until he answers or orders; "Keep both, add another pad" does not stop it, because it names a product.
+- *An order with the wish unanswered:* two ways, both after the shop has stopped asking. (1) The wish has no listed word ("I only need one of these", "Ya me sobra uno") and he then adds one of the products. (2) After the addition the agent asks something of its own, such as an offer: that question takes the place. Both follow from §3.2 ("writes anything else and the shop does not ask it again"). The known limits should name (1), and the clause "does not drop that wish" needs "unless the agent asks something else".
+- *Variations, all right:* another product added (asked again and held, in both cases); two additions; out and back in one turn or over two; look before and after; no address; addition and order in one message; a turn that fails with or without the addition. A click that adds does not answer, also if he wanted more: one round more, as the plan says ("the agent added"). Out and back by click between two messages cannot be seen: one round more, as before.
+- *Restart:* the mark is stored with the reply and read from there in every turn (the first red mutant shows it). Not run with a second process.
+- *The record field:* true means that the next order is held, if the cart has no fewer by then and he does not leave all in. Runner and tally agreed with it in all sequences; for a click in the turn of the question they say "not known", as noted. Their rules need no change. `yes/field.md` ("What closes it") does not name the addition.
+- *Runner, not from this change* (my harness; the runner only read): order held → checkout button → a turn without any reply → "yes" → order. The program is right, the runner would stop, because it no longer knows that the button had asked.
+
+**Growth-stops check:** passed; the two bullets are rewritten in place, the mark is a new fact.
+
+*Runs,* copies, `127.0.0.1:6397`, one process: about 60 scripted sequences with the real recorder and the tools' reading; the Pass 2 probes for additions, looks, clicks and failed turns; 3,843 random turns of the developer's generator (three seeds) and 749 of mine: no order while the question stood, no crash, no empty answer; the flagged cases I read are CY-13, its variant during a turn, the runner's case above, and a question the agent asked again itself. `test_shop_alone` 758 passed; five mutants. *Not run:* the full suites, the tools' own tests, a model. Work files: `scratch/opt-c/review-yes/pass3/` (`fix-cy13.diff`, `r3.log`, `c1.log` before, `c2.log` after, `mut.log`).

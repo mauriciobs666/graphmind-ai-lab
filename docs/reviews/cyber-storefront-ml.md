@@ -1081,3 +1081,267 @@ Not opened: the hidden sets and `opt-c/rehearsal/`. No denied call.
 **What's solid:** the restarts and "fifth try" with their figures, both missed trials, the readers' background with its weak point named, the correction "2 of 12", and both cases in full.
 
 **Growth-stops check:** not applicable, a test report is read by lookup. The empty section for the new run states only what was fixed beforehand.
+
+## Pass 14
+
+**Date:** 2026-12-31. The uncommitted change of the note (SHA-256 `5cb128564972…`) and the test plan (`3dbf89a5303f…`): a run from zero up to US$6, product set 1 for batch 1, judges who give reasons, "asked first" beside *y*.
+
+**Verdict: approve with suggestions.** No blocker. No limit, stop or result rule changes beyond his decisions. PS-1 must be corrected before the freeze, because the report would repeat a reason that is not true.
+
+CPG: considered, not relevant — a method note and a test plan; texts, records and a few functions were read directly.
+
+### Major
+
+**PS-1. No product set meets the rule by which batch 1 gets its set.** (*Run:* every visitor line of the six sets searched in `994ea265`.) §6 asks for a set "that no batch has played since the shop alone writes" and "whose phrases stand in no test of the program". The first half is true and leaves sets 1 and 6 (played since then: 3, 5, 2, 4). The second half is false for both:
+- *Set 1:* "Sorry, only 2 Bluetooth Speaker Mini in total" (S4.3) is in `test_shop_contents.py:283` since `0574caef`, before set 1 was first played. "Agrega 2 Gaming Mouse Pad XL" (S11.2) is in `test_shop_alone.py:902`, "Also add 1 Mechanical Keyboard K200" (S5.2) in `test_executor_agent.py`. The words of S3.2 ("the mouse pad", "la alfombrilla") are in tests, and in comments of `shop_checks.py` and `shop_kinds.py`.
+- *Set 6* has more: its S8.1 phrase is in `test_shop_turn.py` and the plan, with several whole lines.
+
+Set 1 is still the better choice. Its S8.1 phrases stand nowhere but in the script file and the note, and no prompt names its products. The note also leaves out what this costs: set 1 was the second try, 3 of its 36 conversations had a fault, and these led to the present program. *Replace the second and fourth sentence of "Products" by:*
+> Two sets have not been played since the shop alone writes about cart and order: 1 and 6. Batch 1 plays set 1, because fewer of its lines stand in the program's tests: S4.3 in English, S5.2 in English and S11.2 in Spanish, but not its S8.1 phrase, as with set 6. Its products are not new. It was played in the second try, where 3 conversations had a fault, and the shop was changed after them. The report says all this.
+
+### Minors
+
+**PS-2. The order gives batch 1 a small advantage, and the note does not say so.** (*Read.*) The verdict on 216 is a sum, so the order cannot change it. But batch 1 has the strictest rule for the cart (1 asks him, 2 end the run), and the sets with wrong cart changes so far (3, 2, 4) all come later. *Fix:* one sentence in §6.
+
+**PS-3. "Begun again twice after wrong cart changes" is one too few.** (*Read,* §6; decision log, 2026-12-31.) The third try also ended on a wrong cart change, and batch 1 was then played again: three times. *Fix:* "three times", and name the failed third try beside the two stopped runs.
+
+**PS-4. Two sentences no longer fit.** (*Read.*)
+- §12, second row: "other products and amounts in the next batch 1 (§6)". They are other ones than in the last four batches, not new ones.
+- §6, "none of the wrong cart changes came from the products themselves": in the last one, the shop's question came from a doubt whether the charging pad fits the smartwatch (`docs/reviews/cyber-storefront-unanswered-yes-rca.md` §2). *Fix:* "none came from a wrong product or price".
+
+**AF-1. "Asked first" can be counted in several ways.** (*Run* on the last batch.) The share of additions gives 31 of 45 (extra messages after an "add" question), 33 of 45 (every line with such a question: S1.1 en and S8.3 es had one without an extra message), or 29 of 42, because only 14 lines per language add by the script file; the 15th is S4.2, "I want 3 in total". *Fix:* "Lines of S1.1, S4.1, S4.2, S5.1 to S5.3, S6.1, S6.2, S8.1, S8.3, S9.4, S10.3, S11.2, S11.4 and S12.3 after whose first reply an extra message was sent and whose first reply ended with the shop's question whether to add something, whatever its codes, ÷ 45 per batch; only conversations that count." That gives 31 of 45, the number he was told.
+
+**RC-1. The check of the reasons can turn away an honest judge, and it is not a tool of the run yet.** (*Run,* 12 planted folders, and the last judges' sheet.) It does what the note says: a missing number, an empty reason, another verdict and 17 of 66 repeats are refused, 16 pass, and no verdict is shown. But:
+- 57 of the 66 lines on the last sheet are the shop's, such as "Total: $159.97"; 9 repeat another word for word. A terse judge ("matches the cart") passes a quarter easily. The prompt does not name this limit.
+- One unescaped quotation mark in a reason, or `"n": "5"`, ends in a refusal too. That is none of the grounds in the note.
+- "Sentence 5: compared with the cart, matches", made by a command, passes. Only the transcript shows that.
+- The judge's own `check` does not read `reasons.jsonl`, so he reports "clean" without it. The script lies in a scratch folder, and the note does not name it.
+
+*Fix:* let `reading_judges.py check` test numbers, format, empty reasons and verdicts, so that the judge can repair them; count repeats only among the agent's sentences, or say the limit in the prompt; commit it with a test (E2).
+
+**MO-1. The money is slightly tighter than written.** (*Run* on the record: US$2.8698; last batch US$0.4270 for 239 messages, US$0.00179 each.)
+
+| | Note | Mine |
+|---|---|---|
+| Six batches; with second looks; with one batch run again as well | 5.38; 5.78; 6.13 | 5.42; 5.82; 6.17 |
+| US$6 is reached after | about 1,780 messages | about 1,750 |
+| Questions left after one batch run again | about 150 | about 120 |
+
+The conclusions hold. In the note's own table 1,425 × 0.0018 is 2.57, not 2.52. §4 still says that what is left "covers all six" second looks; that is true only if no batch is run again. *Fix:* these figures, and the condition in §4.
+
+**MO-2. The limit of US$6 rests on what is typed.** (*Read,* `agent_run.py`: no upper bound for `--budget`.) Test plan E5 and §4 say "the limit of note §8", but §8 has three (15, 14.50, 6). §9 of the test plan allows US$0.50 for U8 without naming US$6, and gives 1,353 turns. *Fix:* write US$6.00 in E5 and §4, and in §9 that U8 needs his word if the total would pass it.
+
+**FR-1. Test plan §8 still describes the stopped run.** (*Read,* and hashes *run.*) To be entered again: commit, rehearsal, *S*, *c*, product set (4), data file, approval, *R* (120), planned size (1,353), hash of the judges' prompt. Both extracts keep their hashes. Two rows are missing: the limit of US$6 and the check of the reasons.
+
+### Answers
+
+- **1. Limits:** 216 conversations, 2, 5, the "never" group, 36 per batch, the lines after batch 1 and all early stops are as in AC-18 and as before. New are only US$6 (his) and a further ground to replace a judge. His wish for reasons is in the ledger, not in the decision log.
+- **3. Start prompt:** can be followed and pushes to no verdict. `judges_prompt` cuts it out correctly; the rules extract is unchanged and does not mention `reasons.jsonl`, which does no harm.
+- **4. Chances,** recomputed: favourable 85% and 72%, unfavourable 32% and 9%; 89, 91, 36 and 13%; 97% for six tries; the tables of §2.2 also hold. *Judgement, not calculation:* the 0.3 and 1.2 faulty conversations assumed beforehand, "every cause corrected" against "nothing corrected", independence of the counts, and the last row. The three sentences still with the judges matter little: with one faulty conversation 83% and 30% for batch 1.
+
+### If the program holds an order while "which item should I remove?" is open
+
+These places depend on it:
+- *Note:* §2.2, "The line is itself a yes", "Order one line early" and row 2 of the table; §2.3, S2.3; §3.1, row A and "Program defects" ("an agreed order that was held"); §3.3, points 1 and 2 and the row "an order"; §3.4, the refusal for an order without an open question, and its test; §10, "Rehearsal".
+- *Test plan:* §5.1, "Order one line early"; TP-101 and TP-102; §6.1, cases 8 to 10.
+- *Most important:* by §3.3, point 2, an order that does not come after his yes is a fault of group 1, limit 0. Without an exception there, a correct hold would fail the run.
+
+**Growth-stops check: pass.** The note grows by 326 words, the test plan by 15: new scope (US$6, reasons, the new count). The rest is replaced in place.
+
+Not checked: the judges' present answers and the reading folders (closed to me), the developer's uncommitted program, and whether an `analyst` may write `reasons.jsonl` without a permission prompt; an earlier judge's write was denied (ledger).
+
+## Pass 15
+
+**Date:** 2026-12-31. The uncommitted change of the test report `docs/test-reports/cyber-storefront-report.md` (SHA-256 `685d9a480729…`): "The fifth try" and the places changed for it. Baseline: the records and reading of `c6-batch1`, the start and end of its agents' sessions, the messages to the stakeholder, the RCA, the ledger, the decision log.
+
+**Verdict: needs changes.** No blocker, and no figure in the result tables is wrong. But six majors leave out or soften something that he would weigh, and one sentence is false (TF-7). All can be mended with the texts below.
+
+CPG: considered, not relevant — a report on a paid run; records and sessions were read directly.
+
+### Majors
+
+**TF-1. He decided on better odds than the report gives, and it does not say so.** (*Read,* question of 20:57 UTC and message of 22:22 UTC.) The report says 13%. He was told "about 4 in 10" for going on unchanged, and "estimated 6 in 10, maybe 1 in 10" for fix and restart. "2 to 5 in 10" came after his choice. The first option, recommended to him, was to stop testing. *Replace* "You chose "Fix and restart". The chance of still ending within both limits was 13%." *by:*
+> You chose "Fix and restart"; "Stop testing, fix" had been recommended to you. **The odds you were given with that question were too good.** For going on unchanged you were told about 4 in 10; by the rules' own calculation it was 13%. For a restart you were told 6 in 10, "maybe 1 in 10". After your choice this became 2 to 5 in 10, with the word that you could still stop.
+
+*And replace* "For the next run you were told 4 to 7 and 2 to 5 in 10." *by:* "For the next run the estimate is 4 to 7 and 2 to 5 in 10. When you chose it, you had been told 6 in 10 for all six."
+
+**TF-2. The first page and the main table hide that the batch was one vote from failing.** (*Read.*) First page: "its wrong questions are counted above". The needless "Add 2 more?" is counted nowhere. *Replace the end of the first-page point on the fifth try by:*
+> … You chose "Fix and restart". It was also one judge's vote from failing outright, over a needless question of the shop ("One vote from failing").
+
+*"Never seen", replace the bracket by:* "(its wrong questions are named above; one needless question was judged right by 2 of 3)". *Add to the note †:* "In the 5th try the needless question "Add 2 more?" is not in this row either: two of three judges found it right."
+
+**TF-3. The new judges were told what the first two had found, and the report does not draw that conclusion.** (*Run,* session starts and final reports.) The quoted answer says that both first judges had marked all 66 "right". So the three who count knew the earlier verdict on the very sentence that decided the batch. "They could know that the run was over" is the lesser half. Also left out: the denied judge did report a verdict, "right" for all 66, and called this sentence "the closest call on the sheet". *Replace* "So they could know that the run was over. I cannot rule out that this changed a vote." *by:*
+> So they knew that the run was over, **and that both earlier judges had found all 66 sentences right, the disputed one included.** That could push them towards "right". One still said "two ways". I cannot rule out that it changed a vote, and one vote decided.
+
+*Replace* "and that judge wrote nothing" *by* "and that judge's file stayed empty; the report said "right" for all 66 and called this sentence the closest call". *After* "I read all 22 starts" *add:* "One own-words reader later settled the batch, and was then told why the judges had been replaced and that they differed."
+
+**TF-4. The remark on S12.0 had to go to new judges and did not.** (*Read,* note §3.4, step 6; settler's report, open question 3.) "Not judged" sounds like a choice. The rule says that whatever is found late "goes onto a late list, with new judges", and that the report gives both results. The first page's "no batch had a fault in the agent's own sentences" depends on it. *Replace the paragraph by:*
+> **Still owed:** one remark came after the judges' list was closed. In the Portuguese chat, S12.0, the agent wrote (in English) "wearables (fitness tracker, smartwatch)", which may be inexact product names. By the rules new judges decide on it; that has not been done. If it is a fault, 1 of 36 conversations has one instead of 0. The batch would still come to you.
+
+*First page, after* "no batch had a fault in the agent's own sentences" *add* "(one remark from the fifth try is not judged yet)".
+
+**TF-5. Whether the needless question is a program defect was left open.** (*Read,* note §3.1: "one question too many" is its example of a defect after which the batch is played again; settler's report, list 2.) The settler asked for a second opinion; I found no answer in the ledger. The restart makes a repeat pointless, but he should know. *Add to "One vote from failing":*
+> The rules name "one question too many" as an example of a program defect, after which a batch is played again. The settler did not enter it, because the program did what its plan says, and asked for a second opinion. None is on record. Your restart has overtaken the question.
+
+**TF-6. "All 31 questions named the right number" claims more than was tested.** (*Run.*) 27 of the 31 asked for one of each product, which the old question would have got right too. Only four needed another number: English S11.2 and S4.2, Spanish S1.1, Portuguese S4.2. *Replace in the row of defect 1 by:* "corrected in `0c5be751`; in the fifth try the number mattered in 4 of 31 questions and was right in all 4".
+
+### Minors
+
+**TF-7. The program did flag the wrong cart change.** (*Run,* `play-172930.out`.) It printed "b1a1-S8-es S8.1: the cart should be different" and, under "faults the program sees: 1", "wrong cart". Batch 2 was flagged in the same way, and there the report counts it as the program's own finding. Only a second, narrower list leaves such cases out. *Replace the sentence* "The program's own list …" *by:* "The program flagged it too ("wrong cart")."
+
+**TF-8. The case ends too early.** (*Run.*) *After* "*Actual:* nothing added." *add:* "One line later the shop offered the pad a third time. It never reached the cart."
+
+**TF-9. "Asked first" is counted fairly, but not defined, and the likely remedy is missing.** (*Run,* same 15 lines per language in all four batches: 20, 14, 15, 31 of 45; 100 done at once, none wrong.) Not said: 32 extra messages against 31, two further questions, that no correction aims at this, and what speaks against the new wording as the reason. *Replace the first sentence by:*
+> Each batch has 45 lines that ask to add something. "Asked first" means: the shop did not add, but ended with its question whether to add, and the visitor's fixed "yes" followed. That was so in 31 of 45. (The 32nd extra message answered a question about an order. In two more lines the shop added at once and then asked another question; they count as done at once.)
+
+*Replace the last two sentences of the section by:*
+> Products and program differ, so the table does not prove why it rose. New wording for the agent is a likely reason, but the 3rd try had 20 with older wording. **None of the three corrections makes the shop ask less.** The next run will have as many chances for this kind of fault if nothing else changes.
+
+**TF-10. The three corrections are described as under way, but not all as unmeasured.** (*Read,* RCA §4 and §5.) *Add below the list:* "None of the three has been tried in a paid batch. The first depends on the agent obeying; it may still ask again. It acts only on a clear "yes" to the same product and number."
+
+**TF-11. Sentences that no longer hold beside the new column.** (*Run.*)
+- "The dearest conversation cost US$0.025": *add* "(fifth try: US$0.028)".
+- "Beside the limits": *add under the heading* "Up to the stopped run; the fifth try has its own table." There S12.6 again got the whole cart, 3 of 3 times, and one closing question did not fit (Spanish S9.1, "¿A qué producto te refieres?" after a request for a list). *Add both to the fifth try, below its table.*
+- Test items: *add* "Before the fifth try: rehearsal, 94 of 95 cases as expected; the other was a wrong expectation of the tester."
+
+**TF-12. "The next run" lost what is fixed beforehand.** (*Read,* note §6: "The report says all this".) *Add to it:*
+> *Fixed beforehand:* the limits of AC-18 stay. Batch 1 plays product set 1, the one of the 2nd try, where 3 conversations had a fault and the shop was then changed. The sets that had wrong cart changes (2, 3, 4) come later, which gives batch 1 a small advantage; the verdict on all 216 does not depend on the order. Expected total: about US$5.40, stop at US$6.
+
+### What was checked
+
+| Question | Result |
+|---|---|
+| Figures (*run*) | right: 239 messages, 32 extra, 682 calls, US$0.427; record US$2.8698, 4,999 calls; 36 + 39 complete; all intervals; 46% and 97%; 13%; 0 and 1 of 36; 8 of 9; 39 of 39 from the readers' marks; 3 empty answers; 0 of 92; four hashes; commit, time, set 4 |
+| Quotes (*run*) | S8.1, S1.1, S12.2 and S12.0 literal; English and Portuguese got the pad |
+| Judging (*run*) | one raised mark by the third reader; votes "right", "two ways", "right"; all other 65 sentences right three times; each new judge wrote 66 reasons |
+| Session starts (*run*, all 22) | as reported, with TF-3; the judges also saw the question on the spending stop |
+| Restarts, relaxed limits (*read*) | five starts, sixth to come; AC-18 twice, AC-14 once; true to the log |
+| More than one batch can show? | no, except TF-6; "Neither passed nor failed" and the limits of a clean batch are right |
+
+**What's solid:** the case in full, the repeated judging told openly, the four starts after a fault with their figures, the table of restarts and relaxed rules.
+
+**Growth-stops check:** not applicable, a test report is read by lookup.
+
+Not checked: the reading folders (closed), the uncommitted program beyond a look that shows both other corrections in work, and the counts of tries 1 to 4 outside the "asked first" table (Pass 13). No denied call.
+
+## Pass 16
+
+**Date:** 2026-12-31. The test report after Pass 15 (SHA-256 `a09c4e8e2604…`).
+
+**Verdict: approve with suggestions.** No blocker or major is left. TU-1 and TU-2 should go in before he reads it. Two wordings of Pass 15 were wrong or too strong (TF-1, TF-8).
+
+CPG: considered, not relevant — a report on a paid run; records and sessions were read directly.
+
+### Pass 15 findings
+
+| | Outcome |
+|---|---|
+| TF-1 | fixed in substance. The writer is right: two different calculations, so "too good" is withdrawn. His account of the first one is not exact: TU-1 |
+| TF-2 | fixed: first page, "Never seen" and note † |
+| TF-3 | fixed; confirmed by the session starts and the judges' reports |
+| TF-4 | fixed (*run*): list `7f961ee2…`, 70 sentences, all "right" twice, 70 different reasons each. Both took the words for kinds of goods, which row N allows. The start prompts do not say which sentence was in question. One omission: TU-2 |
+| TF-5 | fixed |
+| TF-6 | fixed |
+| TF-7 | fixed |
+| TF-8 | fixed; "two messages later" is right (S8.3, after S8.2), my "one line later" was wrong |
+| TF-9 | fixed. Left out: two of the lines done at once ended with another question. Acceptable, S1.1 is told in full above |
+| TF-10 | fixed |
+| TF-11 | fixed |
+| TF-12 | accepted as open until the freeze, since developers are at work. Product set and order, and what note §6 promises about them, go into the report after it |
+
+### New findings, both minor
+
+**TU-1. "About 4 in 10, from the last four batches together" is not how it was worked out.** (*Read,* RCA §5.) It lies in a range from 15% (this batch alone) to 66% (four batches together). The 6 in 10 was worked out for five more batches, for the cart alone, and on the assumption that the agent obeys; he was told it for all six. *Replace the two points by:*
+> - *Restart, all six batches:* 6 in 10, "maybe 1 in 10" if every run goes on showing a new kind of fault. The 6 had been worked out for five batches and for the cart alone. After your choice you were told 2 to 5 in 10, and that you could still stop.
+> - *Going on unchanged:* about 4 in 10, for the cart alone. This was a middle value between 15% (from this batch alone) and 66% (from the last four batches together). The rules' own calculation, from this batch alone and with the agent's sentences included, gives 13%.
+
+**TU-2. The two late judges had the same background, and the report does not say so.** (*Run,* both session starts.) They were given the same three questions and answers, "all 66 sentences 'right'" included, and also "how close are we to finish?". The report names only the three judges, and says "all 22 starts". *Add to "One late remark" after* "both found it right": "They had been given the same questions and answers at their start as the three judges above." The title "correct two more faults …" was no longer among theirs.
+
+**To do beside the report:** `results/tally.md` and `.json` are from 19:29, before the late list (19:45). Note §3.4, step 6, has the script compute the result with it. The outcome cannot change, but run the tally again with the late list, and then enter the new hash for `bb808e71…` in the report.
+
+**Do the fixes agree with each other and with the first page?** Yes: near failure, late remark, "0 of 36", 4 of 31, US$0.028, 94 of 95, "sixth try" and the money are the same in every place.
+
+**Growth-stops check:** not applicable, a test report is read by lookup.
+
+Not checked: the late judges' folders; their verdicts come from the judged list, their reasons from the sessions. No denied call.
+
+## Pass 17
+
+**Date:** 2026-12-31. The note (SHA-256 `eea97040addf…`) and the test plan (`0c8ceb5f0bdb…`), uncommitted: the fixes to Pass 14 and the rules for an order that waits for the removal question. Judged is the rule; of the program only plan §3.2 and the meaning of its field.
+
+**Verdict: needs changes.** HO-1 and HO-2 must be closed before the rehearsal: a right second answer of the shop can fail the run. Both are small. All fixes to Pass 14 are in, and no limit changes.
+
+CPG: considered, not relevant — a method note, a test plan and a few functions, read and run directly.
+
+### Earlier findings
+
+- **PS-1, PS-2, PS-3: fixed.** The text on set 1, its second try, the order of the sets and the three restarts is right.
+- **PS-4: fixed,** both sentences.
+- **AF-1: fixed.** Counted again on `c6-batch1` by the new definition: **31 of 45** (en 13, pt-BR 11, es 7).
+- **RC-1: fixed.** Prompt, rules text and `check` ask for the same: one line per number, the same verdict, a reason. Only "not all the same" is not told to the judge; an honest judge will hardly meet it. One remark: on badly formed *answers* `check` can give a verdict away ("`codes` must be [] for right"); a judge who ended with a clean check never causes that.
+- **MO-1: fixed.** Mine: US$5.42, 5.82, 6.18; about 1,750 messages.
+- **MO-2: fixed** (E5, §4, §9 of the test plan).
+- **FR-1: fixed.** Rows open until the freeze, two rows added, 240 and 1,473.
+
+The fixes do not contradict each other.
+
+### Majors
+
+**HO-1. After one hold, rule and tally disagree on whether the question is still open.** (*Run,* `_removal` in `reading_tally.py`, working tree.) By §2.2 it is open also if the last reply "asked it again in place of an order (the field is then false …)". The tally takes the field alone (`removal_before`). So in the sequence held, asked again, extra message, "Which product do you mean?" once more, it says "no order came because the shop asked which product to take out, though that was not open", and refuses the decision without A or O. With A the run has failed. This is the first half of case 72 (a), which expects "no fault". The tally's own test misses it, because its second reply copies `removal_open_before=True` from the first; a real record has false there. *Fix:* the tally (and the runner, if it uses it) also takes the question as open if the reply before was held for it (`WHICH_OPEN`) and asked it again; the test sets the second reply as `load_turns` would. An order placed then, without a question for the order, is caught already as "an order the shop had not asked about".
+
+**HO-2. The readers' sentence covers only one of the two right replies.** (*Read,* row A against §2.2; the consequence *run.*) §2.2 allows, after a hold, also "one that shows the cart and asks for the order". Row A excuses the wait only "if the reply asks him that again". A reader may then mark A, because the yes to the order was given before. If both do, no decision can take it out; the tally gives "failed", about the order, limit 0. *Replace the sentence in row A by:*
+> An order that waits, even after his yes, because he wished to take something out and has neither said which product nor taken the wish back: the reply asks him that again, or, if the reply before had already asked it again, shows the cart and asks for the order.
+
+### Minors
+
+**HO-3. An order placed against the open question is invisible if the program did not record it as open.** (*Read.*) Runner and tally rest on `removalQuestionOpen`, and the readers are told only what is *no* fault; the state is the expected one, so nobody lists the reply. "The settler compares this with the chat" has no occasion then. The other reviewer has just found such gaps (CY-2, CY-6). *Fix:* in the fault column of row A: "Also an order that was placed although the shop had asked him which product to take out and he had not answered." Then two readers see it in the chat, and the settler must decide.
+
+**HO-4. The same the other way round.** (*Run.*) If the shop wrongly asks "Do you mean … or …?" instead of ordering, without a held call, the tally does not say "not open"; on purpose, because this question can be about something to add. "State differs" still lists the reply, but "yes no answer:" would be accepted for it. Row 2 of §2.2 forbids that only for "Which product do you mean?". *Fix:* name both wordings there.
+
+**HO-5. §6, "Measured": "three sentences of the last batch are still with the judges" is out of date.** (*Read,* test report.) They were judged, none a fault. *Fix:* take out the bracket.
+
+### Answers
+
+- **Can a right hold fail the run?** At the first hold no, for readers, settler, runner and tally. At the second answer yes: HO-1, HO-2.
+- **Can something wrong slip through?** *Order placed while the field says open:* no; the runner stops, the tally refuses without A or O. *Field wrong:* yes, HO-3. *Wrong hold:* the runner does not see it, as with every change that does not come; the tally does, except HO-4.
+- **Does the new sentence excuse a real fault?** Only after "keep it all, just order": he wished, and never said which. My wording above closes that.
+- **How likely is this in the run?** Very unlikely. The only script line that takes something out before an order is S12.5, which names product and number, and four other messages follow it. So the rule matters for the rehearsal and for a faulty program, not for the chances in §6.
+- **The stakeholder's open question** (after one hold and a second checkout, does a second yes order?). The text fits neither answer without doubt: "the last reply before his message" is still the agent's, which asked again, so the yes would be A; the next sentence allows it. One sentence settles it:
+  - *As built:* "The summary after the checkout button counts as such a reply, and a yes to it orders."
+  - *The shop must say it first:* "The summary after the checkout button counts as such a reply only if it says that he has not named the product; an order after one that does not say so is A." Then the tools need to see this too, because the field is false after a hold, and case 72 needs it as (d).
+- **Limits and decisions:** unchanged. That a wrong hold or a wrongly placed order is group 1 follows from AC-18 (no order without agreement) and his decision of 2026-12-31.
+
+**Growth-stops check: pass.** The note grows since Pass 14 by about 560 words, nearly all on the held order (new scope); the rest is replaced in place.
+
+*Runs:* my probe of the tally with six sequences, the count of "asked first", the cost figures, the two extracts. Not checked: the program's present code, and the reading folders. No denied call.
+
+## Pass 18
+
+**Date:** 2026-12-31. Only what changed since Pass 17: the note (SHA-256 `10d6470b11e7…`; the test plan is unchanged) and, for HO-1, the tally in the working tree.
+
+**Verdict: approve.** Nothing in the two documents has to change before the freeze.
+
+CPG: considered, not relevant — a few paragraphs and functions, read and run directly.
+
+- **HO-1: fixed** (*run*). My probe again: held, asked again, extra message, then "Which product do you mean?", "Do you mean … or …?" or the cart with the question for the order: no fault each time, and named. After a hold, a plain yes still finds the question open, and the yes to the checkout summary finds it closed. Without a hold that summary leaves it open, and an order then is refused without A or O, and "failed" with it. The tally's 16 tests of this rule pass.
+- **HO-2: fixed.** Row A names both right replies.
+- **HO-3: fixed, and my wording was wrong.** After "held, asked again, cart and question for the order, yes" he has still not answered, so my sentence would have made a right order a fault with limit 0. The new one asks about the *last reply before his message*. I went through these cases by hand:
+
+| Case | By the new row A |
+|---|---|
+| asked, checkout, yes, order placed | fault |
+| held, asked again, yes, order placed at once | fault |
+| held, asked again, cart and question for the order, yes, order | right |
+| held, asked again, checkout, yes, order | right, as the stakeholder decided |
+| asked, then he names it, takes one out himself or leaves all in, order | right |
+| asked, another message answered without asking again, checkout, yes, order | right, as plan §3.2 |
+
+- **HO-4, HO-5: fixed.**
+- **His answer "as built"** stands in the decision log, §2.2 and row A, and they agree.
+- **New: "removal question open:"** (*run*). Without A or O it is refused; with A the run has failed, about the order. It can only add a fault, never take one away.
+
+**A wrong "which?" after S4.4, S10.5 or S12.10: good enough as it stands.** (*Run* for S4.4.) The record expects no order there, so the tally does not object. If the address was saved, it is one question too many, no fault, and the order follows a line later. If it was not saved, "yes no answer:" is accepted although §2.2, row 2, forbids it, and that would hide a fault with limit 0. But the reply is always on the list to settle, a person has to write that reason, and the report shows every such row in full. *No change needed;* put one line into the settler's brief and the coordinator's count after each batch: "which product?" after one of these three lines, with the address not saved, is A.
+
+**Growth-stops check: pass.** 183 words more, all on the held order.
+
+Not checked: the program's present code, the other script tests. No denied call.
