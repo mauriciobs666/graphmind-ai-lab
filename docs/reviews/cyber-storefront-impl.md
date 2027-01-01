@@ -3712,3 +3712,69 @@ CPG: considered, not relevant — `cpg_falkorchat` has no build marker and count
 **Growth-stops check:** passed; the two bullets are rewritten in place, the mark is a new fact.
 
 *Runs,* copies, `127.0.0.1:6397`, one process: about 60 scripted sequences with the real recorder and the tools' reading; the Pass 2 probes for additions, looks, clicks and failed turns; 3,843 random turns of the developer's generator (three seeds) and 749 of mine: no order while the question stood, no crash, no empty answer; the flagged cases I read are CY-13, its variant during a turn, the runner's case above, and a question the agent asked again itself. `test_shop_alone` 758 passed; five mutants. *Not run:* the full suites, the tools' own tests, a model. Work files: `scratch/opt-c/review-yes/pass3/` (`fix-cy13.diff`, `r3.log`, `c1.log` before, `c2.log` after, `mut.log`).
+
+## The report of the measured run, Pass 1 — 2027-01-01
+
+**Reviewed:** `docs/test-reports/cyber-storefront-report.md`, uncommitted (sha256 `80369e6b…`), mainly its diff (the measured run, batches 1 to 6), against the run's records and the frozen rules (`docs/plans/cyber-storefront-ml.md` §2, §3, §6, §8, §10 at `0d0ec3af`). The older sections were read only where they bear on the new ones.
+
+**Verdict: needs changes** — to the report, not to the result. **AC-18 passed and AC-6 met are correct.** No blocker. Before the owner decides on it, the report needs RP-1 and RP-2.
+
+CPG: considered, not relevant — a report checked against run records; the one code path (`shop_turn.py` of the frozen clone) was read directly.
+
+**Reproduced.** The frozen tally, run again into a temporary folder from the six batches' results, decisions, lists and own-words files: `.json` and `.md` byte-identical to the recorded ones. The four hashes in "Where the evidence is" match. Recomputed from the turn record and run log: messages, extras and cost per batch, the dearest conversation, five send-backs (one in batches 2, 3 and 5, two in 6), the order of US$249.97 after the wrong removal, batch 1's 207 messages against the 2nd try's. The top figures, both tables of "The next run" and the AC-6, AC-14 and AC-16 bullets agree.
+
+**Rules of the run, checked:** one server process on `0d0ec3af` for all turns and a clean clone; each conversation once, none replaced; the US$5 stop and resume as designed; each batch tallied before the next was played (file times); no early stop was due. In the transcripts of the run's agents, no reader or judge opened another's folder, a result or the ledger; outside their folders they touched only their own saved output or helper files and the checking script.
+
+### Major
+
+- **RP-1 — How often the shop asked instead of adding is missing** (recounted). Note §3.4 says the additions asked about first are reported beside the wrong cart changes, ÷ 15 per batch and language. The report gives "161 extra messages" with nothing to divide by. All 161 followed a request to add: **161 of 270 such requests (60%)** were answered "Shall I add …?" or "Add … more?" and needed a second "yes". English 68 of 90, Portuguese 45 of 90, Spanish 48 of 90; per batch (en/pt/es) 14/8/7, 10/9/9, 11/5/8, 10/8/8, 12/9/8, 11/6/8. This is what a demo audience would notice most, and what "what next" turns on; "The shop asks first more often" leaves the question open for this run. *Fix:* state the 161 of 270 beside the wrong cart changes, with the per-language figures, and say it is no fault by the rules.
+- **RP-2 — The send-back: what it means for the verdict, and its limit** (record and code).
+  - *Record:* in five turns the agent's message was marked as an offer of what the visitor had just agreed to, with nothing added yet; it was held, and the agent then added. Three of the five texts announce an add ("I'll add 1 × …", "aquí está … para agregar"), two ask again; "tried to answer with the offer again" should say so.
+  - *Inference, strong:* without the step the message is posted and the turn ends with nothing added (read in `_to_correct`; it was the only fault on those turns; not replayed). By the rules the third such change, in batch 5 (English S12.3), ends the run as **failed**. The report says "6 against a limit of 2" but never that the test would have failed.
+  - *Against reading it as a lesser pass:* the step is part of the frozen version, the owner asked for it on 31 December, and the rules judge what the visitor sees. The pass counts. The report should say this beside "weaker".
+  - *Limit, dropped by this diff:* the step acts once per turn (`yes_told`) and only when the agent marks its message as an offer; a second repeat reaches the visitor. The sentence "it may still ask again" was removed, and defect 5 reads "corrected". It obeyed 5 of 5 times. *Fix:* one sentence in the run section and "caught by the program, once" in defect 5.
+
+### Minor
+
+- **RP-3 — "The run below tried the first two" is not so for the second** (turn record). The checks that fired are `name` 6, `agreed` 5, `amount` 1; `added` never. The agent never offered what it had just added, and no order was held for the removal question, so only the first of the three corrections was exercised.
+- **RP-4 — The long chats' bullet hides the one fault** (recounted). "None still allows up to 18%" is about the agent's sentences; one of the 18 long chats had the wrong cart change, and "which is the cheapest?" removed a product 1 time in 18. "Once in 216" (defect 7) understates it for anyone who asks that question. *Fix:* say both.
+- **RP-5 — Things the note asks the report to say** (read). (a) §10 step 6: each disputed reply in full with both readings; only fragments stand. (b) §10 "Planted replies": say what the reader test cannot show; the run section gives "36 of 36" bare, and the reservation is reached only from the TP-130 row. No planted fault is a wrong cart change. (c) §2.2: the early orders are counted; there were none (checked), and the report does not say so.
+- **RP-6 — A departure not listed** (transcript). In batch 2 one judge (`a24f9f49a1714cdd3`) filled its verdict file with a Python command from its own per-sentence reason file; its start prompt says to start no other program. The 75 verdicts had been written one by one with reasons (71 distinct), so it is no ground for a new judge and changes nothing. The ledger row for batch 2 does not have it either. *Fix:* add it to "Departures".
+- **RP-7 — Older text reads as current** (read). "Beside the limits" still says "no verdict" for AC-14 and AC-6 (true only "up to the stopped run"); "The shop asks first more often" and "Starts, limits and cost" speak of "the next run"; the heading "The next run (batches 1 to 6): passed" names the run that is done. In "All batches side by side", "clean; run passed" stands under batch 2, four batches early.
+- **RP-8 — "The true rate" is the rate on these scripts** (note §11). The intervals treat 216 conversations as independent; they are 12 scripts in three languages with six product sets, and faults cluster by script. *Fix:* add "on these scripts" to the column head, as "Even a clean pass has limits" already implies.
+
+### What is solid
+
+The verdict, the failed history and both limits changed after results stand at the top. The wrong cart change is given whole and correctly, with its consequence. The repeated batch 1, the product sets, the order's commit (`c5607e85`, confirmed) and the note's wrong §12 row are stated, as are the readers' start context (agrees with the transcripts) and the all-"right" judges.
+
+**Growth-stops check:** not applicable to a test report (root `AGENTS.md` names requirements, plans and reviews).
+
+### Proposed REVIEW.md lines
+
+A proposal, not applied. Root `REVIEW.md`, *Always check*; source RP-1 and RP-5:
+
+- A report of a measured run is checked item by item against what the run's frozen rules say it reports ("reported", "the report says", "the report counts"). A required figure that is absent is a finding, also when the verdict does not depend on it.
+
+## The report of the measured run, Pass 2 — the fixes, 2027-01-01
+
+**Reviewed:** the report's diff again (sha256 `eb67b728…`), uncommitted.
+
+**Verdict: approve with suggestions.** The report can go to the owner. RP-1 to RP-8 are fixed; the two points below do not change the result or what he has to decide.
+
+CPG: considered, not relevant — a report checked against run records.
+
+- **RP-1: fixed.** 161 of 270 and every cell of the per-batch table equal my recount (68, 45, 48). The 15 lines are all the script lines that ask by message to add; the other cart additions are clicks. The figure agrees with the top bullet, recommendation 1 ("6 in 10") and each batch's extra messages.
+- **RP-2: fixed**, with RP-9. The five cases, "three announced, two asked", "once in a turn" and the marked-offer limit agree with the record and the code (`_REWRITABLE` holds only `name` and `amount`). "Very likely have failed" holds: without the step the limit of 2 is passed in batch 5. Top bullet, run section and defect 5 agree.
+- **RP-3: fixed.** "Exercised only the first" matches the checks that fired and the tally (no order held).
+- **RP-4: fixed**, with RP-10. 1 of 18 long chats, stated.
+- **RP-5: fixed.** The three disputed replies and the wrong change stand whole (the 15-product list abbreviated) and match the tally, each with both readings; the reader test's limit is stated; "no order one line early" matches the run log.
+- **RP-6: fixed.** Listed, with that it is not in the ledger.
+- **RP-7: fixed.** A search for the old phrases finds only the dated-scope "no verdict up to then; met in the run"; the heading and the batch 2 cell are renamed.
+- **RP-8: fixed.** Column head and the paragraph under "Even a clean pass has limits".
+
+**New, minor**
+
+- **RP-9 — Which change would have ended the run** (record, turn times). "The third of these, in batch 5, would have ended the run as failed." In batch 5 the real removal (Portuguese S12.6) was played **before** the third held-back reply (English S12.3). Without the step the third wrong change would have been the real one. The conclusion, failed in batch 5, stands. My RP-2 named English S12.3 and was wrong in the same way. *Fix:* "Two of these came before batch 5, so the removal in batch 5 would have been the third, and the run would have ended there as **failed**."
+- **RP-10 — Defect 7 reads as two events** (read). "Once in 216 conversations, and once in the 18 long chats" is one event counted two ways. *Fix:* "once: 1 of 216 conversations, 1 of the 18 long chats that ask which product is cheapest".
+
+**Growth-stops check:** not applicable to a test report. The proposed `REVIEW.md` line of Pass 1 stands as a proposal.
