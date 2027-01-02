@@ -139,3 +139,5 @@ None.
 2027-01-01 — May the paid total go further? → Yes, even if it reaches US$10; taken as a stop of US$10 in total (overturns the US$6.50 of 2027-01-01).
 2027-01-01 — Looking at the new shop on a PC, does its design match the demo? → "looks very good", "liked it"; taken as yes (AC-1).
 2027-01-01 — Publish the new shop: rebuild the page and restart the shop server on port 8000 (nothing pushed or put on the internet)? → Yes ("es").
+2027-01-01 — Port 8000 runs the main server, not a shop: start the new shop as its own server on port 8001, this computer only, switching on draft publishing and writing the new catalogue and shop agent definition v10 into the main database? → Yes (overturns the port-8000 restart approved 2027-01-01).
+2027-01-01 — Discard the old shop demo (`cyber-shop-demo/`) too? → Yes (FR-17, AC-17).
