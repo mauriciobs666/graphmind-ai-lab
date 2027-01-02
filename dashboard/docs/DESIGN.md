@@ -12,8 +12,8 @@ says otherwise.
 
 ## 1. Overview and process model
 
-- Six sources run as checks (section 4): `falkordb-dev`, `ccg-falkordb`, `falkor-chat`, `cypher-mcp`, `coordination`,
-  `initiatives`, plus a seventh, `test-seams`, only when the test seams are on. `initiatives` has no area: it feeds page 2 only (section
+- Seven sources run as checks (section 4): `falkordb-dev`, `ccg-falkordb`, `falkor-chat`, `cypher-mcp`, `coordination`,
+  `shop-spend`, `initiatives`, plus an eighth, `test-seams`, only when the test seams are on. `initiatives` has no area: it feeds page 2 only (section
   2.5). `registry.build_checks` is the one place a check is added (`coordination` and `initiatives` share one
   `ReadOnlyIdentity`); `registry.validate` refuses duplicate sources, a check with empty `areas` (except `initiatives`, whose
   `page` is `"initiatives"`), and a `depends_on` that names itself or closes a cycle.
@@ -48,13 +48,13 @@ Always exactly three, always in this order (`model.AREA_ORDER`, titles `compose.
 - `count`: findings **without** a `cause`, plus the notices. A `cause`-carrying finding is shown but never counted.
 - `coverage`: lines in `execution` only (from `coordination`, when its result is fresh and readable); `[]` elsewhere.
 - Finding order in an area is the registry order of the sources (`falkordb-dev`, `ccg-falkordb`, `falkor-chat`,
-  `cypher-mcp`, `coordination`, `test-seams`), then the order each check emitted them.
+  `cypher-mcp`, `coordination`, `shop-spend`, `test-seams`), then the order each check emitted them.
 
 ### 2.2 Findings
 
 - `id`: `model.finding_id`, the first 12 hex characters of `sha1("kind|source|key")`; stable across cycles.
 - `kind`, a closed set (`model.FINDING_KINDS`): `question`, `unplanned-requirement`, `needs-changes`, `blocked-unit`,
-  `blocked-item`, `graph-drift`, `service-unhealthy`, `source-unreadable`, `test-seams-enabled`. An unknown kind or area
+  `blocked-item`, `graph-drift`, `spend-warning`, `spend-unknown`, `service-unhealthy`, `source-unreadable`, `test-seams-enabled`. An unknown kind or area
   raises at construction. (`source-unreadable` is reserved: nothing emits it today; failures surface as notices.)
 - `title`: one line (whitespace collapsed). `detail`: string-to-string drill-down fields, each value clipped to 600
   characters (`model.DETAIL_CLIP`). `source`: the check's source name.
@@ -205,6 +205,7 @@ A check (`model.Check`) has `source`, `areas`, `depends_on`, `timeout_s` and `ru
 | `falkor-chat` | health | `falkordb-dev` | HTTP `GET /health` |
 | `cypher-mcp` | health | `falkordb-dev` | MCP session through `cypher-mcp/docker-run.sh` |
 | `coordination` | waiting, execution | none | coordination-graph reads |
+| `shop-spend` | waiting | none | read-only SQLite read of the shop's spending record |
 | `initiatives` | none (page 2) | none | coordination-graph reads, document scan, read-only `git` |
 | `test-seams` | health | none | standing alarm, only when seams are on |
 
@@ -421,6 +422,24 @@ not reached unrecorded. Either adds the notice `initiatives incomplete: timeout`
 **Bounds the page relies on.** More than 2,000 rows, or any field above the caps of section 2.5, fails page 2 only with the
 `unexpected reply` text (section 12).
 
+### 5.7 Shop spending (`checks/shop_spend.py`)
+
+The shop (`falkor-chat`) counts its paid model calls in a SQLite file, `DASHBOARD_SHOP_SPEND_DB`. Its contract is
+`falkor-chat/server/falkorchat/spend_schema.sql`: `PRAGMA user_version` (1), then the views `spend` and `notices`; money is in
+billionths of a US dollar, times in UTC milliseconds. The check computes no total of its own. It opens the file with
+`mode=ro` and `query_only`, reads both views in one transaction and waits at most 2 s for a lock.
+
+- **`spend-warning`**, one per open notice of a spending step, lowest step first. Title `Shop spending passed US$<step>, now
+  US$<total>`; detail `total at that step`, `passed at`, `calls of unknown cost`, `to dismiss`.
+- **`spend-unknown`**, at most one: title `<N> shop call(s) of unknown cost, known total US$<total>`; detail `latest at`,
+  `to dismiss`.
+- `to dismiss` is `falkor-chat/scripts/shop_spend.sh --dismiss <id>`, run from the repo root; with the path set, it is prefixed
+  `FALKORCHAT_SPEND_DB=<quoted path>`, and a path that cannot be shown whole gives words instead of a cut command.
+- A file not found at the **default** path, with no broken link on the way, means nothing was counted: no finding. A missing
+  file at a **set** path, a non-regular file, another version, a locked or damaged record or a non-conforming value gives the
+  notice `shop-spend unreadable: record-unreadable`. A record whose writer was killed while saving stays unreadable until the
+  shop or `shop_spend.sh` reads it.
+
 ## 6. Failure vocabulary
 
 ### 6.1 Fixed classes only
@@ -435,7 +454,7 @@ Paths in findings are repo-relative.
 ### 6.3 Reason classes
 
 `timeout`, `refused`, `bad-reply`, `loading`, `http-5xx`, `image-not-built`, `docker-unreachable`, `command-changed`,
-`invalid-config`, `registry-unreadable`, `graph-unreadable`, `parse-error`, `no-fresh-result`, `unexpected`.
+`invalid-config`, `registry-unreadable`, `graph-unreadable`, `record-unreadable`, `parse-error`, `no-fresh-result`, `unexpected`.
 
 `cypher-mcp` specifics: an unreadable or non-object `cypher` entry, a bad host or port is `invalid-config`; a changed
 command is `command-changed`; no `docker` on `DASHBOARD_PATH` is `docker-unreachable`; a child that exits or closes stdin is
@@ -479,7 +498,8 @@ characters, and any secret placed in a path, slug or ref. Do not put secrets in 
 1. **Server side.** The coordination graph is read through `GRAPH.RO_QUERY` only, which FalkorDB refuses for any write.
 2. **No write path in code.** `readonly.ReadOnlyGraph` exposes `ro_query` and no other method, is immutable, and passes a
    server-side query timeout of 8 s; `readonly.connect_readonly` opens the connection with 2 s connect and 5 s socket
-   timeouts. The other probes send only `PING`, `GET /health` and two constant MCP queries. The Initiatives page also reads the
+   timeouts. The other probes send only `PING`, `GET /health` and two constant MCP queries. The spending record is opened
+   `mode=ro` (section 5.7). The Initiatives page also reads the
    repo's documents (regular files only, opened non-blocking) and runs read-only `git` over them (section 5.6: a fixed verb
    set, a scratch environment, every configured filter driver neutralised, bounded output and time). The work-item registry is read by
    `identity_ro.ReadOnlyIdentity` from the journal and tracked files with no lock and no write (one retry for a torn read;
@@ -488,7 +508,7 @@ characters, and any secret placed in a path, slug or ref. Do not put secrets in 
 3. **HTTP.** GET and HEAD only; the page has no control that changes data and no fetch that mutates. The only controls are
    the static menu and the sort and filter controls of the Initiatives page (section 12); none sends a request.
 4. **Static guards and wire test** (`dashboard/tests/test_guards_readonly.py`; credential guards `AUTH_GUARD` in `dashboard/tests/test_probe_resp.py` and a no-`AUTH` wire assertion): `subprocess` only in `checks/probe_mcp.py` and `checks/gitdates.py` (whose argv builder refuses any verb outside the pinned set), `falkordb`
-   only in `checks/coordination.py` and `readonly.py`, `wilib` only in `identity_ro.py`, `coordgraph` only under `checks/`
+   only in `checks/coordination.py` and `readonly.py`, `sqlite3` only in `checks/shop_spend.py`, `wilib` only in `identity_ro.py`, `coordgraph` only under `checks/`
    and `identity_ro.py`; calls and tokens such as `execute_command`, `os.system`, `eval`, `GRAPH.QUERY`, `read_state`,
    `flock` are banned; a recording server asserts only read commands reach the graph.
 
@@ -514,6 +534,7 @@ Environment only, read once by `config.load`, all optional. Unknown `DASHBOARD_*
 | `DASHBOARD_FALKOR_CHAT_URL` | `http://127.0.0.1:8200` | `/health` of this URL is probed |
 | `DASHBOARD_COORD_HOST` / `_PORT` / `_KEY` | `127.0.0.1` / `6379` / `coordination` | coordination graph |
 | `DASHBOARD_MCP_CONFIG` | `<repo_root>/.mcp.json` | read for the `cypher` entry only |
+| `DASHBOARD_SHOP_SPEND_DB` | `~/.local/state/graphmind-ai-lab/spend.sqlite3` | absolute path of the shop's spending record (section 5.7); whoever moves the shop's `FALKORCHAT_SPEND_DB` sets this too |
 | `DASHBOARD_DOCKER_HOST`, `DASHBOARD_DOCKER_CONTEXT` | unset | forwarded to the probe child |
 | `DASHBOARD_PATH` | `/usr/local/bin:/usr/bin:/bin` | the `PATH` of the cypher probe child and of the `git` the Initiatives page runs (a `git` outside it gives the `git unreadable: invalid-config` notice); when set, each `:` entry must be an absolute existing directory equal to its own realpath (no symlink, so `/usr/bin`, not `/bin`); the unset default is not validated |
 | `DASHBOARD_TEST_SEAMS` | unset | `1` turns seams on |
@@ -548,7 +569,7 @@ Logs go to stderr as `LEVEL logger: message`, with no time. Started by `dev-env`
   login. `run.sh` by hand runs it in the foreground, with no unit around it.
 - The unit's environment is built from scratch and holds six `DASHBOARD_*` keys: `DASHBOARD_BIND`, `DASHBOARD_PORT`,
   `DASHBOARD_FALKORDB_DEV_PORT`, `DASHBOARD_COORD_PORT`, `DASHBOARD_CCG_PORT` and `DASHBOARD_FALKOR_CHAT_URL`. Every other key keeps
-  its default, whatever the caller's shell sets. `DASHBOARD_TEST_SEAMS` is not among them and does not appear in `run.sh`.
+  its default, whatever the caller's shell sets (so the spending record is read at its default path). `DASHBOARD_TEST_SEAMS` is not among them and does not appear in `run.sh`.
 - After a failed end, a watchdog exit or a taken port included, the unit starts the process again after 5 s, at most 5 starts in
   300 s. A refused configuration (exit 2) and a clean end (exit 0) are not restarted. Systemd does not poll `/healthz`; recovery of
   a dead poller is the watchdog exit.
@@ -589,7 +610,7 @@ document (`web/index.html`, `app.js`, `guidance.js`, `initiatives.js`, `style.cs
   routine rows a sand family, the banner amber; the focus ring (3 px `:focus-visible` outline) is the one non-problem accent.
   Each area is a card; a clear area shows only its heading and `Nothing to report` (no label, glyph, chip or accent).
 - **Urgency.** Every finding and notice row is urgent or routine. Urgent: `service-unhealthy`, `graph-drift`,
-  `test-seams-enabled`, `question`, every notice, and any kind the page does not know (fail loud). Routine:
+  `test-seams-enabled`, `question`, `spend-warning`, `spend-unknown`, every notice, and any kind the page does not know (fail loud). Routine:
   `unplanned-requirement`, `needs-changes`, `blocked-unit`, `blocked-item`, and any finding carrying a `cause`. The tier is
   never carried by colour alone: each row has a text label (`▲ Urgent` / `○ Routine`, shown in capitals), and urgent rows sort
   first. Within an area the order is urgent roots, then routine roots (original order inside a tier), with each caused
@@ -607,6 +628,7 @@ document (`web/index.html`, `app.js`, `guidance.js`, `initiatives.js`, `style.cs
   | `unplanned-requirement` | `Requirement has no plan · <file name without extension>` | `requirement` |
   | `needs-changes` | `Review needs changes · <file name without extension>` | `review` |
   | `blocked-unit`, `blocked-item` | `Blocked work · <unit or ref>` | `<unit or ref> waiting on <waiting on>` |
+  | `spend-warning`, `spend-unknown` | the title, whole | none |
   | notice | `Cannot read <source>` | the notice text |
 
   A question whose text holds a path-shaped token (a word with two or more slashes, or a slash and a file extension) leads

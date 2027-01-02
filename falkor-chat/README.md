@@ -275,22 +275,24 @@ layer, or immutable snapshots materialized into the workspace graph (see §4 of 
 
 ## The `salesperson` storefront deployment
 
-`salesperson/` (repo root) is a separate business-facing, mobile-first storefront SPA — React +
-Vite + TypeScript, English/Brazilian Portuguese/Spanish — for the workflow-engine-backed
-`salesperson` agent. It is a **deployment of this server**, not a separate service: it's a static
-bundle this same FastAPI process serves at `/shop` (`FALKORCHAT_STOREFRONT_ENABLED=1`), one
-process, one port, no CORS. Up to ~50 audience members each join with just a display name and hold
-their own isolated conversation — cart, order, profile — driven by `salesperson@v9`
-(`falkorchat.proof_defs`).
+`salesperson/` (repo root) is **Synthwire**, a demo online shop — React + Vite + TypeScript, English/Brazilian
+Portuguese/Spanish — for the workflow-engine-backed `salesperson` agent (`salesperson@v10`, `falkorchat.proof_defs`). It is a
+**deployment of this server of its own**: a static bundle a FastAPI process serves at `/shop`
+(`FALKORCHAT_STOREFRONT_ENABLED=1`), with its API under `/shop/api` and no dev surface. Visitors look around without a name;
+each who gives one has their own conversation, cart, orders and profile. The everyday server on port 8000 that `dev-env`
+starts does not serve it.
 
 ```bash
-./scripts/start_demo.sh             # from-cold-box bring-up: FalkorDB + schema + seed + build + uvicorn
+./scripts/set_shop_model.sh <provider/model>   # once: which model answers in ws:demo
+./scripts/start_demo.sh                        # FalkorDB + schema + seeds + build + uvicorn on port 8000
+./scripts/shop_spend.sh                        # what the paid calls cost, and the open warnings
 ```
 
-`./scripts/start_demo.sh` is the supported one-command bring-up (`salesperson/AGENTS.md`); see
-`docs/SERVER.md` §1.3 for the storefront's env vars, its per-caller auth path (participant/presenter
-bearer tokens, distinct from `get_context()`'s process-constant M1 tenant), and the `/shop/api`
-route table. Delivery record and open items: `docs/HISTORY.md`/`docs/BACKLOG.md`.
+`start_demo.sh` takes another port or bind address from `UVICORN_ARGS`; how this machine's shop is started and stopped is
+in `salesperson/README.md`. The catalogue is `scripts/data/catalog.json` (`seed_catalog.sh`,
+`verify_catalog.sh`). Calls to a model outside this machine and its private networks are counted in the spending record
+(`FALKORCHAT_SPEND_DB`). Behaviour of the pages: `salesperson/docs/DESIGN.md`; env vars, per-caller auth and the `/shop/api`
+routes: `docs/SERVER.md` §1.3–§1.4. Delivery record and open items: `docs/HISTORY.md`/`docs/BACKLOG.md`.
 
 ## Repository layout
 

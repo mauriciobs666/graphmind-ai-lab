@@ -173,14 +173,17 @@ substitutions inside the model-config files (§1.8). A boolean flag is on for `1
 | `FALKORCHAT_TRIGGER_DEF_KEY` / `FALKORCHAT_TRIGGER_DEF_VERSION` | `triage` / `v1` | The materialized def an `@mention` starts (§1.12); also a def `GET /workspaces/{ws}/readiness` checks, and the one it samples `postSuccess` from. Must name a def materialized into the workspace, or `@mention`-to-start never fires: `start_server.sh` seeds `triage@v1`, and another def has to be loaded first (§1.5). |
 | `FALKORCHAT_TRIGGER_RESPONDER_FALLTHROUGH` | **on** | Read only where the workflow engine is wired. **Cleared (`0`)** builds `WorkflowTrigger(responder=None)`: a message matching no workflow reaches nothing instead of the responder, whose retrieval is workspace-**wide** (`hybrid_search` with `channel_id=None`) and would otherwise surface another participant's messages. With the engine unwired, the responder is wired directly and this flag changes nothing. |
 | `FALKORCHAT_WORKFLOW_SWEEP_INTERVAL_S` | `30` | Seconds between ticks of the in-process due-run sweep (`Services.sweep_due_workflow_runs`), which runs only where the workflow engine is wired. A failing tick is logged and the loop continues. `POST /workflow-runs/due` is unaffected. |
-| `FALKORCHAT_STOREFRONT_ENABLED` | off | **On:** `_build_default_app` builds the storefront deployment — `storefront=True` (the `/shop/api` router, its error map, the startup preflight, and the `/shop` SPA mount **only when `FALKORCHAT_STOREFRONT_DIR` names an existing directory**) with `mount_mcp=False`, `dev_surface=False`. With the workflow engine wired, the executor is built with `human_speaker_label=storefront.CUSTOMER_SPEAKER_LABEL`, so customer lines reach the model's transcript as `Customer: …`, never under the participant's display name; assistant lines keep their name. Independent of `ENABLE_AGENT`: without it the storefront serves with no agent behind it. |
+| `FALKORCHAT_STOREFRONT_ENABLED` | off | **On:** `_build_default_app` builds the storefront deployment — `storefront=True` (the `/shop/api` router, its error map, the startup preflight, and the `/shop` SPA mount **only when `FALKORCHAT_STOREFRONT_DIR` names an existing directory**) with `mount_mcp=False`, `dev_surface=False`. With the workflow engine wired, the executor is built with `human_speaker_label=storefront.CUSTOMER_SPEAKER_LABEL`, so customer lines reach the model's transcript as `Customer: …`, never under the participant's display name; assistant lines keep their name. The executor then also gets the shop's turn policy (`DESIGN.md` §6.1), the shop's thread window and a retry of transient provider errors for `step` and `guard` calls (§1.8), and every model call is counted in the spending record (`FALKORCHAT_SPEND_DB`). Independent of `ENABLE_AGENT`: without it the storefront serves with no agent behind it. |
 | `FALKORCHAT_STOREFRONT_DIR` | unset (`None`) | The **served** SPA build directory (`salesperson/dist/`), mounted at `/shop` and the root of the product-image manifest (`<dir>/products/`). Unset resolves to `None`, never `""` (`Path("")` is the working directory). **Unset or naming a nonexistent directory skips the `/shop` mount silently**: the manifest is empty, the preflight logs `images=0` and continues, and `/shop/api` serves normally — so the default configuration is a storefront API with no SPA behind it. |
 | `FALKORCHAT_STOREFRONT_PRESENTER_KEY` | `""` | The one operator secret, exchanged at `POST /shop/api/presenter/session` for a presenter bearer token — demo-session scoping, not authentication. **Empty means "no presenter surface" and never authenticates**: `hmac.compare_digest("", "")` is `True`, so the login path rejects an unset key *before* comparing (`Storefront.presenter_configured`). Unset, every login answers the same `403 bad_presenter_key` a wrong key gets; the operator's signal is a log line. |
 | `FALKORCHAT_STOREFRONT_PRESENTER_LOGIN_DELAY_S` | `1.0` | A fixed delay `presenter_login` applies to every attempt, wrong key or right, before either check, so timing cannot distinguish them. Paired with `Storefront.presenter_login_failures`, a count logged on every refusal and never consulted. **There is no lockout after N attempts**: with one shared key a lockout is a self-DoS, so the response set stays `200`/`403`/`422` plus the cross-cutting three, never `429`/`423`. |
-| `FALKORCHAT_STOREFRONT_TURN_WORKERS` | `4` | `max_workers` of the storefront's bounded turn executor, where every agent turn runs (§1.4 `/shop/api`). **It sets how many turns run at once, and with that the `turn.queuePosition` participants see**: that number is a participant's index in the *waiting* line, derived on every `GET /shop/api/state` from the turn map's booking ordinals; a running turn occupies a worker rather than a place in line, so more workers means fewer turns waiting ahead. Five simultaneous arrivals, the fifth one's position: `1` → `3`, `2` → `2`, `4` → `0`. Size it to the model server: LM Studio's KV pool is shared by every in-flight call, so `start_demo.sh` sets `2` (overridable). Turns never touch anyio's thread limiter, so a deep queue costs the 2 s poll nothing. |
+| `FALKORCHAT_STOREFRONT_TURN_WORKERS` | `4` | `max_workers` of the storefront's bounded turn executor, where every agent turn runs (§1.4 `/shop/api`). **It sets how many turns run at once, and with that the `turn.queuePosition` participants see**: that number is a participant's index in the *waiting* line, derived on every `GET /shop/api/state` from the turn map's booking ordinals; a running turn occupies a worker rather than a place in line, so more workers means fewer turns waiting ahead. Five simultaneous arrivals, the fifth one's position: `1` → `3`, `2` → `2`, `4` → `0`. Size it to the model server: LM Studio's KV pool is shared by every in-flight call, so `start_demo.sh` sets `2` for a local shop model and `16` for a paid one (overridable). Turns never touch anyio's thread limiter, so a deep queue costs the 2 s poll nothing. |
 | `FALKORCHAT_STOREFRONT_QUIESCE_S` | `30` | How long a reset waits for an in-flight turn to drain before giving up and changing nothing (`503 {"error":"quiesce_timeout"}`). Reset-**mine** first cancels the participant's turn if it is still queued (`Storefront._cancel_queued_turn`), so the wait applies only to a turn already on a worker or one reserved by a second tab mid-write; reset-**everyone** cancels nothing and waits on every turn, after stopping intake (every post answers `409 turn_in_progress` until `reset_all` exits, success or failure). A short window against a running turn answers the `503` and resets nothing; a window covering the turn waits it out and then resets. Raise it and a reset outlasts the turn instead of timing out. |
 | `FALKORCHAT_STOREFRONT_LOCALES` | `en,pt-BR,es` | The languages a participant may join in, in the UI's offer order: the set `POST /shop/api/session` validates `language` against (anything else is `422 validation_failed`) and the list `GET /shop/api/health` reports for the SPA's chooser. A blank or all-separator value falls back to the default. |
 | `FALKORCHAT_STOREFRONT_THREAD_WINDOW` | `12` | How many of the conversation's latest messages the shop's agent is sent in a turn, the new one included. If older ones are left out, the agent is told so, so that it does not guess at them. A whole number of 1 or more; anything else stops the start. |
+| `FALKORCHAT_SPEND_DB` | `~/.local/state/graphmind-ai-lab/spend.sqlite3` | The storefront's spending record, SQLite; an absolute path. With the storefront enabled, every model call to an address outside this machine and its private networks is counted in it (tokens and cost; no text). A path ending `.test.sqlite3` is a test record: **paid calls are refused**, in any process that sets it. |
+| `FALKORCHAT_SPEND_WARN_USD` | `5` | Each further step of this many US dollars raises a warning (at least `0.01`). |
+| `FALKORCHAT_TURN_RECORD` | unset | An absolute path outside the repository. Set, every turn of the shop's agent is written to it, one JSON object per line, **chat texts included** (§1.7). |
 | `FALKORCHAT_THREAD_LIMIT` | `100` | The size of anyio's default thread limiter — how many sync endpoints FastAPI offloads concurrently (anyio's own default is 40). Assigned in `_lifespan` before `yield`, the only place it can be (the limiter is event-loop scoped). Applies to every deployment, including the dev one. Headroom for the poll path, not load-bearing. |
 | `FALKORCHAT_DRAIN_FILE` | unset; empty counts as unset | Path of the drain file. Set, it turns on the counts in `GET /health` and, while the file exists, the refusal of new work (§1.12). `start_server.sh` and `start_agent_team.sh` default it to `$HOME/.local/state/graphmind-ai-lab/drain`. A storefront ignores it, with a warning. |
 
@@ -478,7 +481,7 @@ tick list a release that exhausts the budget under `resumed` as `{runId, status:
 `services.resume_workflow_run`) answers `{runId, status}` with no `error`, so a budget failure
 there is explained only by `GET /workflow-runs/{runId}`.
 
-**The `/shop/api` storefront surface.** Eleven routes at `API_PREFIX = "/shop/api"`, present only
+**The `/shop/api` storefront surface.** Sixteen routes at `API_PREFIX = "/shop/api"`, present only
 under `create_app(storefront=True)` (§1.3). The SPA build is mounted beside them at `/shop`, but
 **only when `FALKORCHAT_STOREFRONT_DIR` names an existing directory** — unset (the default) or
 mistyped and the mount is skipped silently while `/shop/api` serves normally.
@@ -493,64 +496,72 @@ before the SPA loads. `app._SPAStaticFiles` answers any request under `/shop` th
 static asset and isn't under `/shop/api/*` with `index.html`; an unmatched API path still 404s,
 never falls back to the shell.
 
-**What holds for all eleven:** none resolves through the process-constant `get_context()`, and
-`config.USER_ID` is reached by no route at all (it is touched once at startup, by
-`services.ensure_actor` in `_lifespan`). **What does not hold for all eleven is the `actor`**, and
-the table's `Cred` column is where the four shapes separate:
-
-- **Five routes build `ctx` from the presented credential** — `GET /state`, `GET`/`POST /messages`,
-  `POST /order/advance`, `POST /reset` — via `Storefront.context_for(participantId)`, so the cited
-  query runs under that participant's own `actor` in `ws:{WS_ID}`.
-- **`POST /session` builds `ctx` from the id it has just minted**, not from a credential; there is
-  none yet.
-- **`GET /catalog` authenticates a participant and then reads under the demo `Agent`.**
-  `Storefront._catalog_ctx` is `CallContext(ws, actor=AGENT_ID)`, deliberately: the catalog is
-  global `reference` data — `Repository.filter_products` takes **no `ws`** and no customer — so no
-  participant identity is invented for a read that has nothing to do with one. That row's §15.2 is
-  therefore reached under neither the participant's actor nor `ws:{WS_ID}`.
-- **The four remaining routes build no `ctx` at all** — the two no-graph routes (`GET /health`,
-  `POST /presenter/session`) issue no query, and the two presenter routes call
-  `repo.list_participants(shop.ws)` / `reset_all_participants(shop.ws)` on the repository directly.
-
-  (5 + 1 + 1 + 4 = 11.)
+**What holds for all sixteen:** none resolves through the process-constant `get_context()`, and `config.USER_ID` is reached by no
+route (it is touched once at startup, by `services.ensure_actor` in `_lifespan`). **The `actor` differs:** the participant
+routes build `ctx` from the presented credential (`Storefront.context_for(participantId)`), so their queries run under that
+participant's own `actor` in `ws:{WS_ID}`; `POST /session` builds it from the id it has just minted; `GET /catalog` needs no
+credential and reads the global `reference` catalogue under the demo `Agent`; the other six build no `ctx` (no graph, or
+the repository directly).
 
 **Cred:** `P` = `get_participant`, `K` = `get_presenter`, `—` = none.
 
 | Endpoint | Cred | Reaches | `QUERIES.md` |
 |---|---|---|---|
-| `GET /shop/api/health` | — | nothing — liveness plus the locale list the join screen's chooser reads | *(no query)* |
+| `GET /shop/api/health` | — | nothing: liveness and the locale list | *(no query)* |
+| `GET /shop/api/catalog?language=` | — | `Storefront.list_catalog` → `services.catalog` + the startup image manifest | §15 |
 | `POST /shop/api/session` | — | `Storefront.join` → `ensure_participant`, `set_participant_record`, `services.save_profile` | §18.1, §18.3, §17.1 |
-| `GET /shop/api/state` | P | `Storefront.get_state` → `get_profile` / `get_cart` / `get_current_order`, plus the in-process turn state. `get_cart` is **two** reads: `read_cart` in `ws:{WS_ID}`, then `lookup_products_by_id` against the **global `reference`** graph to price the lines (pricing: §1.11) — the only cross-graph read on the 2 s poll path | §17.2, §16.5 **+ §16.9**, §18.8 |
+| `GET /shop/api/state` | P | `Storefront.get_state` → language state, `get_profile`, `get_cart`, `get_current_order`, plus the in-process turn state. `get_cart` is two reads: the lines in `ws:{WS_ID}`, then their products in `reference` | §17.2, §16, §18 |
 | `GET /shop/api/messages` | P | `services.read_messages` with an **explicit** `since` | §9.1 |
-| `POST /shop/api/messages` | P | `services.post_message`, mentioning the demo agent — `thread_exists` + `resolve_member_kinds` **before** the write, which is where this route's `ServiceError` re-shapes come from — then `Storefront.enqueue_turn`, which books the turn and **submits** it. No further query runs on the request thread: the agent turn (`trigger.maybe_trigger` → `services.start_workflow_run`, §12.1) runs on a turn-executor worker (`storefront-turn_*`) after the `200` has been sent. **No message embedding** is scheduled | §2, then §4 (the turn's own §12.1 is off the request thread) |
-| `GET /shop/api/catalog` | P | `Storefront.list_catalog` → `services.filter_products` + the startup image manifest | §15.2 |
-| `POST /shop/api/order/advance` | P | `services.get_current_order`, then `Storefront.advance_own_order` → `order_belongs_to_customer` → `advance_order` | §18.8, §18.9, §16.10 |
-| `POST /shop/api/reset` | P | `Storefront.reset_participant` — quiesce, then `repo.reset_participant`, then `services.save_profile` | §18.4, §17.1 |
-| `POST /shop/api/presenter/session` | — | nothing — key → token, entirely in-process | *(no query)* |
+| `POST /shop/api/messages` | P | `services.post_message`, mentioning the demo agent, then `Storefront.enqueue_turn`: the turn runs on the turn executor after the `200`. **No message embedding** is scheduled | §2, §4 |
+| `POST /shop/api/cart` | P | `services.click_cart`: one write, counted once per `opId` | §16 |
+| `PUT /shop/api/language` | P | language state, then `services.set_language`, which rewrites the shop's opening message and summary with it | §18 |
+| `POST /shop/api/checkout` | P | the cart, then the shop's message: rewrites its opener while the visitor has not written, else posts it (or finds the same one as the last message) | §10.1, §16, §18 |
+| `POST /shop/api/order/advance` | P | `services.advance_current_order`: ownership, currency and status in one write | §16 |
+| `POST /shop/api/reset` | P | `Storefront.reset_participant`: quiesce, `repo.reset_participant`, `services.save_profile` | §18.4, §17.1 |
+| `POST /shop/api/presenter/session` | — | nothing: key → token, in process | *(no query)* |
 | `GET /shop/api/presenter/participants` | K | `repo.list_participants`, projected to four keys | §18.3 |
-| `POST /shop/api/presenter/reset-all` | K | `repo.list_participants` (pre-drain roster), then `repo.reset_all_participants` | §18.3, §18.5 |
+| `POST /shop/api/presenter/reset-all` | K | `repo.list_participants`, then `repo.reset_all_participants` | §18.3, §18.5 |
+| `GET /shop/api/presenter/spend` | K | the spending record (SQLite) | *(no graph)* |
+| `POST /shop/api/presenter/spend/ack` | K | dismisses one notice in the record | *(no graph)* |
 
-**Request and response bodies.** `POST /session` takes `{displayName (1–60), language (1–32,
-one of FALKORCHAT_STOREFRONT_LOCALES)}` and answers `{participantId, token, displayName, language,
-welcome}` — the client presents `Bearer <participantId>.<token>` from then on. `GET /health`
-answers `{status: "ok", storefrontEnabled: true, locales: […]}`. `GET /state` answers `{profile, cart, order, turn}`,
-`turn` carrying `state`, `queuePosition` and `lastTurn` (`"failed"` after a turn that died without
-a reply, else `null`). `GET /messages?since=&limit=` (`since` ≥ 0, default 0; `limit` 1–200,
-default 50) answers the participant's own transcript; `POST /messages` takes `{text (1–2000)}` and
-answers the posted message. `GET /catalog` answers every product with an `imageUrl`
-(`/shop/products/<productId>.<ext>` when an asset exists, else `null`). `POST /order/advance`
-takes `{transition: "fulfill" | "deliver" | "cancel"}`. `POST /presenter/session` takes
-`{key (1–200)}` and answers `{token}`. `GET /presenter/participants` answers
-`[{participantId, displayName, language, joinedAt}]`.
+**Request and response bodies.**
 
-**No route accepts a client-supplied `threadId`, `customerId`, `orderId` or `ws`** — there is no
-parameter to tamper with. (The *participant* id is client-supplied, inside
-`Bearer <participantId>.<token>`, and becomes `ctx.actor` — which **is** the `customerId`; what makes
-that safe is the `hmac.compare_digest` check against the graph row for that id, not the absence of
-an id.) The thread id comes from the resolved `ParticipantRecord`, the order id from
-`services.get_current_order` on the server side, the workspace from `Storefront.ws`. That is what makes `POST /order/advance`'s `404`/`409` mean *stale
-button* and never *someone else's order* — and `advance_own_order` re-checks ownership before the
-CAS anyway, so the guarantee holds at two layers rather than by one route's discipline.
+- `GET /health`: `{status: "ok", storefrontEnabled: true, locales}`.
+- `GET /catalog?language=` (one of `locales`, else `422`): `{products, policies: {freeShippingFrom: 150, shippingCharge: 15,
+  returnDays: 7, warrantyYears: 2}}`. Products come cheapest first, each with `productId, name, category, categoryLabel,
+  price, badge, featuredRank, relatedIds, tagline, description, specs [{label, value}], imageAlt, imageUrl`
+  (`/shop/products/<productId>.<ext>`, or `null` without an asset).
+- `POST /session` `{displayName (1–60, not blank), language}`: `{participantId, token, displayName, language, visit}`; the
+  client then sends `Bearer <participantId>.<token>`. `503 demo_not_seeded` when the demo `Agent` is gone.
+- `GET /state`: `{profile, cart: {items, subtotal, shipping, total}, order (latest, with subtotal, shipping, total; or
+  null), turn: {state, queuePosition, lastTurn}, language, languageLocked, visit}`. `lastTurn` is `"failed"` after a turn that
+  died without a reply. `visit` names the conversation: a reset gives a new one. `languageLocked` is true from the visitor's
+  first message.
+- `GET /messages?since=&limit=` (`since` 0 to 2^53−1, default 0; `limit` 1–200, default 50): the participant's own messages.
+  `POST /messages` `{text (1–2000)}`: the posted message; `409 turn_in_progress`, `409 visit_reset` (their own reset ended
+  the conversation during the request; nothing written), `503 turn_not_scheduled` (posted, no reply will come).
+- `POST /cart` `{opId, visit, productId, op: "add"|"remove", quantity?}` (`quantity` a whole number 1–20; without it `add`
+  means 1 and `remove` the whole line): `{applied, items, subtotal, shipping, total}`; `applied: false` when the `opId` was
+  counted before (the last 200 are kept). `404 unknown_product`, `409 visit_reset`, `422`: nothing changed.
+- `PUT /language` `{language}`: `{language, languageLocked: false}`; `409 language_locked` (with the `language` that holds)
+  or `409 turn_in_progress`.
+- `POST /checkout` (no body): the shop's message (cart, address, question), written without a model; it orders nothing.
+  `409 cart_empty` or `turn_in_progress`, `503 demo_not_seeded`. It takes the visitor's turn while it runs.
+- `POST /order/advance` `{orderId, transition: "fulfill"|"deliver"|"cancel"}`: `{orderId, status}`; `404 no_current_order`;
+  `409 order_not_current` (a newer order exists) or `order_transition_refused` (with `status`), nothing changed.
+- `POST /reset`: `{threadId, language}`; `404 unknown_participant`, `409 unscoped_participant`, `503 quiesce_timeout`,
+  `504 reset_state_unknown`.
+- `POST /presenter/session` `{key (1–200)}`: `{token}`. `GET /presenter/participants`: `[{participantId, displayName,
+  language, joinedAt}]`. `POST /presenter/reset-all`: `{clearedParticipants}`, plus `incomplete` and `unresolved` when some
+  could not be cleared.
+- `GET /presenter/spend`: `{counting, total (US$, or null when the record cannot be read), unknownCalls, notices: [{id,
+  total, at, calls}]}`. `POST /presenter/spend/ack` `{id}`: the same body after the dismissal; `422` for an id that was never
+  a notice, `503 spend_record_unavailable`.
+
+**No route accepts a client-supplied `threadId`, `customerId` or `ws`.** The participant id is client-supplied inside the
+bearer token and is checked against the graph row's `tokenHash` with `hmac.compare_digest`. `orderId` (`/order/advance`) and
+`visit` (`/cart`) are compared inside the write with the participant's own current order and thread, so a stale or foreign
+value changes nothing.
 
 **`GET /shop/api/messages` always passes `since` explicitly, and that is a classification fact.**
 `services.read_messages` with no `since` takes its cursor path, which *advances the cursor* — a
@@ -569,8 +580,9 @@ see that handler drift.
 
 **Per-route errors are declared on the route and checked against what it can produce.** Each route
 carries a `responses={…}` block naming its own statuses and their error tokens (`invalid_token`,
-`turn_in_progress`, `no_current_order`, `order_transition_refused`, `quiesce_timeout`,
-`unscoped_participant`, `unknown_participant`, `reset_state_unknown`, `demo_not_seeded`,
+`turn_in_progress`, `no_current_order`, `order_not_current`, `order_transition_refused`,
+`visit_reset`, `unknown_product`, `language_locked`, `cart_empty`, `turn_not_scheduled`,
+`spend_record_unavailable`, `quiesce_timeout`, `unscoped_participant`, `unknown_participant`, `reset_state_unknown`, `demo_not_seeded`,
 `validation_failed`, `bad_presenter_key`, `presenter_session_gone`, `wrong_credential_type`, plus
 `unhandled` on the `500` rows of the two reset routes), and the gate reads them back off
 `app.routes` rather than off the source — refusing a declared status
@@ -593,7 +605,7 @@ handler is registered only when a `Storefront` exists, and `create_app` refuses 
 is a property of the handler rather than of any deployment. On `/shop/api` with **no** mapping it
 logs and still delegates: a Python class name reaching a participant is a defect, but inventing a
 token for a subclass nobody classified is a worse one. The set of routes on which a `ServiceError` can actually be raised is a **measurement**
-(faults armed, all eleven routes driven), not a hand-list.
+(faults armed, every route driven), not a hand-list.
 
 ### 1.5 Layout
 
@@ -624,6 +636,9 @@ salesperson/dist/              # the storefront SPA build served at /shop (repo-
 | `trigger.py` · `responder.py` | the post-message handlers (§1.12) |
 | `executor.py` · `guards.py` · `proof_defs.py` | the workflow engine, transition guards, the shipped workflow defs |
 | `tools.py` · `querygen.py` · `pricing.py` | the agent tool surface (§1.11), the constrained query DSL, cart arithmetic |
+| `shop_turn.py` · `shop_replies.py` · `shop_shipping.py` | the shop's turn policy (`DESIGN.md` §6.1), its fixed texts and facts blocks |
+| `shop_checks.py` · `shop_counts.py` · `shop_comparisons.py` · `shop_selections.py` · `shop_kinds.py` · `shop_topic.py` · `shop_refusals.py` | the checks of the agent's sentences and of the visitor's yes or no |
+| `spend.py` (+ `spend_schema.sql`) · `turn_record.py` | the spending record and the counting transport; the record of a measured run |
 | `embedding.py` · `ingestion.py` · `chunking.py` · `extraction.py` · `fusion.py` · `update_detection.py` | embeddings and document ingestion |
 | `modelconfig.py` · `transport.py` · `llm.py` · `retry.py` | model resolution (§1.8), HTTP transport, the OpenAI-compatible clients, provider retry |
 | `logformat.py` | the log timestamp formatter (§1.10) |
@@ -794,10 +809,11 @@ count with no FalkorDB connection and no writes — the correct way to check a p
   forbidden, so `{"action": "fulfill"}` parses as an empty input and answers `400
   WorkflowInputRejectedError: no input submitted — an empty input cannot advance a parked run`
   (`services.submit_workflow_input`). That reads like a workflow-state defect; check the body nesting first.
-- **A run started by an `@mention` is untraced, a REST-started one can be traced.** `app.py` builds
+- **A run started by an `@mention` is untraced, a REST-started one can be traced** (in the storefront, `FALKORCHAT_TURN_RECORD`
+  records each turn with its tool calls and their arguments). `app.py` builds
   `WorkflowTrigger(...)` without `trace=` (default `False`) and `config.py` has no trace setting, so the
-  trigger path writes no `TraceEvent`s and leaves only `Message.toolsUsed` (tool names, no arguments). To
-  ground-truth tool-call arguments, start the run with `POST /workflow-runs` and `trace: true`, then read
+  trigger path writes no `TraceEvent`s and leaves only `Message.toolsUsed` (tool names, no arguments). Outside the
+  storefront, to ground-truth tool-call arguments, start the run with `POST /workflow-runs` and `trace: true`, then read
   `GET /workflow-runs/{runId}/trace`; use an in-process harness only when the pass must exercise the
   `@mention` trigger itself.
 - **One LM Studio instance JIT-loads one model at a time, so a live batch driver must settle each document
@@ -984,9 +1000,28 @@ never caching a failure) and raises `EmbeddingDimensionError` **before** calling
 mismatch: no vector is written, no inference is wasted. A wrong-dimension `vecf32` write would
 otherwise be accepted with no engine error and silently drop out of ANN.
 
+**The transport wrappers.** One function builds every provider transport (`modelconfig._build_transport`), so no call is left
+out. Under the storefront it is wrapped in `spend.counting_transport`: a call to an address outside this machine and its
+private networks is entered in the spending record before it is sent and closed with its cost or "unknown"; with a test
+record such a call is refused. Every chat transport is also wrapped in `turn_record.recording_transport`, which writes one
+`answer` line when a turn is being recorded. A paid model's price is `models.<ref>.price` in the overlay or the table in
+`spend.py`; `price` is never sent to the provider, and a model without one counts as unknown cost. A header value with a line
+break or another unsendable character is refused. In the storefront, `step` and `guard` calls are retried on a transient
+provider error (3 attempts, after 2 s and 8 s, no wait over 30 s). The shop's model is the workspace's `step`-kind choice (`agentModelOverride`)
+(`scripts/set_shop_model.sh`), used from the next turn; `modelconfig.shop_model` is the one resolver of it.
+
 ### 1.9 Message assembly: `systemPrompt` vs. per-turn `CONTEXT`
 
-Stated in `DESIGN.md` §6.1, agent node loop, "Prompt" bullet.
+The general rule is `DESIGN.md` §6.1, agent node loop, "Prompt" bullet. The storefront differs in two ways.
+
+**History.** It is the last `FALKORCHAT_STOREFRONT_THREAD_WINDOW` (12) messages. A reply stored in two parts is replayed as
+two turns: the shop's facts on the user side behind `Shop (already shown to the customer): `, then the agent's own words as
+its turn; an empty part sends nothing. A visitor's line that begins like the shop's gets the visitor's label. A note of what
+the visitor changed in the cart by clicking stands before the message it came before.
+
+**`CONTEXT`.** The run `ctx`, plus for this turn only (never stored): `cart: {items: [{name, quantity}]}` (no ids, no
+amounts), `cartChangedByCustomer` (clicks since the last reply), `pendingQuestion` (the order question still open) and
+`earlierMessagesNotShown` (the window cut the thread).
 
 ### 1.10 Logging
 
@@ -1051,25 +1086,27 @@ participant as actor); `post_message` posts as the agent.
 | `graphrag_retrieve` | `query` (required) | Embeds the query (`embedding` kind), runs `services.hybrid_search` over messages and document chunks (k = 10), keeps seeds with cosine distance ≤ 0.5, at most 5 → `{"seeds": [{seedId, text, score, documentId}]}` (`documentId` `null` for a message seed), or `{"seeds": [], "finding": "no relevant context found"}`. |
 | `human_handoff` | `reason` | Raises a suspend signal; registered, granted by no shipped def. |
 | `lookup_product_fact` | `name` (required) | Exact catalog lookup (normalized name) → `{"found": true, …product row}`, or `{"found": false, "hint", "catalog": [{productId, name}]}` — the whole catalog by name, no prices or categories. |
-| `filter_products` | `category`, `minPrice`, `maxPrice` (all optional, inclusive bounds; blank counts as omitted, numeric strings are coerced) | `{"items": [...]}` (at most 20). Empty: an unknown `category` → `{"items": [], "finding": "no catalog category has that name", "hint", "catalog": [{productId, name}]}`; any other empty result → `{"items": [], "finding": "no matching products found"}`. |
-| `view_cart` | — | `services.get_cart` → `{"items": [...], "total": …}`, priced per the cart-pricing paragraph below; an empty cart is `{"items": [], "total": 0}`. |
+| `filter_products` | `category`, `minPrice`, `maxPrice`, `badge` (`bestseller`\|`new`; all optional, inclusive bounds; blank counts as omitted, numeric strings are coerced) | `{"items": [...]}` (at most 20). Empty: an unknown `category` → `{"items": [], "finding": "no catalog category has that name", "hint", "catalog": [{productId, name}]}`; any other empty result → `{"items": [], "finding": "no matching products found"}`. |
+| `view_cart` | — | `services.get_cart` → `{"items": [...], "subtotal": …, "shipping": …, "total": …}`, priced per the cart-pricing paragraph below. |
+| `view_order` | — | The customer's latest order, with its status and totals. |
 | `add_to_cart` | `productId` (required), `quantity` (≥ 1, default 1) | Quantities accumulate → `{"found": true, …line}`, or `{"found": false, "reason": …}` for an id that does not resolve. Subject to the executor's write-target grounding hold (`DESIGN.md` §6.1). |
 | `remove_from_cart` | `productId` (required), `quantity` (omit to remove the whole line) | `{"found": true, "removed": …, …}` (`removed: false` when the product was not in the cart), or `{"found": false, "reason": …}`. Subject to the same grounding hold (`DESIGN.md` §6.1). |
 | `clear_cart` | — | `{"cleared": true}` (also for an already-empty cart). |
-| `place_order` | — | Snapshots the cart at current catalog prices with a computed total and clears the cart → the order as JSON; on an empty cart, the plain string `The cart is empty — add an item before placing an order.` |
+| `place_order` | — (the shop's policy supplies the summary the customer was shown) | Snapshots the cart at current catalog prices, with shipping, and takes exactly the ordered quantities out of the cart → the order as JSON; on an empty cart, the string `The cart is empty — add an item before placing an order.`; when the cart or a price no longer matches the shown summary, no order and a string that says to look again. Without a policy it orders the live cart with no confirmation. |
 | `get_profile` | — | `{"name", "deliveryAddress"}`, absent fields `null` — never a not-found shape. |
 | `save_profile` | `name`, `deliveryAddress` (both optional) | Upserts; an omitted field keeps its stored value, never clears it → the saved profile. |
 | `query_graph_data` | `question`, `dataset` (both required; `dataset` ∈ `catalog`, `knowledge_base`) | Below. |
 
-**Cart pricing** (`view_cart`, `place_order`, and the `cart` of `GET /shop/api/state`). Every
-read prices the cart live: the `CartItem` lines in `ws:{ws}`, then one batch lookup of their
-`productId`s in `reference`. Each priced line carries `name`, `price` and `lineTotal` =
-`price × quantity`, unrounded (3 × `0.1` → `0.30000000000000004`); `total` is the sum of the line
-totals, and `0` (an integer) when there are no priced lines. A line whose `productId` no longer
-resolves in `reference` is omitted from `items` and `total`, and `place_order` does not snapshot
-it, yet the order write deletes every `CartItem`, so that line disappears with the order. A cart
-holding only such lines reads as empty, and `place_order` answers the empty-cart string and
-writes no order.
+**Cart pricing** (`view_cart`, `place_order`, `POST /shop/api/cart` and the `cart` of `GET /shop/api/state`). Every read prices
+the cart live: the `CartItem` lines in `ws:{ws}`, then one batch lookup of their `productId`s in `reference`. Each priced line
+carries `name`, `price` and `lineTotal`; `subtotal`, `shipping` (15 below a subtotal of 150, else 0; 0 for an empty cart) and
+`total` are computed in cents (`pricing.py`). A line whose `productId` no longer resolves is omitted from `items` and the
+totals, and `place_order` does not snapshot it.
+
+**In the shop's turns** the turn policy also shapes the results: `lookup_product_fact` returns the product's whole page in the
+run's language, the product tools use the page's category names and carry a note that the shop shows the result to the
+customer itself, `add_to_cart`, `remove_from_cart` and `clear_cart` return the cart after the change, and a `post_message`
+the policy keeps back answers `not posted: …` (`DESIGN.md` §6.1).
 
 **`query_graph_data`'s contract.** The tool's own arguments are not the answer: it makes a
 second, internal LLM call (`step` kind, on the invoking node's model, §1.8) whose only accepted

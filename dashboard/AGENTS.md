@@ -15,6 +15,8 @@ Live spec: `docs/DESIGN.md` (the code wins where plan and code differ).
 - `tests/`, `tests/live/` and `tests/fakes/` have no `__init__.py`, and `tests/fakes/` must not get one: tests import helpers
   as top-level modules (`from fakes import FakeCheck` resolves to `tests/fakes.py`; `tests/fakes/` holds the fake MCP/TCP
   servers, `fake_tcp` imported after a `sys.path` insert, `fake_mcp.py` run by path). Adding an `__init__.py` makes that directory shadow the module.
+- **The shop's spending record** (`checks/shop_spend.py`, source `shop-spend`) is another component's SQLite file, read `mode=ro`;
+  its contract is `falkor-chat/server/falkorchat/spend_schema.sql`, whose views hold the only definition of a total.
 - **Page 2 state and controls.** The remembered view is the one `localStorage` key `dashboard.initiatives.view.v1` (read at load,
   every field checked against its control's set); the controls are static HTML outside rows. `index.html` and the scripts are held
   to an exact structural allowlist (`tests/webscan.py`, run by `tests/test_web_page.py`): a new element, link, control or request
@@ -37,8 +39,8 @@ Live spec: `docs/DESIGN.md` (the code wins where plan and code differ).
   the transient user unit `graphmind-dashboard`, whose settings live in `dev-env/devenv/launch.py` (`DASHBOARD_PROPERTIES`; tests in `dev-env/tests/unit/`): no unit file, nothing
   starts by itself. Log: `~/.local/state/graphmind-ai-lab/dashboard.log`, not the journal. It stops with `dev-env/dev-env stop`.
 - **Read-only is structural and guard-tested**: only `checks/probe_mcp.py` and `checks/gitdates.py` (read-only `git` verbs pinned in
-  `ALLOWED_VERBS`, scratch environment, configured filter drivers neutralised, `git` found on `DASHBOARD_PATH`) may import `subprocess`, only `checks/coordination.py` and `readonly.py` `falkordb`, only `identity_ro.py` `wilib`.
-  The read surface is the graph, the work-item registry, the repo's documents (opened non-blocking, regular files only) and `git` history. Never call `coordgraph.identity.load_identity`/`Store.read_state`
+  `ALLOWED_VERBS`, scratch environment, configured filter drivers neutralised, `git` found on `DASHBOARD_PATH`) may import `subprocess`, only `checks/coordination.py` and `readonly.py` `falkordb`, only `checks/shop_spend.py` `sqlite3`, only `identity_ro.py` `wilib`.
+  The read surface is the graph, the work-item registry, the spending record, the repo's documents (opened non-blocking, regular files only) and `git` history. Never call `coordgraph.identity.load_identity`/`Store.read_state`
   (it takes the work-items flock and may write); `identity_ro.py` reads the journal and tracked file. A planted violation turns
   each guard red: when you add a legitimate use, extend the allowlist in the guard test deliberately.
 - **Failure text never reaches `/api/state`**: only the fixed reason classes in `model.py`; raw stderr and exceptions go to the

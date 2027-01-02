@@ -13,11 +13,11 @@ engineering** (Claude Code and OpenCode artifacts).
   everything**: chat history, workspace/reference data, workflow definitions and execution
   traces. GraphRAG (in-graph vector + traversal) and graph-state-machine workflows. Design and
   query library are locked and live-verified; milestone status: `falkor-chat/docs/BACKLOG.md`.
-- `salesperson/` — Business-facing, mobile-first storefront SPA (React + Vite + TypeScript,
-  `i18next` in English/Brazilian Portuguese/Spanish) for the workflow-engine-backed `salesperson`
-  agent hosted by `falkor-chat/`'s server: a pure static bundle, served at `/shop` on that same
-  FastAPI process (one process, one port, no CORS). Per `docs/requirements/salesperson-ui.md` /
-  `docs/plans/salesperson-ui.md`; record and open items: `falkor-chat/docs/HISTORY.md`/`BACKLOG.md`.
+- `salesperson/` — **Synthwire**, the demo online shop with a salesperson agent to chat with (React + Vite + TypeScript, English,
+  Brazilian Portuguese, Spanish): a static bundle served at `/shop`, with its API `/shop/api`, by a `falkor-chat` server. That
+  server is **a deployment of its own**, started by `falkor-chat/scripts/start_demo.sh`; `dev-env`'s main server on port 8000 does
+  not serve it. Live spec `salesperson/docs/DESIGN.md`; requirements/plan `docs/requirements/cyber-storefront.md` /
+  `docs/plans/cyber-storefront.md`; record and open items: `falkor-chat/docs/HISTORY.md`/`BACKLOG.md`.
 - `opencode/` — Personal OpenCode configuration. **`agents/tank/`** is the one live agent: a
   headless, local-model DevOps variant that runs a read-only health/hygiene check by default and
   can bring up/tear down one Docker-Compose environment it itself started
@@ -35,7 +35,7 @@ engineering** (Claude Code and OpenCode artifacts).
   CPG-specific. **Root `docs/HISTORY.md`/`docs/BACKLOG.md` are this component's own** (their own
   headers say so) though they sit at the repo root — a
   delivery entry or backlog item for any other component belongs in that component's own `docs/`
-  tree instead (or, for one with none of its own, e.g. `salesperson/`, the tree of the component
+  tree instead (or, for one with no backlog or history of its own, e.g. `salesperson/`, the tree of the component
   that hosts it — see that Structure bullet above).
 - `cypher-mcp/` — the **`cypher` MCP server** (stdio, Python): the single read-only tool
   `mcp__cypher__query(graph, cypher)` over FalkorDB, generic (not `cpg_*`-only). **Runs
@@ -55,8 +55,8 @@ engineering** (Claude Code and OpenCode artifacts).
 - `dashboard/` — Read-only, owner-only pages for the local network (stdlib Python server on port 8300, no login by
   stakeholder decision): a Summary of problems only, in three areas (waiting on the owner, execution/blocked, service
   health), and an Initiatives page (every registered feature, its stage, progress and last change). Reads the
-  `coordination` graph through `coordgraph`, the work-item registry, documents and git history, and probes
-  `falkordb-dev`, `ccg-falkordb`, the falkor-chat server and the `cypher` MCP; within 60 s of a change. View only (no
+  `coordination` graph through `coordgraph`, the work-item registry, documents, git history and the shop's spending record,
+  and probes `falkordb-dev`, `ccg-falkordb`, the falkor-chat server and the `cypher` MCP; within 60 s of a change. View only (no
   control changes data); run tests with `dashboard/` as cwd.
   AC-7 (reachable from another device) stays an owner check until recorded.
 - `dev-env/` — `dev-env start` brings up this repository's own services (main database, both falkor-chat servers, ccg's
@@ -92,7 +92,7 @@ engineering** (Claude Code and OpenCode artifacts).
 | Component | Entry doc(s) |
 |---|---|
 | `falkor-chat/` | `falkor-chat/README.md` · `falkor-chat/AGENTS.md` · live spec: `falkor-chat/docs/DESIGN.md` (graph), `falkor-chat/docs/SERVER.md` (server process), `falkor-chat/docs/QUERIES.md` |
-| `salesperson/` | `salesperson/README.md` · `salesperson/AGENTS.md` · `docs/requirements/salesperson-ui.md` · `docs/plans/salesperson-ui.md` |
+| `salesperson/` | `salesperson/README.md` · `salesperson/AGENTS.md` · live spec: `salesperson/docs/DESIGN.md` · `docs/requirements/cyber-storefront.md` · `docs/plans/cyber-storefront.md` |
 | `opencode/` | `opencode/AGENTS.md` · `opencode/docs/manuals/local-llm.md` · `opencode/agents/tank/README.md` |
 | `cpg/` | `cpg/README.md` (incl. "Running a build and an answer") · `docs/HISTORY.md` · `docs/BACKLOG.md` · `docs/requirements/cpg-query-access.md` · `docs/requirements/connected-code-graph.md` · `docs/plans/connected-code-graph-p1.md` · `docs/test-reports/connected-code-graph-p1-closure-report.md` · `skills/cpg-analysis/SKILL.md` |
 | `cypher-mcp/` | `cypher-mcp/README.md` |
@@ -113,9 +113,8 @@ engineering** (Claude Code and OpenCode artifacts).
   (`falkor-chat/CLAUDE.md` imports it) — FalkorDB OpenCypher (not Neo4j): no APOC/GDS, vector
   indexes via DDL, index-before-constraint. Keep the query suite green
   (`./scripts/test_queries.sh`).
-- **Salesperson storefront UI tasks** → `salesperson/` (the SPA) plus `falkor-chat/` (the server
-  it deploys on, `/shop` mount) — follow `salesperson/AGENTS.md` and `falkor-chat/docs/SERVER.md`
-  §1.3 for the storefront surface; delivery record and open items in
+- **Salesperson storefront tasks** → `salesperson/` (the SPA) plus `falkor-chat/` (the server and the agent behind it) —
+  follow `salesperson/AGENTS.md`, `salesperson/docs/DESIGN.md` and `falkor-chat/docs/SERVER.md` §1.3/§1.4; delivery record and open items in
   `falkor-chat/docs/HISTORY.md`/`BACKLOG.md`, not root `docs/`.
 - **OpenCode agent tasks** → `opencode/` — `agents/tank/` is the one live agent; follow `opencode/AGENTS.md` and
   `opencode/agents/tank/README.md` for setup/run, `opencode/docs/manuals/local-llm.md` for local

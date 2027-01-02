@@ -240,28 +240,6 @@ def _probe(fn):
         raise
 
 
-# ── DRAFT, until the paid trials have settled the prompt of salesperson@v10 (cyber-storefront
-# plan §4). Neither the published def nor its copy in a workspace can be changed, so an ordinary
-# start must not use the version up in `reference` or `ws:demo`.
-# THEN DELETE from this line to "end of DRAFT", and server/tests/test_seed_salesperson_draft.py.
-draft = {"key": SALESPERSON_KEY, "version": SALESPERSON_VERSION}
-live = []
-if config.REFERENCE_GRAPH == "reference" and _probe(
-        lambda: services.get_workflow_def(ctx, **draft)) is None:
-    live.append("`reference`")
-if ctx.ws == "demo" and _probe(lambda: services.get_snapshot(ctx, **draft)) is None:
-    live.append("`ws:demo`")
-if live and os.environ.get("FALKORCHAT_PUBLISH_DRAFT") != "1":
-    sys.exit(
-        f"ERROR: {SALESPERSON_KEY}@{SALESPERSON_VERSION} was not published into "
-        f"{' and '.join(live)}: its prompt is a draft until the paid trials are done, and what "
-        "is written there cannot be changed.\n"
-        "       To try it, use another reference graph and another workspace, both:\n"
-        "         FALKORCHAT_REFERENCE_GRAPH=reference-try FALKORCHAT_WS_ID=try\n"
-        "       To publish it for good: FALKORCHAT_PUBLISH_DRAFT=1"
-    )
-# ── end of DRAFT
-
 for spec in DEFS:
     key, version = spec["key"], spec["version"]
     def_pre = _probe(lambda: services.get_workflow_def(ctx, key=key, version=version))

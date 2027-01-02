@@ -38,6 +38,21 @@
 - When a query has variants (scoped/unscoped, optional clauses), EXPLAIN each variant's sent text and derive its cost terms from that plan; the bound's coverage probe varies every cardinality the plan's anchor and traversals scan, not only the axes the design named.
 - A test or proof that runs a real bring-up script on scratch ports is run once with the scratch FalkorDB dead and Docker unreachable (`scripts/test_machine_model_overlay.sh`, case 6, is the model): the start scripts then call `start_falkordb.sh`, whose defaults are the live container name and data volume. Its waits need evidence that the launch began, not only a free lock.
 - A plan or change that edits the embedding default, a `dim` entry or the set of `defaults` kinds in `config/models.json` says when each machine's `~/.config/graphmind-ai-lab/models.json` gets the same edit. An *added* `dim` entry or kind goes there first. A *changed* embedding default or `dim` cannot: while the two files differ, in either order, every bring-up on that machine is refused, so the plan names that window.
+- A rule that replaces or drops the model's reply based on which tools ran is checked against every pair of tool results, and against each question the system prompt tells the agent to ask. A required question the rule can drop is a finding.
+- A query that answers with a status string is run once with `null` for each parameter. A status that says "written" while the graph is unchanged, or that is reached only through a `CASE … ELSE`, is a finding.
+- A planted fault that can send a raw value into a unique property (an id without its normalisation, a removed `strip()` or length check) runs only on a private container, never on `falkordb-dev`: such a value crashes the whole instance.
+- A new raise in a read that several callers share (`get_cart`, `get_current_order`) is followed to every caller, the polled `/shop/api/state` first, and to every write that reads its answer afterwards: a saved change must not be answered with an error that means "nothing changed".
+- A pattern that lets the model's words stand in for a question the shop must ask is fed questions about something else with the same words ("go ahead and …?"), and the message that stores the authorisation must end on the order question.
+- A check that deletes the model's words is run on a correct answer from every tool the prompt names, aggregates included.
+- Where a stored record authorises what a message showed (`Cart.shownSummary`), every writer of it has a test that changes the source before each later read, and one that no other question stores it.
+- A guard against publishing a create-only definition covers every graph the script writes it to, the workspace snapshot included.
+- A claim that a file or log holds no key or address is tested through the outermost writer with a provider that fails, and once with a key that `http.client` refuses (`\r` at its end); the client's own line is a bound.
+- A retry added to a call someone waits for is checked against a failure that comes just before the call's own time limit, and the longest total wait is stated.
+- A rule that reads the last sentence of a model's text is tried with the same question broken over lines, with "…" and as a numbered list.
+- A check that corrects the model with a figure is driven through each state in which the figure's source changes (an empty cart after an order, a new cart beside an old order). The *text* of the correction is compared with that state, not only the verdict.
+- Tests of a sentence check go through the entry that production calls, so that an argument the wiring drops turns one red (PC-2).
+- A check of closed word forms on the agent's sentences is first fed the plainest wrong answer to every scripted line it is meant for, in each language, with the nouns of that line's own question. A set of the author's sentences is a bound.
+- A tool result that asks the model to call a tool again says which arguments of the first call to keep, and what holds when nothing it offers fits.
 
 ## Evidence bar
 

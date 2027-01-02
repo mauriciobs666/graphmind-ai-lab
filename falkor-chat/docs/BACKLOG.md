@@ -73,23 +73,6 @@ passes. The plan's optional run of the test before the change is skipped if no c
 
 - **Owner:** stakeholder.
 
-### GAL-I01-D0011 — The shop's join screen can fail without a message, or send a language it does not show
-
-- **Status:** 🔵 proposed — `docs/reviews/shop-reset-language-step-impl.md` m-1 and m-4, 2026-12-24
-
-> Three faults in `JoinScreen` and `useJoin`, all older than the GAL-I01-D0008 fix. (a) The ordinary
-> join form shows nothing when joining fails with a 500, a rejected fetch or a 422 on `language`.
-> (b) When the health call failed, the language menu after a reset shows English while "Continue"
-> sends the previous language. (c) When the browser reports it is offline, the button waits on
-> "Joining…" with no message. Failing at once instead (`networkMode: 'always'`) would make the
-> ordinary form hit (a), so (c) must land together with (a). The storefront redesign (GAL-F0081,
-> `docs/requirements/cyber-storefront.md`) may replace this screen; check it first.
-- **Done when:** every failed or offline join shows one message and can be retried on both forms, and
-  the language shown is the one sent.
-- **Depends on:** nothing
-- **Priority:** low
-- **Touches:** `salesperson/src/routes.tsx`, `salesperson/src/api/hooks.ts`
-
 ### GAL-I02-K0002 — Live-verify the K-102 embed-timeout retry on the MCP ingest path
 
 - **Status:** 🔵 proposed — `docs/test-reports/embed-order-swaps-report.md`, 2026-11-20
@@ -300,22 +283,6 @@ passes. The plan's optional run of the test before the change is skipped if no c
 > replies with correct amounts.
 - **Owner:** `coder` (F4), `qa-engineer` (F5).
 
-### K-085 — es storefront doubles an item already in the cart when the next message adds a different one
-
-- **Status:** 🔵 proposed — `docs/test-reports/salesperson-cart-product-id2-report.md` DEF-3, 2026-10-26
-
-> On "Agrega 1 Wireless Mouse Pro" → "También agrega 1 Portable SSD 1TB", es re-added the mouse in
-> 8/24 conversations (en and pt-BR 0/24). The off-turn guard holds the re-add, which is a slug guessed
-> from history; then the model's own `lookup_product_fact` grounds the id and the add dispatches.
-> The guard is working as designed: this is the residual risk the stakeholder accepted when K-078
-> chose provenance grounding. The model rebuilds the cart from conversation history it can't
-> check. Rejected in the K-078 review: hold an id already in the cart unless the message names
-> it (text grounding again, which fails for es/pt-BR) and keep an id held for the rest of the turn
-> (breaks the guess → held → lookup → add recovery that en and confirmation turns depend on). Lead
-> candidate: show the previous turn's cart in the `CONTEXT` block (~30–60 tokens per call, grounds
-> no ids, no def bump, effect unmeasured). The customer does see the doubled quantity.
-- **Owner:** `architect`, then an implementer; live re-measure (C1 + C2) by `qa-engineer`.
-
 ### K-088 — A product-type question that reaches `query_graph_data` gets a misleading count
 
 - **Status:** 🔵 proposed — `docs/test-reports/salesperson-query-graph-data-report.md` DEF-2 and "DEF-2 counterfactual probe", 2026-10-28
@@ -350,23 +317,6 @@ passes. The plan's optional run of the test before the change is skipped if no c
 > any D6 change re-runs `browse`.
 - **Owner:** `architect` (the shape of (a) + (b)), then an implementer; `qa-engineer` for the
   probes and the live re-measure.
-
-### K-089 — Storefront replies mistranslate exact catalog product names
-
-- **Status:** 🔵 proposed — `docs/test-reports/salesperson-query-graph-data-report.md` DEF-1, 2026-10-28
-
-> **The failure.** `query_graph_data` returns the exact English names, but the `assistant` step on
-> ministral renders them as different products. "Gaming Mouse Pad XL" becomes
-> "Pantalla para juegos XL" (a gaming screen) in es, 10/12, and "Mouse de Gaming XL" in pt-BR,
-> 7/12. So in most browse lists the mouse pad reads as another item.
->
-> **Scope.** This is a reply-layer issue that predates K-086; K-086 only made the lists appear.
-> Under a strict reading of "lists the 4", it would fail that run's B2.
->
-> **Remaining.** Decide whether the reply keeps catalog names verbatim, for example through an
-> instruction in the `salesperson` prompt, which needs a def bump. Then re-measure with
-> `refire_probe.py --schedule browse`. The mitigation is untested.
-- **Owner:** `architect` (prompt vs other lever), then an implementer; `qa-engineer` to re-measure.
 
 ### K-090 — Two `query_graph_data` shape classes compile but fail at execution and kill the turn
 
@@ -1013,7 +963,7 @@ passes. The plan's optional run of the test before the change is skipped if no c
   `test_queries.sh` addition per the plan's own "every new Cypher shape raises the baseline" rule.
 
 Filed from the Cyber storefront build (`GAL-F0081`), highest priority first (`GAL-I01-D0017` to
-`GAL-I02-K0114`). A change to the shop agent's prompt, checks, tools or model needs a new full paid run
+`GAL-I02-K0115`). A change to the shop agent's prompt, checks, tools or model needs a new full paid run
 before the measured result holds again.
 
 ### GAL-I01-D0017 — The shop: the agent removes a product when asked which one is cheapest
@@ -1208,6 +1158,22 @@ mouse." can stay with nothing to refer to. The checks are known to miss their li
 
 - **Done when:** each point is fixed with a test, or dropped with a reason.
 - **Owner:** `coder`.
+
+### GAL-I02-K0115 — The shop: measure it again before a local model answers
+
+- **Status:** 🔵 proposed — filed 2027-01-01; replaces K-085 (`GAL-I01-D0026`) and K-089 (`GAL-I01-D0027`)
+- **Priority:** low
+- **Depends on:** none
+- **Touches:** none
+
+The two faults of the small local models, an item doubled when a different one is added (K-085) and product names translated
+in replies (K-089), are closed on Claude Haiku 5.5: the measured run found neither (`docs/test-reports/cyber-storefront-report.md`,
+`0d0ec3af`). That says nothing about another model. Before a local model answers in the shop it needs its own run, with the
+checks of `docs/plans/cyber-storefront.md` §6: facts and cart compared with the graph after every turn and with what the
+visitor asked for, and every sentence of the agent read by hand against that turn's facts.
+
+- **Done when:** the run is done on the chosen local model and judged by the pass rule of `docs/requirements/cyber-storefront.md` AC-18.
+- **Owner:** `qa-engineer`.
 
 ## Deferred — M2.5 hardening track
 

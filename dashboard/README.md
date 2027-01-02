@@ -4,7 +4,7 @@ A view-only web page for the owner with two pages. The **Summary** (the landing 
 in this order:
 
 1. **Waiting on you** — a paused unit with its question; a requirement `Ready for design` with no plan yet; a review with verdict
-   "needs changes" whose reviewed document is still open.
+   "needs changes" whose reviewed document is still open; a spending warning of the shop (see "Shop spending").
 2. **Execution** — blocked units and blocked items (needs or depends-on not met), and "Coordination graph is behind the files".
 3. **Health** — `falkordb-dev`, `ccg-falkordb`, the falkor-chat server and the `cypher` MCP server, up or down with a short
    reason.
@@ -54,6 +54,15 @@ is `http://127.0.0.1:8300/#initiatives` and needs no extra route.
   Routine and not counted in the chip.
 - Failure reasons are fixed words (`timeout`, `refused`, `bad-reply`, `loading`, `http-5xx`, `image-not-built`,
   `docker-unreachable`, `command-changed`, `invalid-config`, ...). The raw text goes to the service log only.
+
+## Shop spending
+
+The shop counts its paid model calls in a small SQLite file. Each time the total passes another step (US$5 unless the shop is
+told otherwise), or a call's cost could not be known, **Waiting on you** shows a row with the total and the command that
+dismisses it, to run from the repo root: `falkor-chat/scripts/shop_spend.sh --dismiss <id>` (the script alone shows the total).
+The dashboard only reads the file. A record it cannot read is a notice, not an empty area. With no file at the default path
+nothing has been counted; if the shop is given another path (`FALKORCHAT_SPEND_DB`), give the dashboard the same one in
+`DASHBOARD_SHOP_SPEND_DB`.
 
 ## The Initiatives page
 
@@ -171,6 +180,7 @@ Environment only, read once at start, all optional. A **set but blank** value is
 | `DASHBOARD_COORD_HOST` / `_PORT` | `127.0.0.1` / `6379` | FalkorDB holding the coordination graph |
 | `DASHBOARD_COORD_KEY` | `coordination` | Graph key |
 | `DASHBOARD_MCP_CONFIG` | `<repo_root>/.mcp.json` | Read only for the `cypher` server's `FALKORDB_HOST`/`FALKORDB_PORT` |
+| `DASHBOARD_SHOP_SPEND_DB` | `~/.local/state/graphmind-ai-lab/spend.sqlite3` | The shop's spending record, an absolute path (see "Shop spending") |
 | `DASHBOARD_DOCKER_HOST` | unset | Passed to the cypher probe's `docker` as `DOCKER_HOST` |
 | `DASHBOARD_DOCKER_CONTEXT` | unset | Passed as `DOCKER_CONTEXT` |
 | `DASHBOARD_PATH` | `/usr/local/bin:/usr/bin:/bin` | `PATH` of the cypher probe child and of the `git` the Initiatives page runs to date each effort (a `git` outside it makes every last-changed date read "not recorded"; the "git setting" the dashboard names in that notice is this one); absolute existing directories that equal their own realpath (no symlinks: write `/usr/bin`, not `/bin`, where `/bin` links to `usr/bin`); the unset default is not validated |
@@ -185,7 +195,7 @@ defaults the worst displayed age is 38 s. A `docker` outside `DASHBOARD_PATH` (a
 
 - **Bound `0.0.0.0` with no login, by stakeholder decision (FR-9).** Anyone on the local network can read every title the page
   shows: waiting question text, review and requirement paths and slugs, ledger names, blocked item refs, service up/down and
-  short failure reasons; and, on the Initiatives page, every registered feature's title, ID and component and the paths of its
+  short failure reasons; the shop's spending total; and, on the Initiatives page, every registered feature's title, ID and component and the paths of its
   documents. It carries no credentials and cannot change anything. `falkordb-dev` has no password and
   accepts writes. It is not published on the local network's addresses, but a device there that adds a route to the Docker
   bridge gateway address through this host can still reach port 6379: an accepted risk (GAL-I01-D0006, `falkor-chat/docs/BACKLOG.md`).

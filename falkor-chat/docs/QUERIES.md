@@ -388,7 +388,8 @@ MATCH (m)-[:POSTED_BY]->(author)
 RETURN m.msgId AS msgId, m.text AS text, m.role AS role, m.createdAt AS createdAt,
        coalesce(author.userId, author.agentId) AS authorId,
        author.displayName AS displayName, labels(author) AS authorType,
-       coalesce(m.toolsUsed, []) AS toolsUsed
+       coalesce(m.toolsUsed, []) AS toolsUsed,
+       m.shopFacts AS shopFacts, m.agentText AS agentText, m.agentCart AS agentCart
 ORDER BY m.createdAt
 ```
 *`length(path)` is not supported in ORDER BY on this build — use `m.createdAt`
@@ -400,6 +401,9 @@ that was never stamped (no property) and a step that dispatched nothing as the s
 `executor._assemble_messages` reads it back to tag a tool-backed `assistant` turn when the
 thread is replayed into a later turn's prompt, so a small model sees its own tool-use
 precedent.*
+
+*`shopFacts`, `agentText` and `agentCart` exist only on storefront agent replies (`DESIGN.md` §5.1): the repository adds
+`shopFacts`/`agentText` to a row only when `shopFacts` is set, and `agentCart` only when set.*
 
 ### Read a thread window (cursor-based pagination)
 
@@ -857,7 +861,8 @@ WITH t, tailRel, prev, dup, author, mems, seeds,
      (dup IS NULL AND author IS NOT NULL) AS ok
 FOREACH (_ IN CASE WHEN ok THEN [1] ELSE [] END |
   CREATE (m:Message {msgId: $msgId, text: $text, role: $role,
-                     createdAt: $createdAt, threadId: $threadId})
+                     createdAt: $createdAt, threadId: $threadId,
+                     shopFacts: $shopFacts, agentText: $agentText, agentCart: $agentCart})
   CREATE (prev)-[:NEXT]->(m)
   DELETE tailRel
   CREATE (t)-[:TAIL]->(m)
@@ -873,6 +878,9 @@ RETURN ok                 AS written,
        dup  IS NOT NULL   AS dupMsg,
        author IS NOT NULL AS authorFound
 ```
+
+*Both forms (`post_agent_answer`, `post_agent_answer_first`) write the three optional storefront properties `$shopFacts`,
+`$agentText`, `$agentCart`; a `null` parameter stores no property.*
 
 *This is the §4 subsequent write without its quote clauses (an agent answer never quotes), with
 **one added block**: a second guarded `UNWIND` resolves the
@@ -2672,8 +2680,9 @@ longer listed, so a re-run writes nothing it already wrote.*
 
 A fixed-shape, seed-script-write-only electronics catalog in the global `reference` graph —
 `Product` is looked up by property key, never traversed from a workspace node, so it needs no
-per-workspace materialization. It backs the `salesperson` agent's tools: an exact-name fact lookup
-(§15.1), a category/price-range filter (§15.2), and the constrained generated read (§15.3). There
+per-workspace materialization. It backs the `salesperson` agent's tools (an exact-name product page,
+§15.5; a category/price-range filter, §15.2; the constrained generated read, §15.3, which uses the
+name lookup of §15.1) and the shop's catalogue page (§15.4). There
 is no full-text index on `Product`; wording tolerance is the calling model's argument extraction,
 not fuzzy matching in the database.
 
@@ -2693,22 +2702,17 @@ RETURN p.productId AS productId, p.name AS name,
 LIMIT 1
 ```
 Anchors on the `Product.nameNormalized` range index — a single `Node By Index Scan`. Zero rows means
-"no such product"; the service returns `None`, never a fabricated row, and `LookupProductFactTool`
-answers `{"found": false, "hint": …, "catalog": [{productId, name}, …]}` — every product (up to
-`CATALOG_INDEX_LIMIT`, 50), sorted by name, ID and name only, no price (`Services.catalog_index`,
-built from §15.2's query with no filters) — so a model that looked up a translated name can pick the
-real product's `productId`. `LIMIT 1` guards against two same-named products (`nameNormalized`
-carries no uniqueness constraint).
+"no such product"; the service returns `None`, never a fabricated row. `LIMIT 1` guards against two
+same-named products (`nameNormalized` carries no uniqueness constraint).
 
-`productId` is the key a `CartItem` is keyed on (§16). `LookupProductFactTool` returns the row
-verbatim, so the id reaches the model's context; the cart tools take that `productId` and the
-service resolves it with `lookup_products_by_id` (§16.9), not by name through this query.
+`Services.lookup_product` serves only `query_graph_data`'s empty-result check (is a product name that was
+filtered on known?). The `lookup_product_fact` tool reads §15.5.
 
 ### 15.2 `filter_products` — category/price-range filter
 
 ```cypher
-// $categoryNormalized, $minPrice, $maxPrice are each optional (NULL when the caller
-// omits that filter). $limit bounds the result size (services.py's DEFAULT_FILTER_LIMIT).
+// $categoryNormalized, $minPrice, $maxPrice, $badge are each optional (NULL when the caller
+// omits that filter). $limit bounds the result size (tools.py's DEFAULT_FILTER_LIMIT).
 // $categoryNormalized = extraction.normalize_name(category), computed by
 // Repository.filter_products. A category that normalizes to "" (empty/whitespace-only)
 // is sent as NULL — coalesce reads only NULL as "no filter"; "" would match nothing.
@@ -2716,16 +2720,17 @@ MATCH (p:Product)
 WHERE p.categoryNormalized = coalesce($categoryNormalized, p.categoryNormalized)
   AND p.price >= coalesce($minPrice, -1.0)
   AND p.price <= coalesce($maxPrice, 1000000000.0)
+  AND coalesce(p.badge, '') = coalesce($badge, p.badge, '')
 RETURN p.productId AS productId, p.name AS name,
        p.category AS category, p.price AS price
-ORDER BY p.price ASC
+ORDER BY p.price ASC, p.productId ASC
 LIMIT $limit
 ```
 
 **Why `coalesce`, not `$param IS NULL OR prop = $param`.** The null-guard form degrades to a full
 `Node By Label Scan` on every call, even with a selective bound value
-(`claude/graph-dba/falkordb-quirks.md`); with three independent optional predicates, branching into
-separate query strings (the §14.6 `list_matches` fix) would need up to eight. Instead:
+(`claude/graph-dba/falkordb-quirks.md`); with four independent optional predicates, branching into
+separate query strings (the §14.6 `list_matches` fix) would need up to sixteen. Instead:
 - `category`'s optional equality is a self-referential `coalesce`, tautologically true when
   `$categoryNormalized` is `NULL` (every `Product` has a non-null `categoryNormalized`). It does not
   anchor an index scan on its own and does not need to, because
@@ -2738,17 +2743,23 @@ separate query strings (the §14.6 `list_matches` fix) would need up to eight. I
 Results are identical to the null-guard form across every filter combination. An all-omitted call
 lists the whole catalog, bounded by `$limit`, ordered by price ascending.
 
-**Blank means omitted.** `Repository.filter_products` maps a `category` that normalizes to `""` to
-`NULL`; `FilterProductsTool` (`_coerce_price_bound`) maps a blank/whitespace-only `minPrice`/
+`$badge` (`bestseller`, `new`) is stripped and lower-cased; both sides are `coalesce`d to `''` because a bare
+`null = null` would drop the products without a badge.
+
+**Blank means omitted.** `Repository.filter_products` maps a `category` that normalizes to `""` (and a blank `badge`) to
+`NULL`; `FilterProductsTool` (`coerce_price_bound`) maps a blank/whitespace-only `minPrice`/
 `maxPrice` string to `None` and a numeric string (`"50"`) to that `float`; any other string is passed
 through and would match nothing. Zero rows means "nothing matches", and the **tool** builds the
 result: when a `category` was given, it first checks whether that category exists by re-running
 this query with that `category` only and `$limit = 1` (`Services.has_category`). An unknown category
 returns `{"items": [], "finding": "no catalog category has that name", "hint": …, "catalog": […]}`
-(the same price-free list as a §15.1 miss); every other empty result is
-`{"items": [], "finding": "no matching products found"}`. `Services.catalog_categories` is the
-distinct stored `category` values of this query run unfiltered (no extra Cypher). `FilterProductsTool`
-returns the rows verbatim, including `productId`; the storefront catalog route keys on it too.
+(the price-free list of §15.5's miss); every other empty result is
+`{"items": [], "finding": "no matching products found"}`. In a chat of the shop the model may name a
+category as the pages show it: the tool then re-runs the query with the stored name, returns `category`
+under the page's name, adds `categories` to the unknown-category result, and answers a known category
+that another filter emptied with `{"items": [], "category": …, "finding": …}`.
+`Services.catalog_categories` is the distinct stored `category` values of this query run unfiltered (no
+extra Cypher). The rows carry `productId`. The storefront's catalogue route reads §15.4, not this query.
 
 ### 15.3 `query_graph_data` — the compiled read-only query (`querygen.compile`)
 
@@ -2816,6 +2827,46 @@ the text is a write, with `timeout = DEFAULT_QUERY_TIMEOUT_MS` (2500 ms) — a s
 this build enforces read `TIMEOUT` at batch granularity. Two shape classes that compile but fail at
 execution are open as **K-090**.
 
+### 15.4 `read_catalog` — the shop's page
+
+Every product with its text in one language, cheapest first, with no row limit. A product without a text in `$language`
+still has its row, with `null` text fields. `specs` is returned as stored, a JSON string.
+
+```cypher
+// $language
+MATCH (p:Product)
+WHERE p.price >= -1.0
+OPTIONAL MATCH (p)-[:HAS_TEXT]->(t:ProductText)
+  WHERE t.locale = $language
+RETURN p.productId AS productId, p.name AS name, p.category AS category,
+       p.price AS price, p.badge AS badge, p.featuredRank AS featuredRank,
+       p.relatedIds AS relatedIds, t.categoryLabel AS categoryLabel,
+       t.tagline AS tagline, t.description AS description, t.specs AS specs,
+       t.imageAlt AS imageAlt
+ORDER BY p.price ASC, p.productId ASC
+```
+
+### 15.5 `read_product_details` — one product's whole page
+
+The language-aware exact-name lookup behind the `lookup_product_fact` tool, in every run (English without a
+run language).
+
+```cypher
+// $nameNormalized $language
+MATCH (p:Product {nameNormalized: $nameNormalized})
+WITH p ORDER BY p.productId LIMIT 1
+OPTIONAL MATCH (p)-[:HAS_TEXT]->(t:ProductText)
+  WHERE t.locale = $language
+RETURN p.productId AS productId, p.name AS name, p.category AS category,
+       p.price AS price, p.badge AS badge, t.categoryLabel AS categoryLabel,
+       t.tagline AS tagline, t.description AS description, t.specs AS specs
+```
+On a miss the tool answers `{"found": false, "hint": …, "catalog": [{productId, name}, …]}` — every product (up to
+`CATALOG_INDEX_LIMIT`, 50), sorted by name, ID and name only, no price (`Services.catalog_index`, built from §15.2's
+query with no filters) — so a model that looked up a translated name can pick the real product's `productId`; in a chat
+of the shop the miss also lists `categories`. A hit carries `productId`, the key a `CartItem` is keyed on (§16): the
+cart tools take it and the service resolves it with `lookup_products_by_id` (§16.9), not by name.
+
 ---
 
 ## 16. Cart / Order — durable cart, deterministic totals, order lifecycle
@@ -2830,12 +2881,10 @@ keys (`customerId`, and the composite `(customerId, productId)`) — no syntheti
 `cartItemId`, mirroring the `WorkflowDefSnapshot` natural-key precedent (DESIGN §7.1). **`Cart`/
 `CartItem` carry no price** — the cart's displayed price is always the catalog's
 *current* price (`reference`), never a stored, staleable snapshot; §16.9 below is the two-graph
-read this forces. **`Order`/`OrderLine` carry a full frozen snapshot** (`name`, `unitPrice`,
-`quantity`, `lineTotal`): `place_order` computes and persists it once,
-atomically, and nothing ever re-derives it from a live catalog read again. `Order.total` is
-deliberately **not stored** — computed as `sum(OrderLine.lineTotal)` on read (§16.8): per-order
-line count is tiny, so this avoids a write-time-only derived field that could drift from its own
-source lines. `OrderLine` is a pure value-object always reached via `HAS_LINE`.
+read this forces. **`Order`/`OrderLine` carry a full frozen snapshot** (`name`, `unitPrice`, `quantity`, `lineTotal`, and the order's
+`shipping`): `place_order` persists it once, atomically, and nothing re-derives it from the catalogue. `subtotal` and `total`
+are **not stored**: they are computed from the lines and `shipping` on read (§16.8). `OrderLine` is a pure value-object
+always reached via `HAS_LINE`.
 
 **Indexes:** `DESIGN.md` §7.1. `Order.status` is unindexed, so the lifecycle CAS queries (§16.10)
 profile with a residual `Filter` above `Node By Index Scan | (o:Order)`, functionally identical (zero rows on a mismatch).
@@ -2915,66 +2964,74 @@ here needs to distinguish "never touched" from "emptied."
 MATCH (cart:Cart {customerId: $customerId})-[:HAS_ITEM]->(item:CartItem)
 DETACH DELETE item
 ```
-Used by the clear-cart tool; `place_order` (§16.7) clears the cart itself, inside its own
-query. A `MATCH` against
+Used by the clear-cart tool; `place_order` (§16.7) takes the ordered lines out itself, inside its
+own query. A `MATCH` against
 zero items is a plain no-op — no `UNWIND`-collapse risk (that quirk is about an empty **list
 parameter**, a different mechanism).
 
-### 16.7 `place_order` — snapshot + clear cart, one atomic query
+### 16.7 `place_order` — order what was shown, take it out of the cart, one atomic query
 
 ```cypher
-// $customerId, $orderId, $now, $lines: [{productId, name, unitPrice, quantity, lineTotal}, ...]
-MATCH (cust:Customer {customerId: $customerId})
+// $customerId $orderId $now $shipping
+// $shown: the stored summary text the visitor agreed to; null only to order the live cart
+// $lines = [{productId, name, unitPrice, quantity, lineTotal}], one per product
+OPTIONAL MATCH (cust:Customer {customerId: $customerId})
+OPTIONAL MATCH (cust)-[:HAS_CART]->(cart:Cart)
 OPTIONAL MATCH (dup:Order {orderId: $orderId})
-WITH cust, (dup IS NULL) AS created
-FOREACH (_ IN CASE WHEN created THEN [1] ELSE [] END |
-  CREATE (cust)-[:PLACED]->(:Order {orderId: $orderId, status: 'placed',
-                                     placedAt: $now, updatedAt: $now})
-)
-WITH cust, created
+WITH cust, cart, (dup IS NOT NULL) AS replayed
 UNWIND (CASE WHEN $lines = [] THEN [null] ELSE $lines END) AS line
-OPTIONAL MATCH (o:Order {orderId: $orderId})
-FOREACH (_ IN CASE WHEN created AND line IS NOT NULL THEN [1] ELSE [] END |
-  CREATE (o)-[:HAS_LINE]->(:OrderLine {productId: line.productId, name: line.name,
-                                        unitPrice: line.unitPrice, quantity: line.quantity,
-                                        lineTotal: line.lineTotal})
+OPTIONAL MATCH (cart)-[:HAS_ITEM]->(held:CartItem)
+  WHERE held.productId = line.productId AND held.quantity >= line.quantity
+    AND line.quantity > 0
+WITH cust, cart, replayed, count(DISTINCT held) AS heldCount
+WITH cust, cart, replayed,
+     (NOT replayed AND size($lines) > 0 AND heldCount = size($lines)
+      AND ($shown IS NULL OR coalesce(cart.shownSummary = $shown, false))) AS ok
+FOREACH (_ IN CASE WHEN ok THEN [1] ELSE [] END |
+  CREATE (cust)-[:PLACED]->(o:Order {orderId: $orderId, status: 'placed',
+                                     shipping: $shipping,
+                                     placedAt: $now, updatedAt: $now})
+  FOREACH (l IN $lines |
+    CREATE (o)-[:HAS_LINE]->(:OrderLine {productId: l.productId, name: l.name,
+                                         unitPrice: l.unitPrice,
+                                         quantity: l.quantity,
+                                         lineTotal: l.lineTotal}))
+  SET cart.updatedAt = $now, cart.shownSummary = null
 )
-WITH cust, created, count(CASE WHEN line IS NOT NULL THEN 1 END) AS lineCount
-OPTIONAL MATCH (cart:Cart {customerId: cust.customerId})-[:HAS_ITEM]->(item:CartItem)
-FOREACH (_ IN CASE WHEN created THEN [1] ELSE [] END | DETACH DELETE item)
-RETURN created, lineCount
+WITH cart, replayed, ok
+UNWIND (CASE WHEN ok THEN $lines ELSE [null] END) AS line
+OPTIONAL MATCH (cart)-[:HAS_ITEM]->(item:CartItem)
+  WHERE item.productId = line.productId
+WITH replayed, ok, item, (item.quantity - line.quantity) AS remaining
+FOREACH (i IN CASE WHEN ok AND remaining > 0 THEN [item] ELSE [] END |
+  SET i.quantity = remaining, i.updatedAt = $now)
+FOREACH (i IN CASE WHEN ok AND remaining = 0 THEN [item] ELSE [] END |
+  DETACH DELETE i)
+RETURN DISTINCT CASE WHEN replayed THEN 'replayed'
+                     WHEN ok THEN 'placed'
+                     ELSE 'cart_changed' END AS outcome
 ```
-`$lines` is pre-resolved **app-side** before this query runs (`services._priced_cart_lines`): the
-current name/price per line is read from `reference` and `lineTotal = unitPrice × quantity` is
-computed via `pricing.compute_line_total` — no arithmetic happens in Cypher. Keyed on
-a caller-minted `orderId` (the idempotency key): a **guarded `CREATE`, not a `MERGE`** — mirrors
-`Message`'s guarded-`CREATE` idiom (§4/§9), since placing an order is a one-time durable-record
-creation event, not a find-or-update concept like `Cart`/`Customer`. A retried call with the same
-`orderId` is a true no-op (`created=false`), never a duplicate order — live-verified end to end:
-first call → `created=true, lineCount=2`, the `Order` + 2 `OrderLine`s exist with the right
-snapshotted values and the cart's `CartItem`s are gone; an immediate retry with the same `orderId`
-→ `created=false`, still exactly one `Order` and 2 `OrderLine`s. The cart's items are cleared
-**only** on the call that actually creates the order, so a replay never re-clears an
-already-emptied cart. The `Cart` node itself is left in place, empty, ready for the next shopping
-session (matches `Thread` staying in place after every message).
+`$lines` and `$shipping` are resolved app-side first (`services`, `pricing`): current name and price per line from
+`reference`, amounts computed in cents; no arithmetic on money happens in Cypher. The order is written only if the cart still
+holds at least every line's quantity and, when `$shown` is given, `Cart.shownSummary` still equals it: otherwise
+`cart_changed` and nothing is written. It takes exactly the ordered quantities out of the cart (a line the catalogue no
+longer resolves stays) and clears `shownSummary`. A retried `$orderId` answers `replayed` and changes nothing.
 
-### 16.8 `get_order` — status + snapshot + computed total
+### 16.8 `get_order` — status + snapshot + shipping
 
 ```cypher
 // $orderId
 MATCH (o:Order {orderId: $orderId})
 OPTIONAL MATCH (o)-[:HAS_LINE]->(l:OrderLine)
-RETURN o.orderId AS orderId, o.status AS status, o.placedAt AS placedAt, o.updatedAt AS updatedAt,
+RETURN o.orderId AS orderId, o.status AS status, o.placedAt AS placedAt,
+       o.updatedAt AS updatedAt,
        collect({productId: l.productId, name: l.name, unitPrice: l.unitPrice,
-                 quantity: l.quantity, lineTotal: l.lineTotal}) AS lines,
-       sum(l.lineTotal) AS total
+                quantity: l.quantity, lineTotal: l.lineTotal}) AS lines,
+       coalesce(o.shipping, 0) AS shipping
 ```
-A `collect()` and a `sum()` together over the same fan-out, safe here (unlike the general "constant
-scalar beside an aggregate fan-out" caveat) because `orderId` is unique by constraint — exactly one
-`o` value for the whole fan-out, never more than one row per distinct group. `total` is never
-stored (§3 above). `None` when no such `Order`. A zero-line order (not reachable via the intended
-tool path, but a valid direct repository call) yields one all-`null` placeholder entry from
-`collect()`, not `[]` — `Repository.get_order` filters it out, so `lines` is `[]` there.
+`shipping` is 0 for an order stored without it. `subtotal` and `total` are not stored: the repository computes them from
+the lines and `shipping`, in cents. `None` when there is no such `Order`. A zero-line order yields one all-`null` entry from
+`collect()`, which the repository filters out.
 
 ### 16.9 The two-graph computation — why a live cart/order total can't be one query
 
@@ -3032,7 +3089,78 @@ ORDER_FULFILLMENT_DEF`) via `services.advance_order` — called from whichever c
 operator's fulfillment input **alongside** `submit_workflow_input`, the same "two-step, accepted"
 pairing §12.6's `link_step_emission` uses (the def's own `human`/`decision` steps have no side
 effect on `Order` — DESIGN §6.1 — so advancing the run and advancing the order are always two
-separate graph writes from one request, never one query doing both).
+separate graph writes from one request, never one query doing both). They check no owner: the storefront's order
+buttons use §18.9 instead.
+
+### 16.11 `click_cart` — one click of the visitor on the cart
+
+One write: it applies an `add` or `remove` once per `$opId` (the cart keeps the last 200), and only while `$threadId` is still
+the visitor's conversation. Outcomes: `applied`, `repeat`, `other_visit` (a reset came between), `invalid`.
+
+```cypher
+// $participantId $threadId $opId $productId $op ('add' | 'remove')
+// $quantity (null only with 'remove': the whole line) $now
+MATCH (u:User {userId: $participantId})
+WHERE u.tokenHash IS NOT NULL
+OPTIONAL MATCH (k0:Cart {customerId: $participantId})
+OPTIONAL MATCH (k0)-[:HAS_ITEM]->(i0:CartItem)
+  WHERE i0.productId = $productId
+WITH i0, coalesce(i0.quantity, 0) AS before,
+     coalesce(u.threadId = $threadId, false) AS sameVisit,
+     $opId IN coalesce(k0.opIds, []) AS seen
+WITH i0, before, sameVisit, seen, (sameVisit AND NOT seen) AS go,
+     CASE WHEN $op = 'add' THEN before + $quantity
+          WHEN $quantity IS NULL OR $quantity >= before THEN 0
+          ELSE before - $quantity END AS after
+FOREACH (_ IN CASE WHEN go THEN [1] ELSE [] END |
+  MERGE (c:Customer {customerId: $participantId})
+    ON CREATE SET c.createdAt = $now
+  MERGE (c)-[:HAS_CART]->(k:Cart {customerId: $participantId})
+    ON CREATE SET k.createdAt = $now
+  SET k.updatedAt = $now,
+      k.opIds = (coalesce(k.opIds, []) + [$opId])[-200..]
+  FOREACH (__ IN CASE WHEN i0 IS NULL AND after > 0 THEN [1] ELSE [] END |
+    CREATE (k)-[:HAS_ITEM]->(:CartItem {customerId: $participantId,
+                                        productId: $productId, quantity: after,
+                                        addedAt: $now, updatedAt: $now}))
+)
+FOREACH (i IN CASE WHEN go AND i0 IS NOT NULL AND after > 0 THEN [i0] ELSE [] END |
+  SET i.quantity = after, i.updatedAt = $now)
+FOREACH (i IN CASE WHEN go AND i0 IS NOT NULL AND after = 0 THEN [i0] ELSE [] END |
+  DETACH DELETE i)
+RETURN CASE WHEN NOT sameVisit THEN 'other_visit'
+            WHEN seen THEN 'repeat'
+            WHEN go THEN 'applied'
+            ELSE 'invalid' END AS outcome,
+       CASE WHEN go THEN after ELSE before END AS quantity
+```
+
+### 16.12 `remove_cart_line` — take a whole line out
+
+```cypher
+// $customerId $productId $now
+MATCH (cart:Cart {customerId: $customerId})-[:HAS_ITEM]->(item:CartItem)
+WHERE item.productId = $productId
+WITH cart, item, item.quantity AS removedQuantity
+SET cart.updatedAt = $now
+DETACH DELETE item
+RETURN removedQuantity
+```
+
+### 16.13 `save_shown_summary` / `read_shown_summary` — what the visitor was asked to agree to
+
+```cypher
+// $customerId $summary (JSON string; null clears it)
+MATCH (cart:Cart {customerId: $customerId})
+SET cart.shownSummary = $summary
+RETURN cart.customerId AS customerId
+```
+
+```cypher
+// $customerId
+MATCH (cart:Cart {customerId: $customerId})
+RETURN cart.shownSummary AS summary
+```
 
 ---
 
@@ -3094,7 +3222,7 @@ shape).
 Every query below is live-verified on the pinned build, and the repository holds each as a
 multi-line constant identical to the block shown (`Repository._ENSURE_PARTICIPANT_CYPHER`,
 `_RESET_PARTICIPANT_CYPHER`, `_RESET_ALL_PARTICIPANTS_CYPHER`, `_CURRENT_ORDER_CYPHER`,
-`_ORDER_OWNERSHIP_CYPHER`). Workspace-scoped (`ws:{workspaceId}`); `reference` is never
+`_ADVANCE_CURRENT_ORDER_CYPHER`, `_LANGUAGE_STATE_CYPHER`, `_SET_LANGUAGE_CYPHER`, `_REWRITE_OPENER_CYPHER`). Workspace-scoped (`ws:{workspaceId}`); `reference` is never
 referenced by any query here, which is structural — `GRAPH.QUERY` operates on one named graph per
 call — not a convention.
 
@@ -3647,43 +3775,116 @@ RETURN o.orderId AS orderId, o.status AS status,
        o.placedAt AS placedAt, o.updatedAt AS updatedAt,
        collect({productId: l.productId, name: l.name, unitPrice: l.unitPrice,
                 quantity: l.quantity, lineTotal: l.lineTotal}) AS lines,
-       sum(l.lineTotal) AS total
+       coalesce(o.shipping, 0) AS shipping
 ```
 **"Current" is the most recently *placed* order, whatever its status** — not "the most recent
 non-terminal order". A demo participant walks `placed → fulfilled → delivered` and the whole point
 is to *see* the status change; a non-terminal filter would make the order card vanish at the moment
 the demo is trying to show it. A subsequent `place_order` supersedes the card.
 
-- **Return shape deliberately mirrors §16.8's `get_order`**, so the repository's existing
-  row-shaping applies unchanged — including its two quirks: a **zero-line order** yields one
-  all-`NULL` placeholder entry from `collect()` rather than `[]` (filter client-side, as
-  `Repository.get_order` already does), and `sum()` returns a **float** (`0.0` on an empty
-  aggregation, never `NULL`) — a `float`-vs-`int` mismatch to expect wherever this feeds a response
-  model.
+- **Return shape mirrors §16.8's `get_order`**, so the repository's one row-shaping function serves both (the zero-line
+  placeholder is filtered there, `subtotal` and `total` computed there).
 - Zero rows means **either** no `Customer` **or** a `Customer` with no orders. That collapse is
   deliberate: `GET /shop/api/state` renders "no order" identically for both. §17.2 preserves the
   distinction for the profile if it is ever needed.
-- `collect()` and `sum()` over one fan-out are safe here for the same reason §16.8 gives: `LIMIT 1`
-  guarantees exactly one `o` for the whole aggregation.
+- `LIMIT 1` guarantees exactly one `o` for the whole `collect()`.
 - **Tie-break.** Two orders sharing a `placedAt` millisecond resolve by `orderId DESC` — arbitrary
   but *stable across polls*, which is what matters for a card that repaints every 2 s. One customer
   placing two orders inside one millisecond is not reachable through `place_order` anyway.
 - Anchors on `Customer.customerId`'s existing index (`Node By Index Scan`, 1 record). No new index.
 
-### 18.9 `order_belongs_to_customer`
+### 18.9 `advance_current_order` — the visitor's own order, one write
+
+Ownership, "is it the current order" and the expected status are checked in the write that changes it, so a newer order or
+another request cannot slip between. No row: the customer has no order. Otherwise the **current** order's id and status,
+with `applied` false when `$orderId` is not it or its status is not `$expected`.
 
 ```cypher
-// $customerId, $orderId
-OPTIONAL MATCH (cust:Customer {customerId: $customerId})-[:PLACED]->(o:Order {orderId: $orderId})
-RETURN o IS NOT NULL AS owned, o.status AS status
+// $customerId, $orderId, $expected, $status, $now
+MATCH (cust:Customer {customerId: $customerId})-[:PLACED]->(o:Order)
+WITH o ORDER BY o.placedAt DESC, o.orderId DESC LIMIT 1
+WITH o, (o.orderId = $orderId AND o.status = $expected) AS ok
+FOREACH (_ IN CASE WHEN ok THEN [1] ELSE [] END |
+  SET o.status = $status, o.updatedAt = $now)
+RETURN o.orderId AS orderId, o.status AS status, ok AS applied
 ```
-Always exactly one row — `owned` is never `NULL`, so the caller never has to distinguish "no row"
-from "not owned". Verified across all five cases: own order → `[true, 'placed']`; another
-participant's order, a non-participant's order, an unknown order and an unknown customer → 
-`[false, NULL]` in every case. `status` rides along free, letting the caller decide `404` (not
-theirs / no such order) before the CAS without a second round trip.
 
-**This ownership check is not optional.** `services.advance_order`'s CAS is keyed on `orderId`
-alone, so without this gate any participant who learned another's `orderId` could cancel their
-order. The storefront never exposes an `orderId` in a request body, so this is defence in depth —
-but it is the only thing standing between the two.
+### 18.10 `read_language_state` — language, lock, and whether the visit is current
+
+`locked` is true once the thread starts with a visitor's message or has a second message; `openerMsgId` is the shop's
+opening message while it is alone.
+
+```cypher
+// $participantId $threadId
+MATCH (u:User {userId: $participantId})
+WHERE u.tokenHash IS NOT NULL
+OPTIONAL MATCH (t:Thread {threadId: $threadId})-[:HEAD]->(h:Message)
+OPTIONAL MATCH (h)-[:POSTED_BY]->(a:Agent)
+OPTIONAL MATCH (h)-[:NEXT]->(n:Message)
+RETURN u.language AS language,
+       (h IS NOT NULL AND (a IS NULL OR n IS NOT NULL)) AS locked,
+       CASE WHEN a IS NOT NULL AND n IS NULL THEN h.msgId END AS openerMsgId,
+       coalesce(u.threadId = $threadId, false) AS sameVisit
+```
+
+### 18.11 `set_language` — change it while nothing but the shop's opener exists
+
+Outcomes: `changed`, `locked`, `opener_text_missing` (the thread has an opener and no new text was sent), `other_visit`.
+
+```cypher
+// $participantId $threadId $language $now
+// $openerText $shopFacts $agentText $summary (all null when the thread has no opener)
+MATCH (u:User {userId: $participantId})
+WHERE u.tokenHash IS NOT NULL
+OPTIONAL MATCH (t:Thread {threadId: $threadId})-[:HEAD]->(h:Message)
+OPTIONAL MATCH (h)-[:POSTED_BY]->(a:Agent)
+OPTIONAL MATCH (h)-[:NEXT]->(n:Message)
+OPTIONAL MATCH (cart:Cart {customerId: $participantId})
+WITH u, t, h, cart, coalesce(u.threadId = $threadId, false) AS sameVisit,
+     (h IS NOT NULL AND (a IS NULL OR n IS NOT NULL)) AS locked
+WITH u, t, h, cart, sameVisit, locked,
+     (h IS NOT NULL AND $openerText IS NULL) AS textMissing
+WITH u, t, h, cart, sameVisit, locked, textMissing,
+     (sameVisit AND NOT locked AND NOT textMissing) AS go
+FOREACH (_ IN CASE WHEN go THEN [1] ELSE [] END |
+  SET u.language = $language)
+FOREACH (m IN CASE WHEN go AND h IS NOT NULL THEN [h] ELSE [] END |
+  SET m.text = $openerText, m.shopFacts = $shopFacts, m.agentText = $agentText,
+      t.updatedAt = $now)
+FOREACH (k IN CASE WHEN go AND h IS NOT NULL AND cart IS NOT NULL
+                   THEN [cart] ELSE [] END |
+  SET k.shownSummary = $summary)
+RETURN CASE WHEN NOT sameVisit THEN 'other_visit'
+            WHEN locked THEN 'locked'
+            WHEN textMissing THEN 'opener_text_missing'
+            ELSE 'changed' END AS outcome,
+       u.language AS language, h.msgId AS openerMsgId
+```
+
+### 18.12 `rewrite_opener` — rewrite the shop's opening message
+
+Used by checkout while the visitor has not written. Outcomes: `rewritten`, `no_opener`, `locked`, `other_visit`.
+
+```cypher
+// $participantId $threadId $text $shopFacts $agentText $summary $now
+MATCH (u:User {userId: $participantId})
+WHERE u.tokenHash IS NOT NULL
+OPTIONAL MATCH (t:Thread {threadId: $threadId})-[:HEAD]->(h:Message)
+OPTIONAL MATCH (h)-[:POSTED_BY]->(a:Agent)
+OPTIONAL MATCH (h)-[:NEXT]->(n:Message)
+OPTIONAL MATCH (cart:Cart {customerId: $participantId})
+WITH t, h, cart, coalesce(u.threadId = $threadId, false) AS sameVisit,
+     (h IS NOT NULL AND (a IS NULL OR n IS NOT NULL)) AS locked
+WITH t, h, cart, sameVisit, locked,
+     (sameVisit AND h IS NOT NULL AND NOT locked) AS go
+FOREACH (m IN CASE WHEN go THEN [h] ELSE [] END |
+  SET m.text = $text, m.shopFacts = $shopFacts, m.agentText = $agentText,
+      t.updatedAt = $now)
+FOREACH (k IN CASE WHEN go AND cart IS NOT NULL THEN [cart] ELSE [] END |
+  SET k.shownSummary = $summary)
+RETURN CASE WHEN NOT sameVisit THEN 'other_visit'
+            WHEN locked THEN 'locked'
+            WHEN h IS NULL THEN 'no_opener'
+            ELSE 'rewritten' END AS outcome,
+       h.msgId AS openerMsgId
+```

@@ -121,6 +121,17 @@
   and the waiting side's message names that reason and the action that ends the wait.
 - In a spec-update check, a sentence about a record's state during a wait is probed in each phase the record
   can be in (its own write still in progress, its subject removed), not only the settled one.
+- A requirements document that says something exists or "keeps working as today" is checked by opening the asset or running the behaviour, not by counting files or reading the component's description. An existing defect inside a "keeps working" requirement is a finding.
+- A notice that arises from elapsed time instead of a write names, for each place it appears, the process and moment that emits it. A dismissal stored as a count is tested with a count that falls and rises again.
+- A "the reader changes nothing" test on an SQLite file also runs on a record left by a writer killed in mid-write and on a missing path; on a healthy file a writable connection passes it too.
+- A measurement that reads a trace, log or counter names the setting that turns it on in the measured path and the line that writes each value; a dry run on a stub reads every value back before the paid run. "Goes to the trace" is not evidence that a trace is written.
+- A tool that joins files from several people is given a byte copy of one file in the place of another, a file of the same shape from another run, and each file under another declared kind; each must be refused or named in the report.
+- A list whose items have a button that removes the item (dismiss, delete) is double-clicked in a real browser against a fast server: only one item may go. A test that clicks elements by reference does not see the list move under the pointer.
+- A tool that turns records into a pass is run once with one planned item missing from its input, once with a mechanical check and the human or agent readers disagreeing, and once with an input stopped early. Each must be named in the output; a pass or a silent smaller count is a finding.
+- An override that lets a run go on after a stop (`--cause`, `--force`) is tried with a stop of one kind followed by a fault of another; it may accept only the fault it was given for, and what it accepted is in the report.
+- A comparison that proves a recorder is run on real output with each field changed, and with text moved between neighbouring fields; a field that is never set in that output is named as not covered.
+- A text that joins two separately polled answers is tried with each of them older than the other, including a change made from another tab, and every text that appears in between is recorded.
+- A report of a measured run is checked item by item against what the run's frozen rules say it reports ("reported", "the report says", "the report counts"). A required figure that is absent is a finding, also when the verdict does not depend on it.
 
 ## Do not report
 

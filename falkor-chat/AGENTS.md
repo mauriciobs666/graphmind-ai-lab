@@ -85,44 +85,37 @@ idempotent retry, `hadHead` = lost the first-post race). See DESIGN §5.3 for th
 | `./scripts/seed_agent_team.sh [<wsId>]` | Registers every `claude/` subagent (`claude/AGENTS.md`'s roster — a point-in-time copy baked into the script, not read live) as an **Agent** node in `ws:agent-team`, so `ingest_document`'s `produced_by` (K-030, `claude/docs/plans/agent-knowledge-base-strategy.md` §4.1/§4.2) has a real node to resolve each agent against. Idempotent; run after `EMBEDDING_DIM=1024 ./scripts/bootstrap_schema.sh agent-team`. **Whoever next updates `claude/AGENTS.md`'s roster-touch rule should add this script to it** — not wired automatically. |
 | `./scripts/seed_workflows.sh [--only triage] [<wsId>]` | Publishes + materializes `triage@v1` and, without `--only triage`, `access-request@v1` into `reference` + `ws:<id>`. Run after `bootstrap_schema.sh` + `seed_demo.sh`. **⚠️ Published defs are topology-immutable (K-034)**: re-running after editing a def's steps/transitions/start fails loudly (`409`) on the *materialize* half — publish a new version instead of editing this one. Property-only edits (name, step config, guard text) silently no-op. `reference` and `ws:<id>` can drift independently (the workspace snapshot is what executes) — detect it with `verify_workflows.sh` or the `/diff` route. |
 | `./scripts/verify_workflows.sh [<wsId>]` | Read-only check that `reference` and `ws:<id>` agree on both seeded defs — right version, right content, exactly one start key. `access-request` with no copy in `ws:<id>` is "sample not loaded", not a failure, whatever `reference` holds. Exit `0` = in sync, `1` = missing/divergent (prints what and the fix command). Never re-seeds; works with no uvicorn running. |
-| `./scripts/seed_catalog.sh [<wsId>]` | Seeds the fixed ~15-product electronics catalog into the GLOBAL `reference` graph only — `<wsId>` is accepted for CLI parity with the other seed scripts but unused (the catalog is workspace-independent, FR-6). Idempotent: `productId` is a deterministic slug of the product name, not `uuid4()`, so a re-seed after `reference` is wiped reconstructs byte-identical data. Run after `bootstrap_schema.sh` (needs the `Product` index/constraint pair it creates). |
-| `./scripts/verify_catalog.sh` | Read-only (`GRAPH.RO_QUERY` only) check that the product catalog is present as expected — total count plus two named products' category/price. Exit `0`/`1` with a printed diagnosis, same contract as `verify_workflows.sh`. |
-| `./scripts/seed_salesperson.sh [<wsId>]` | Publishes + materializes two defs into `reference` + `ws:<id>`, imported from `falkorchat.proof_defs`: `salesperson@v9` (`conversation`-kind demo agent) and `order-fulfillment@v1` (`process`-kind). Run after `bootstrap_schema.sh` + `seed_demo.sh` + `seed_catalog.sh`. Three traps below. |
-| `./scripts/verify_salesperson.sh [<wsId>]` | Read-only check that `reference` and `ws:<id>` agree on **both** `salesperson@v9` and `order-fulfillment@v1` — present, in sync, exactly one start key, and each def's own expected topology (salesperson: 2-step/1-transition; order-fulfillment: 4-step/3-transition) — **plus every stored step `config`, on both sides, against the shipped `falkorchat.proof_defs` constant**. That last check is the only one that can see a version whose `config` was stored from an earlier or uncommitted tree: the def↔snapshot diff compares the two sides against *each other*, so both agree, the topology is right, and the version name silently denotes something `proof_defs.py` can no longer produce (exactly the burned-`v6` shape in `ws:acme`). `config` is create-only, so re-seeding cannot repair it — the failure names the drifted fields and says to bump the version. Exit `0`/`1`, same contract as `verify_workflows.sh`, scoped to these two defs. |
-| `./scripts/start_demo.sh` | From-cold-box bring-up of the `salesperson` storefront demo (`docs/plans/salesperson-ui.md` S11): FalkorDB → model ensure (next row) → schema → seed demo/catalog/salesperson → catalog/salesperson preflight → `salesperson/build.sh` → uvicorn as the **storefront** deployment (trigger pinned to `salesperson@v10`, responder fall-through off, `--reload` off, **2 turn workers** for a local model (KV-pool overflow, RCA DEF-1) and 16 for a hosted one, not `config.py`'s 4). **Pins `FALKORCHAT_WS_ID=demo`**, never `config.py`'s `"acme"` default. Fails loudly, before uvicorn starts, when FalkorDB, the demo's models, Node, the built bundle, a def, the catalog, or the demo Agent is missing — env overrides in the script's own header comment. Skips `seed_workflows.sh`. |
-| `./scripts/ensure_demo_models.sh` | K-066 ensure step, run by `start_demo.sh` (safe alone): loads whichever demo model is missing — ministral at 8192, the embedder at 2048 — at the `lmstudio` baseURL in `FALKORCHAT_OPENCODE_CONFIG` (unset: `opencode.local.json`, else the shared file — `scripts/shlib/opencode_config.sh`). **Never unloads or reloads** — refuses while a foreign model is loaded or ministral's context isn't 8192; an embedder at another context (per `lms ps --json`, the API misreports it) only warns. Ignores `ws:demo` model overrides. Exit 0 ready, 1 refused, 3 not LM Studio; details in the script header. |
+| `./scripts/seed_catalog.sh [<wsId>]` | Seeds the shop's catalogue from `scripts/data/catalog.json` (15 products, texts in `en`/`pt-BR`/`es`) into the GLOBAL `reference` graph only; `<wsId>` is accepted and unused. Re-running sets every property again and deletes nothing. Refuses a file whose names, categories or prices differ from the script's own list. Run after `bootstrap_schema.sh` (needs the `Product` and `ProductText` index/constraint pairs). |
+| `./scripts/verify_catalog.sh` | Read-only (`GRAPH.RO_QUERY` only) check that `reference` holds exactly the file's products and texts, no other property and no extra node. Exit `0`/`1` with a diagnosis. |
+| `./scripts/seed_salesperson.sh [<wsId>]` | Publishes + materializes two defs from `falkorchat.proof_defs` into `reference` + `ws:<id>`: `salesperson@v10` (the shop's agent) and `order-fulfillment@v1` (`process`). Run after `bootstrap_schema.sh` + `seed_demo.sh` + `seed_catalog.sh`. Traps below. |
+| `./scripts/verify_salesperson.sh [<wsId>]` | Read-only check that `reference` and `ws:<id>` agree on **both** `salesperson@v10` and `order-fulfillment@v1` — present, in sync, one start key, expected topology (2-step/1-transition; 4-step/3-transition) — **and that every stored step `config`, on both sides, equals the shipped `proof_defs` constant**, which the def↔snapshot diff cannot see. `config` is create-only, so a drifted one is fixed only by a new version. Exit `0`/`1`. |
+| `./scripts/start_demo.sh` | From-cold-box bring-up of the shop (`salesperson/docs/DESIGN.md`): FalkorDB → the shop's model must be chosen → model ensure (next row) → schema → seeds and preflights → `salesperson/build.sh` → uvicorn as the **storefront** deployment on port 8000 (`salesperson@v10`, responder fall-through off, no `--reload`, 2 turn workers for a local model, 16 for a paid one). **Pins `FALKORCHAT_WS_ID=demo`**. `dev-env`'s main server uses the same port and does not serve the shop. Env overrides in the script header. |
+| `./scripts/ensure_demo_models.sh` | Run by `start_demo.sh` (safe alone): for a local shop model, loads what is missing on LM Studio — the chosen model at 8192, the embedder at 2048. **Never unloads or reloads**: it refuses while a foreign model is loaded or the chat model's context is not 8192. A model outside this machine and its private networks: nothing to load. Exit 0 ready, 1 refused, 3 not LM Studio; details in the script header. |
+| `./scripts/set_shop_model.sh <provider/model>` \| `--show` \| `--clear` \| `--check` | The model that answers in the shop, per workspace (default `demo`); takes effect from the next turn. A paid model needs a known price. `start_demo.sh` refuses without a choice. |
+| `./scripts/shop_spend.sh [--dismiss <id>]` | Total and open warnings of the spending record of the shop's paid calls (below). Needs no server or venv. |
+| `./scripts/check_set.py FILE` | Validates a labelled set for the shop's sentence checks and can score `shop_checks` on it. Offline. |
 
 Bootstrap takes an optional `EMBEDDING_DIM` env var (default `1536`). Set it to match the
 embedding model before creating a workspace — **for this system that means `EMBEDDING_DIM=1024`**
 (DESIGN §1.3), so `bootstrap_schema.sh`'s default is wrong for every new workspace here and must be
 overridden explicitly. `start_server.sh` already passes 1024.
 
-**Three traps when bumping `SALESPERSON_DEF`.** (1) `config.tools`, `systemPrompt` and
-`config.model` are **create-only** — changing any of them requires a new version, and every new
-version must repeat `config.model` or **both** the `assistant` step and `query_graph_data` (which
-inherits the step's model) silently fall back to the overlay's `step` default (shipped:
-`qwen/qwen3-4b-2507`; may differ per machine) and undo K-056's Ministral re-point. Topology is byte-identical
-across versions, so a bump never hits K-034's `409`. (2) **`v6` is burned** — denoted a reverted K-060 experiment; the stray copy it left in `ws:acme`
-(`config` create-only, so unfixable in place) was removed in a 2026-09-18 graph cleanup
-(`docs/HISTORY.md`), but the version number itself stays retired; never reuse it. (3) **`salesperson` is chat-triggered, not startable via a bare
-`POST /workflow-runs`** (no trigger message ⇒ no thread for `post_message`) — point
-`FALKORCHAT_TRIGGER_DEF_KEY`/`_VERSION` at it and `@mention` the demo agent. `order-fulfillment`
-starts over REST; advancing `Order.status` is a separate `services.advance_order` call, not a
-REST route. Per-version history lives in `proof_defs.py`'s `SALESPERSON_DEF` comment block.
+**Three traps when bumping `SALESPERSON_DEF`.** (1) `config.tools` and `systemPrompt` are **create-only**: changing either
+requires a new version. Topology is the same across versions, so a bump never hits K-034's `409`. The def names **no model**:
+the shop's is the workspace's choice (`set_shop_model.sh`), else the overlay's `step` default. (2) **`v6` is burned** (a
+reverted experiment); never reuse it. (3) `salesperson` is chat-triggered, not startable by a bare `POST /workflow-runs`
+(no thread for its answer). `order-fulfillment` starts over REST; `Order.status` is advanced by the services, not by a run.
+Per-version history: `proof_defs.py`'s `SALESPERSON_DEF` comment.
 
-**A live, audience-facing storefront demo needs exactly the demo's models resident (`docs/HISTORY.md`
-2026-10-22) — `start_demo.sh` step 3 ensures it, never by unloading.** The demo calls **one** chat
-LLM, `ministral-3-3b` (the `assistant` step, and, inherited from it, `query_graph_data`'s internal
-call), plus the embedding model (at its own 2048 context); bring-up loads whichever is missing and **refuses** while any other
-model (e.g. `qwen/qwen3-4b-2507`) is loaded or ministral's context isn't 8192 — unloading is the
-operator's call, since the `:8200` agent-team server may be using it. Bring-up checks once:
-keep `:8200` idle for the whole demo (no `ingest_document`, no `@bot1`) — a local `extraction`
-default (shipped: `qwen`; may differ per machine) would JIT-load onto the same GPU and evict the
-demo's models (the storefront process itself mounts no `/mcp`, `app.py` `dev_surface`). The check runs
-against the `lmstudio` baseURL in `FALKORCHAT_OPENCODE_CONFIG`, so it fails loudly when that URL is
-unreachable rather than serving a storefront whose every turn would fail. Left unset, it resolves to
-`~/.config/opencode/opencode.local.json` when present (INFO line) — the reachable one on the usual
-dev box, whose shared `opencode.json` is stale — else the shared file with a WARNING.
+**The shop's spending record** (`falkorchat/spend.py`, SQLite, `FALKORCHAT_SPEND_DB`, default
+`~/.local/state/graphmind-ai-lab/spend.sqlite3`): with the storefront enabled, every model call to an address outside this
+machine and its private networks is counted, with a warning per `FALKORCHAT_SPEND_WARN_USD` (5). A path ending
+`.test.sqlite3` **blocks paid calls**. The presenter page, `shop_spend.sh` and the dashboard read it.
+
+**A local shop model needs its models resident** — `start_demo.sh` ensures it, never by unloading. Keep `:8200` idle during
+a demo: a local `extraction` default (shipped: `qwen`) would load onto the same GPU. The LM Studio address is the
+`lmstudio` baseURL of `FALKORCHAT_OPENCODE_CONFIG`; unset, `~/.config/opencode/opencode.local.json` when present, else the
+shared file with a warning.
 
 **`FALKORCHAT_WORKFLOW_ENABLED=1` alone is not enough to run a workflow** — the executor/trigger
 are wired only *inside* the `FALKORCHAT_ENABLE_AGENT` branch of `_build_default_app()`; without

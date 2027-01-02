@@ -333,6 +333,14 @@ Passes 9 to 11.
 10. `status` says `hosted=on` when the spending limits are unset or reached, although every hosted question is
     then refused.
 
+### GAL-I01-D0028 — The `cpg` test suite is red on HEAD
+
+The default run (`-m "not live"`, about 49 minutes) has 76 failures and errors that also occur without any local change (2027-01-01):
+`test_ac8_assertions.py`/`test_ac8_real.py` (`facts` has no `confinement`, 46), `test_refresh_after_rename.py` (15), and 15 more across
+`statecoupled`, `shell_extractor`, `atrest`, `expected_scripts` and others; two collection errors stop the run without
+`--continue-on-collection-errors`. A long `TMPDIR` path breaks the Unix-socket tests: use a short `--basetemp`.
+**Depends on:** —. **Priority:** medium. **Touches:** `cpg/`.
+
 ### Deferred ⚪
 
 ### GAL-F0082 — ccg available in new projects

@@ -5,6 +5,33 @@
 > [`BACKLOG.md`](./BACKLOG.md) + this file; file paths in old entries have been
 > updated so they still resolve.)
 
+## 2027-01-01 — GAL-F0081 delivered; GAL-I01-D0011/GAL-I01-D0026/GAL-I01-D0027 closed: the Cyber storefront
+
+- **What.** `/shop` is a storefront with the cyber shop demo's design, in three languages, on PC and phone: front page, product
+  list and pages, cart, order, and the salesperson chat on every page; a name is asked only at the cart or the chat. The shop,
+  not the model, writes what is said about cart, orders and address (`salesperson@v10`); the deployment chooses the model
+  (Claude Haiku 5.5 in the runs below). Hosted calls are recorded, with spending warnings shown on the dashboard too.
+  `cyber-shop-demo/` is removed (FR-17).
+- **Measured** (`0d0ec3af`, repo root `docs/test-reports/cyber-storefront-report.md`): AC-18 passed and AC-6 met. Of 216
+  conversations, 0 had a fault in the agent's own sentences (limit 5) and 1 a wrong cart change (limit 2). Both limits were set
+  after results had been seen, and this was the sixth try. Paid testing: US$5.35, of it US$2.48 for this run.
+- **Accepted** (`docs/test-reports/cyber-storefront-acceptance-report.md`, repo root): no blocking defect. AC-19 is only partly
+  shown (no other model was tried); the spending record's comparison with the Claude Console (TP-207) is the stakeholder's.
+  The stakeholder accepted the design on a PC (AC-1).
+- **Published** 2027-01-01 with the stakeholder's approval, nothing pushed or put on the internet as part of it:
+  `salesperson@v10` into `reference` and `ws:demo`, the shop on `127.0.0.1:8001`. The publication guard of
+  `scripts/seed_salesperson.sh` and its test are removed.
+- **Closed.** K-085 and K-089 on Claude Haiku 5.5 only; `GAL-I02-K0115` replaces them for a local model. `GAL-I01-D0011`: the
+  join screen is gone, and the name dialog shows every failure, offline too, and sends the page's language.
+- **Open** (`docs/BACKLOG.md`): `GAL-I01-D0017` to `GAL-I01-D0025`, `GAL-I02-K0113`, `GAL-I02-K0114`, `GAL-I02-K0115`.
+- **Spec.** `salesperson/docs/DESIGN.md` (new); `docs/DESIGN.md` §1.3, §5.1, §6.1, §7.2; `docs/SERVER.md` §1.3 to §1.5, §1.7 to
+  §1.9, §1.11; `docs/QUERIES.md` §4, §10.1, §15, §16, §18; `dashboard/docs/DESIGN.md` §1, §2, §4, §5.7, §6.3, §8, §9, §11, §12.
+  Check: `docs/reviews/cyber-storefront-impl.md`, the two "Feature close" sections (approve), repo root. The query text of
+  `docs/QUERIES.md` was run apart, on a private database: the blocks match `repository.py`, 124 live checks and
+  `./scripts/test_queries.sh` (568/568) passed.
+- **`cpg` suite (AC-17).** Not green, and it fails the same way without this change; no failure is this feature's (`GAL-I01-D0028`, root
+  `docs/BACKLOG.md`).
+
 ## 2026-12-28 — GAL-F0080 delivered: no sample data at a start, a drain before a stop, and a main database that saves every 5 minutes
 
 - **What.** Starting the server loads no sample data; `scripts/load_sample_data.sh` does it by hand. A server without the

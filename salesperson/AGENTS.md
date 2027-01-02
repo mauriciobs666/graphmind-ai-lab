@@ -4,13 +4,13 @@ Static SPA of the Synthwire shop, for the workflow-engine-backed `salesperson` a
 `salesperson/README.md` first for what it is and how to build it; this file carries the parts an
 agent working *inside* the component needs.
 
-Authoritative specs live at repo root, not here: `docs/requirements/cyber-storefront.md` and
-`docs/plans/cyber-storefront.md`, which build on `docs/requirements/salesperson-ui.md` and
-`docs/plans/salesperson-ui.md`. **This component deliberately has no `docs/` tree** — §4.1 of the
-latter keeps the requirement/plan document family at repo-root `docs/`, but delivery entries and the
-backlog go to `falkor-chat/docs/HISTORY.md`/`BACKLOG.md` (root `docs/HISTORY.md`/`BACKLOG.md` are
-scoped to the CPG component only, not this feature). `salesperson/` adopts its own `docs/` tree
-only if it acquires topics of its own.
+**The live spec is `salesperson/docs/DESIGN.md`** (pages, behaviour, where the shop runs); the HTTP contract and the agent are
+`falkor-chat`'s (`falkor-chat/docs/SERVER.md` §1.4, `DESIGN.md` §6.1). Requirements and plans stay at the repo root
+(`docs/requirements/cyber-storefront.md`, `docs/plans/cyber-storefront.md`, which build on the `salesperson-ui` pair). This
+component's `docs/` holds the live spec only: delivery entries and the backlog go to `falkor-chat/docs/HISTORY.md`/`BACKLOG.md`
+(root `docs/HISTORY.md`/`BACKLOG.md` are the CPG component's).
+
+The shop runs as its own deployment (`falkor-chat/scripts/start_demo.sh`); `dev-env`'s server on port 8000 does not serve it.
 
 ## Hard constraints
 

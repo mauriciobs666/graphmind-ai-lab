@@ -3836,3 +3836,53 @@ CPG: considered, not relevant — a report checked against run records.
 
 - **AP-7 — "Still open" omits AC-19's second half** (read). The row now reads "partly shown", but the verdict paragraph lists as open only the look, the demo's removal and TP-207, so the owner would think all else is shown. *Fix:* add "and that another model can be chosen by configuration and checked, which was not tried".
 - **AP-8 — D10 and D6 are filed under AC-3** (read), which is about opening the chat, keeping the conversation and a silent model. Neither fault breaks it, and the AC-3 row reads as if they did. *Fix:* D10 under AC-16 (how products are listed), D6 under no criterion ("—"), and move both out of the AC-3 row's "Open" cell. Take or leave.
+
+## Feature close — the live specs and context files, 2027-01-01
+
+**Reviewed:** the uncommitted close changes on `fdfa8b20` (`salesperson/docs/DESIGN.md`, the changed context files and READMEs, `falkor-chat/docs/DESIGN.md` and `SERVER.md`, `dashboard/` docs, the removal of `cyber-shop-demo/`, `system-units.json`), against the code at HEAD, the U10 row of plan §4 and the live-spec rules of root `AGENTS.md`. **Not reviewed:** the Cypher blocks and query text of `falkor-chat/docs/QUERIES.md` (another agent); `HISTORY.md` (not written yet, step 5); `REVIEW.md`, `falkor-chat/REVIEW.md` and `salesperson/REVIEW.md`, which changed or appeared while this check ran (step 4).
+
+**Verdict: needs changes.** One live spec states a contract that is false (FC-1), and one item of U10 is not done (FC-2). Both are small edits. The rest of what was compared matches the code.
+
+CPG: considered, not relevant — documents compared with the source they cite; `cpg_falkorchat` has no freshness marker.
+
+### Blocker
+
+- **FC-1 — `falkor-chat/docs/DESIGN.md` §1.3 still says the shop's model is pinned in the def** (line 78: "Storefront agent LLM — **Ministral-3-3B**, pinned in the `salesperson` def's `assistant` step `config.model`"). `proof_defs.py:42`: "`SALESPERSON_DEF` names no model since `v10`: the deployment chooses", and no step config has a `model` key (grep). The same change set says so in `falkor-chat/AGENTS.md` and `SERVER.md` §1.8, so the spec contradicts itself and a reader would look for the model in the wrong place. *Fix:* replace the row: the shop's model is the workspace's `agent`-kind choice (`scripts/set_shop_model.sh`, `SERVER.md` §1.8), `query_graph_data` inherits it, and `start_demo.sh` refuses without one. Check the "VRAM budget" row beside it: it holds for a local shop model only.
+
+### Major
+
+- **FC-2 — `BACKLOG.md` still has K-085 and K-089** (lines 303 and 354; the file is unchanged). U10 says to replace both by one item: closed on Haiku, and the §6 checks due before a local model is used. As it stands the backlog lists two open defects of the old model's replies, and K-085's "lead candidate" proposes what `CONTEXT` now does (`SERVER.md` §1.9). *Fix:* write the one item and remove the two.
+
+### Minor
+
+- **FC-3 — The live spec names `start_demo.sh` without the publication guard** (`salesperson/docs/DESIGN.md` §1). On live graphs that do not hold `salesperson@v10`, `seed_salesperson.sh` (lines 243 to 262) refuses, so the bring-up stops at its seeding step. `salesperson/README.md` "Status" says it; the spec does not. *Fix:* one clause in §1, to be removed together with the guard. At publication, that clause, the README's "Status", `falkor-chat/README.md` (the `FALKORCHAT_PUBLISH_DRAFT` paragraph) and the `seed_salesperson.sh` row of `falkor-chat/AGENTS.md` all change.
+- **FC-4 — `falkor-chat/docs/DESIGN.md` §6.1 "Turn policy" omits one hold:** `add_to_cart` and `remove_from_cart` with a `quantity` that is not a valid one are held (`shop_turn.py` `before_call`). *Fix:* add it to the list.
+
+### Checked and right
+
+- **No document says the shop is published.** `salesperson/README.md` says "Built and not yet published"; the guard is described as in force in both `falkor-chat` context files.
+- **`salesperson/docs/DESIGN.md`:** routes, header rule (categories with two or more products), front page, price format, storage keys, the click queue's 30 s, the 2 s polls, the 15 s note, the checkout and order texts and the presenter page agree with `salesperson/src`; the shop rules agree with `pricing.py`. No history in it.
+- **`SERVER.md` §1.4:** the sixteen routes, their credentials, request bounds and refusals agree with `storefront_api.py`; the shop's retry agrees with `retry.py`, the test record's block with `modelconfig.py` and `spend.py`, the history split with `executor.py`.
+- **Dashboard docs:** the `shop-spend` check's finding kinds, titles, detail keys, read mode and failure class agree with `checks/shop_spend.py`.
+- **Context files:** no new line over 700 characters; two long lines of `falkor-chat/AGENTS.md` are gone. Words: root 3,629 → 3,655, `falkor-chat` 3,217 → 3,036, `salesperson` 940 → 946, `dashboard` 946 → 980 (the first two were over 2,500 before).
+- **AC-17:** the folder does not exist; `git grep -l cyber-shop-demo` (without the folder) lists only files the plan's row allows. The committed golden list is right: in a scratch clone with the folder removed and the new `system-units.json`, `cpg/tests/test_units.py` gives 93 passed. In the working tree, before the commit, its golden test fails (1 failed, 92 passed), because the deletion is not staged and `git ls-files` still lists the folder; it turns green with the commit's `git rm`.
+- **The whole `cpg` suite is not established.** Two runs collected with two files left out stopped early: in the tree, by a 10-minute limit at 44%; in the scratch clone, when the temporary volume hit its disk quota. Both had failures, not attributed except one, `tests/test_ac14_recall_v3_data.py::test_the_sample_log_has_31_tries_30_truth_and_the_one_recorded_skip`, which fails in the tree too and was not compared with a run before this change. Collection of all of `tests/` also stops on `tests/fixtures/childcov` (`CHILDCOV_PY` unset) and `tests/test_ts_tests_staging.py`. No test file other than `test_units.py` reads `system-units.json` (grep). So AC-17's "`cpg` tests green" rests on the golden test only; run the suite in the usual environment before the commit.
+
+## Feature close, Pass 2 — the fixes and the publication guard's removal, 2027-01-01
+
+**Reviewed:** the uncommitted tree for FC-1 to FC-4, the removal of the guard from `seed_salesperson.sh` and of its test, the `proof_defs.py` comment, and the new text in `falkor-chat/AGENTS.md`, `README.md`, `salesperson/` and `BACKLOG.md`.
+
+**Verdict: approve.** No new finding in the repository.
+
+CPG: considered, not relevant — a shell block, documents and one comment.
+
+- **FC-1: fixed.** `falkor-chat/docs/DESIGN.md` §1.3 names the workspace's `step`-kind choice, as `SERVER.md` §1.8 and `set_shop_model.sh` do (the `agent` kind my fix line named was wrong). No "Ministral" is left in the two specs or the changed context files.
+- **FC-2: fixed.** K-085 and K-089 are replaced by `GAL-I02-K0115`, linked to both in the registry. "Closed on Haiku" agrees with the run report (scripts S6 and S7 without a fault, the one wrong cart change a removal), and "the checks of plan §6" are there.
+- **FC-3: superseded.** The guard is gone, so the spec needs no clause.
+- **FC-4: fixed.** §6.1 lists the quantity hold as `shop_turn.before_call` has it.
+- **Publication.** `./scripts/verify_salesperson.sh demo` (read-only) gave OK: `salesperson@v10` and `order-fulfillment@v1` are in `reference` and `ws:demo`, in sync. Its config check compares each stored step config with the shipped constant, so the documents' "published" and the comment's "a change of the wording needs a new version" hold.
+- **Removal.** `bash -n` passes. With a stub `redis-cli` and fake services, no database, the script publishes both defs into `reference` and `ws:demo` with no switch set. No code, test or live document still names the draft file or `FALKORCHAT_PUBLISH_DRAFT`.
+- **This machine's shop.** `salesperson/README.md` agrees with the running unit: `127.0.0.1:8001` only, transient, `Restart=no`, and the two scripts as described. `GET /shop` and the catalogue answer.
+- **Outside the repository (nit):** `~/.local/state/graphmind-ai-lab/shop/run.sh` still exports `FALKORCHAT_PUBLISH_DRAFT=1`, which nothing reads now; drop the line at the next edit.
+
+**Not run:** the server suite (no private container named; no test of a changed line is left) and the `cpg` suite (another agent). Pass 1's two notes on the `cpg` suite and the `git rm` of `cyber-shop-demo/` stand until that run and the commit.

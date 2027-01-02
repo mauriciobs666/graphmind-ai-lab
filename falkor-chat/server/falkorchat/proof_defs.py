@@ -399,8 +399,8 @@ ACCESS_REQUEST_DEF: dict[str, Any] = {
 #      is imported. The stored prompt is create-only, so a changed constant needs a new version.
 #   5. **The profile is asked for less.** The storefront knows the visitor's name from the
 #      start and asks for a missing address itself, at the order.
-# The wording is tuned to no model. Until its paid trials pass, `v10` is published only to
-# throwaway graphs.
+# The wording is tuned to no model. `v10` is published into the live graphs, so a change of the
+# wording needs a new version.
 #
 # **Why exactly one conditional transition, not zero and not unconditional**
 # (plan §2.4 — binding for all versions): `_validate_def_spec` requires a def

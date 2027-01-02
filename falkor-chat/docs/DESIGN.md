@@ -75,9 +75,9 @@ links there and does not re-explain. `AGENTS.md` carries only a terse pointer in
 | Embedding model | **Qwen3-Embedding-0.6B** (GGUF, Q8_0), loaded at a **2048-token** context (`scripts/ensure_demo_models.py` `EMBED_CONTEXT_LENGTH`; the chat model keeps 8192) | Best small-model MTEB quality; 100+ languages (PT-BR + EN); ~0.6 GB resident. The small context saves VRAM; LM Studio silently embeds only the first 2048 tokens of a longer input, so a dense message within the message-text cap (`SERVER.md` §1.4 Bounds) can be embedded by its head only until chunking lands (K-100); probe in `docs/test-reports/embedder-context-report.md` | §11 |
 | Vector dimension | **`EMBEDDING_DIM=1024`** | Native dim; ~12.4 KB/message with HNSW — the §11 RAM line | §11 |
 | Default LLM (every chat kind) | **Qwen3-4B-Instruct-2507** Q4_K_M (non-thinking) | RAG answering, not CoT; low latency | `config/models.json` |
-| Storefront agent LLM | **Ministral-3-3B**, pinned in the `salesperson` def's `assistant` step `config.model` (`proof_defs.py`); `query_graph_data` inherits the calling step's model (§6.1) | Fits the storefront demo's single-model GPU budget | §6.1 |
+| Storefront agent LLM | The workspace's own `step`-kind choice, set with `scripts/set_shop_model.sh` (`SERVER.md` §1.8); the `salesperson` def names no model, `query_graph_data` inherits the step's, and `start_demo.sh` refuses to start without a choice | The deployment chooses, local or paid, without a new def version | §6.1 |
 | Runtime | **LM Studio** on the Windows host (OpenAI-compatible), reached from WSL2 (mirrored networking → localhost) | Zero new moving parts | §10 |
-| VRAM budget | **6 GB dedicated** (RTX 4050) — embedder + one chat LLM co-resident | Do not plan around shared-RAM spill | §11 |
+| VRAM budget | **6 GB dedicated** (RTX 4050) — embedder + one chat LLM co-resident (a local shop model included) | Do not plan around shared-RAM spill | §11 |
 | Upgrade path | **`qwen3-embedding:4b`** — same family, same 1024-dim MRL | Re-embed through the embedding migration (§7.1); the dimension stays 1024 | §7.1, §11 |
 
 ---
@@ -205,7 +205,8 @@ Everything below lives in `ws:{workspaceId}` unless marked `reference`.
   // channel without it (every non-storefront channel) is structurally unreachable.
 (:Thread)-[:HEAD]->(:Message)                          // first message in thread (set once)
 (:Thread)-[:TAIL]->(:Message)                          // last message (moved on each append)
-(:Message {msgId, text, role, createdAt, threadId, embedding: vecf32, embeddingModel, toolsUsed})
+(:Message {msgId, text, role, createdAt, threadId, embedding: vecf32, embeddingModel, toolsUsed,
+           shopFacts, agentText, agentCart})            // the last three: storefront agent replies only
 (:Message)-[:NEXT]->(:Message)                         // thread-scoped linked list
 
 // Authorship, mentions, provenance, read state
@@ -254,14 +255,17 @@ Everything below lives in `ws:{workspaceId}` unless marked `reference`.
 
 // Storefront commerce (customerId = the participant's userId)
 (:Customer {customerId, createdAt, name, deliveryAddress, profileUpdatedAt})
-(:Customer)-[:HAS_CART]->(:Cart {customerId, createdAt, updatedAt})          // at most one per customer
+(:Customer)-[:HAS_CART]->(:Cart {customerId, createdAt, updatedAt,           // at most one per customer
+                                 opIds, shownSummary})
 (:Cart)-[:HAS_ITEM]->(:CartItem {customerId, productId, quantity, addedAt, updatedAt})
-(:Customer)-[:PLACED]->(:Order {orderId, status, placedAt, updatedAt})
+(:Customer)-[:PLACED]->(:Order {orderId, status, placedAt, updatedAt, shipping})
   // status ∈ placed|fulfilled|delivered|cancelled
 (:Order)-[:HAS_LINE]->(:OrderLine {productId, name, unitPrice, quantity, lineTotal})  // price snapshot
 
 // reference graph: product catalog (written only by scripts/seed_catalog.sh)
-(:Product {productId, name, nameNormalized, category, categoryNormalized, price})
+(:Product {productId, name, nameNormalized, category, categoryNormalized, price, badge, featuredRank, relatedIds})
+(:Product)-[:HAS_TEXT]->(:ProductText {productTextId, productId, locale, categoryLabel, tagline, description,
+                                       specs, imageAlt})   // one per language; specs is a JSON string
 ```
 
 **Key properties:**
@@ -277,6 +281,12 @@ Everything below lives in `ws:{workspaceId}` unless marked `reference`.
 - `Message.toolsUsed` — the tools (other than `post_message`) the producing workflow step
   successfully dispatched, stamped
   when the step's `PRODUCED` edge is linked (§6.2). An audit property only: no prompt ever reads it.
+- `Message.shopFacts` / `agentText` — the two parts of a storefront reply, what the shop printed and what the agent wrote,
+  replayed apart (§6.1); `agentCart` is the shop's own JSON about the cart at that reply (lines, what was clicked, an open
+  which-product question). All three are absent on every other message.
+- `Cart.opIds` — the ids of the last 200 cart clicks, so a repeated click counts once. `Cart.shownSummary` — JSON of the
+  order summary the shop last showed with its question (the message, lines with prices, shipping, total, address); an order
+  is placed only against it, and an order clears it.
 - `Thread.updatedAt` — bumped on every new message; drives "recent threads" listing
 - `Message.embedding` / `Chunk.embedding` — inline `vecf32`, written out-of-band (§9); no separate
   node
@@ -306,8 +316,7 @@ Everything below lives in `ws:{workspaceId}` unless marked `reference`.
   `scripts/backfill_document_lsh_bands.sh` stamps them (behaviour: QUERIES §14.9).
 - `WorkspaceConfig` — one node per workspace. An absent override property means "no override";
   `''` is never written for "none".
-- `Product.productId` is a deterministic slug of the product name, so a re-seed reproduces
-  identical ids. `CartItem` and `OrderLine` carry the `productId` as a property key, not an edge:
+- `Product.productId` comes from the catalogue file (`scripts/data/catalog.json`), so a re-seed reproduces identical ids. `CartItem` and `OrderLine` carry the `productId` as a property key, not an edge:
   the catalog lives in `reference` and edges cannot cross graphs (§2, §4).
 
 ### 5.2 Why these choices (traversal cost)
@@ -438,8 +447,8 @@ that parks awaiting a human reply.
   `StepRun` (`resolvedModel`/`modelSource`/`modelFallback`, last answering call wins). Tools
   dispatched by the node receive the node's own `config.model` as `run.stepModel`, so a tool that
   makes its own `step`-kind call (`query_graph_data`) resolves exactly as the node did.
-- **Prompt.** `systemPrompt`, then the last `THREAD_CONTEXT_WINDOW` (20) messages of the run's
-  thread, or 21 when the cut would fall on an agent message, as `"{speaker}: {text}"` turns (role
+- **Prompt.** `systemPrompt`, then the last messages of the run's thread — `THREAD_CONTEXT_WINDOW` (20), in the storefront
+  `FALKORCHAT_STOREFRONT_THREAD_WINDOW` (12), one more when the cut would fall on an agent message — as `"{speaker}: {text}"` turns (role
   from `Message.role`; speaker = display name, else author id, else `member` — or, when the executor
   is built with `human_speaker_label`, that fixed label for every non-assistant message while
   assistant messages keep their own name; the storefront passes `"Customer"`, so a customer never
@@ -477,6 +486,24 @@ that parks awaiting a human reply.
   a fact-bearing answer (a price-like number) from a node that dispatched none of its granted domain
   tools (`possible_fabrication`); and each held write (`off_turn_write_held`,
   `same_turn_write_held`). None of them changes the node's `output` or the run's path.
+
+**Turn policy.** An executor built with a `TurnPolicy` lets the deployment decide which calls run and what is posted; the
+one user is the storefront (`shop_turn.ShopTurnPolicy`), and without one the loop is as above. The policy adds to `CONTEXT`
+and to the history (`SERVER.md` §1.9), can extend a tool's schema, hold a call or hand a tool arguments the model has no
+part in, decides what a `post_message` posts (or asks for one rewrite), and `finish`es every turn, a failed one too (tried up
+to 3 times). In the shop:
+
+- `post_message` also takes what the message is `about` and a question the shop asks in its own words (`ask`,
+  `askProducts`). **A reply about the visitor's cart, order or address is the shop's alone**: facts blocks from the services
+  and at most one question, without the agent's words. Any other reply is facts blocks, the agent's words, at most one
+  question of the shop. The shop cuts the agent's words before the first sentence about cart, order or address, checks
+  names, amounts, counts and comparisons, asks for one rewrite, and falls back to a fixed sentence when nothing is left.
+- `place_order` runs only with the shown summary as its argument: held when the cart is empty, an order was placed in this
+  turn, the visitor said no to the shown summary, which product to take out is still open, the address is missing, or the
+  cart, a price or the address differ from what the agent's latest message showed.
+- `add_to_cart` and `remove_from_cart` are held when a `quantity` is given that is not a whole number of at least 1.
+- `add_to_cart` of a product that was in the cart before this message is held unless the visitor named it, agreed to the
+  shop's question about it, or it was taken out since.
 
 `config.requiredTools: [<tool name>, ...]` (`docs/plans/must-post-engine-contract.md`) is the
 must-post contract: a subset of the step's own `config.tools` that must be successfully dispatched
@@ -861,6 +888,7 @@ workspaces it is given.
 | `Step` | `key`, `stepUid` (two indexes) | UNIQUE 1 (`stepUid`) — the MERGE identity (§6.1); `key` index-only (display/traversal anchor) |
 | `Product` | `productId` | UNIQUE 1 — backs the catalog seed's `MERGE` |
 | `Product` | `nameNormalized`, `categoryNormalized`, `price` | — (exact-name lookup, case-insensitive category equality, price-range scan anchor) |
+| `ProductText` | `productTextId` | UNIQUE 1 — backs the catalog seed's `MERGE`; a text is read from its product over `HAS_TEXT` |
 
 **Rule:** index the *anchor* of a traversal (the start node you look up), not every hop. Always
 confirm the index is actually used with `GRAPH.PROFILE` — an index that isn't hit is just RAM.

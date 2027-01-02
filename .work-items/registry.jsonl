@@ -239,3 +239,10 @@
 {"evid":"ae464779376f49a0","ts":1798832475032508301,"ev":"new","id":"GAL-I01-D0025","type":"D","parent":"GAL-I01","home":"falkor-chat","slug":"shop-words-below-product-list","title":"The agent's words below the shop's product list miscount, rename or repeat it"}
 {"evid":"cb8ba8d117e349a7","ts":1798832475125573956,"ev":"link","rel":"concerns","from":"GAL-I01-D0024","to":"GAL-F0081","op":"set"}
 {"evid":"8f02691fdc86452e","ts":1798832475214992632,"ev":"link","rel":"concerns","from":"GAL-I01-D0025","to":"GAL-F0081","op":"set"}
+{"evid":"5fce32cb8aaa4b89","ts":1798852241648798468,"ev":"new","id":"GAL-I01-D0026","type":"D","parent":"GAL-I01","home":"falkor-chat","legacy":{"home":"falkor-chat","name":"K-085"}}
+{"evid":"5a335808093e4102","ts":1798852241767804188,"ev":"new","id":"GAL-I01-D0027","type":"D","parent":"GAL-I01","home":"falkor-chat","legacy":{"home":"falkor-chat","name":"K-089"}}
+{"evid":"ee349856b5fc4a37","ts":1798852241878907771,"ev":"new","id":"GAL-I02-K0115","type":"K","parent":"GAL-I02","home":"falkor-chat","slug":"shop-checks-before-local-model","title":"The shop: measure it again before a local model answers"}
+{"evid":"dbcac4dac6a84b1d","ts":1798852248956856156,"ev":"link","rel":"concerns","from":"GAL-I02-K0115","to":"GAL-F0081","op":"set"}
+{"evid":"61a670d425a64871","ts":1798852249060371085,"ev":"link","rel":"relates","from":"GAL-I02-K0115","to":"GAL-I01-D0026","op":"add"}
+{"evid":"b8cf9cc2d74746c1","ts":1798852249160028575,"ev":"link","rel":"relates","from":"GAL-I02-K0115","to":"GAL-I01-D0027","op":"add"}
+{"evid":"3b1eb07fad9e42a8","ts":1798855770754500779,"ev":"new","id":"GAL-I01-D0028","type":"D","parent":"GAL-I01","home":"cpg","slug":"cpg-suite-red-baseline","title":"The cpg test suite is red on HEAD"}

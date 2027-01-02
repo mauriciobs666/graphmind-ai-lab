@@ -22,8 +22,8 @@ It is a **pure static bundle**. There is no Node server at runtime: `falkor-chat
 FastAPI process serves the built assets at `/shop`, so the demo stays one process, one port, no
 CORS. Node is a **build-time dependency only**.
 
-What it must do: `docs/requirements/cyber-storefront.md`. How it is built:
-`docs/plans/cyber-storefront.md` (§3.2 to §3.5), on top of `docs/plans/salesperson-ui.md` (stack
+What it does now: `docs/DESIGN.md` (this component's). What it must do:
+`docs/requirements/cyber-storefront.md`. How it was planned: `docs/plans/cyber-storefront.md`, on top of `docs/plans/salesperson-ui.md` (stack
 §4.2, handling of failed requests §5.3). What was delivered when, and open items:
 `falkor-chat/docs/HISTORY.md`/`BACKLOG.md`.
 
@@ -115,22 +115,17 @@ others only the served bundle. It drives a **running** storefront rather than st
 
 ## Running the demo
 
-`falkor-chat/scripts/start_demo.sh` is the supported one-command, from-cold-box bring-up: FalkorDB
-→ LM Studio model ensure → schema → seed demo/catalog/salesperson → preflight checks →
-`./build.sh` → uvicorn as the **storefront** deployment (`FALKORCHAT_WS_ID=demo`, trigger pinned
-to `salesperson@v10`, responder fall-through off, `--reload` off). The model ensure
-(`falkor-chat/scripts/ensure_demo_models.sh`) loads whichever of the demo's two models is missing
-on the LM Studio at the `lmstudio` baseURL in `FALKORCHAT_OPENCODE_CONFIG`, and never unloads:
-another loaded model (e.g. `qwen`) stops bring-up with what to unload yourself. If that URL is
-unreachable, bring-up stops at that step. With `FALKORCHAT_OPENCODE_CONFIG` unset, the script uses
-`~/.config/opencode/opencode.local.json` if it exists (and says so on an INFO line), else the shared
-`~/.config/opencode/opencode.json` with a WARNING. On the usual dev box the shared file's baseURL is
-stale and the local one is right, so no env var is needed; set `FALKORCHAT_OPENCODE_CONFIG` only to
-point somewhere else. The model overlay is `FALKORCHAT_MODEL_CONFIG` if set, else
-`~/.config/graphmind-ai-lab/models.json` if it exists (checked: its embedding model and
-settings must be the shipped ones, or bring-up stops), else the shipped `falkor-chat/config/models.json`; a bare
-`uvicorn`, as in the manual sequence below, ignores the per-machine file. Run it from
-`falkor-chat/`:
+`falkor-chat/scripts/start_demo.sh` is the supported one-command, from-cold-box bring-up of the shop: FalkorDB → the shop's
+model → schema → seed demo, catalogue and `salesperson@v10` → preflight checks → `./build.sh` → uvicorn as the
+**storefront** deployment (`FALKORCHAT_WS_ID=demo`, port 8000, responder fall-through off, no `--reload`). It is not
+`dev-env`'s main server, which uses the same port and does not serve the shop.
+
+A model must have been chosen first, in the shop's workspace, with `scripts/set_shop_model.sh <provider/model>`; the
+script stops otherwise. For a local model it also has `scripts/ensure_demo_models.sh` load what is missing on LM Studio (the
+chosen model and the embedding model); it never unloads, so another loaded model stops the bring-up with what to unload.
+For a paid model on another provider nothing is loaded, and each call is counted in the spending record
+(`falkor-chat/scripts/shop_spend.sh`). The provider and overlay files are found as the script's header says
+(`FALKORCHAT_OPENCODE_CONFIG`, `FALKORCHAT_MODEL_CONFIG`). Run it from `falkor-chat/`:
 
 ```bash
 ./scripts/start_demo.sh
@@ -151,6 +146,7 @@ EMBEDDING_DIM=1024 ./scripts/bootstrap_schema.sh demo   # ws:demo, NOT the "acme
 ./scripts/seed_demo.sh demo                             # the Agent the storefront posts to
 ./scripts/seed_catalog.sh                               # products live in `reference`
 ./scripts/seed_salesperson.sh demo                      # publishes salesperson@v10
+./scripts/set_shop_model.sh <provider/model>            # the shop's model, in ws:demo
 ./scripts/verify_salesperson.sh demo && ./scripts/verify_catalog.sh   # read-only checks
 
 cd ../salesperson && ./build.sh && cd ../falkor-chat/server && \
@@ -268,10 +264,12 @@ Tests, from the repository root: `python3 -m unittest salesperson/scripts/test_r
 ```
 salesperson/
 ├── build.sh                 # the supported build entry point
+├── docs/DESIGN.md           # the live spec
 ├── scripts/install_node.sh  # per-user Node provisioning
 ├── scripts/load_demo.py     # load/concurrency harness (stub + live sweep)
 ├── scripts/language_salience_probe.py  # TP-007 language-adherence probe (+ offline tests beside it)
 ├── scripts/reading_*.py    # reading and counting the agent's replies (+ tests beside them)
+├── scripts/*               # also the measured runs of the shop's agent (see each file's header)
 ├── .node-version / .nvmrc   # the toolchain pin
 ├── index.html               # Vite's HTML entry
 ├── vite.config.ts           # base "/shop/", Tailwind, Vitest config
@@ -286,19 +284,26 @@ salesperson/
 ## Product images
 
 `public/products/<productId>.jpg`, one per product of the catalogue
-(`falkor-chat/scripts/seed_catalog.sh`), 1500 × 1000. Where each comes from and its licence:
+(`falkor-chat/scripts/data/catalog.json`), 1500 × 1000. Where each comes from and its licence:
 `PHOTO_SOURCES.md`; a new or replaced photo needs its row there. The server looks at the served
 folder when it starts and gives the pages an `imageUrl`, or `null` for a product without a file;
 the pages then show an empty frame that says so. A photo added later appears after a restart.
 
+## This machine's shop
+
+The shop runs here at `http://127.0.0.1:8001/shop`, reachable from this machine only, as the systemd user service
+`graphmind-shop`. It is not part of `dev-env`, and it does not start by itself after a reboot or a crash.
+
+```bash
+dev-env/dev-env start                          # first: the shop needs the main database
+~/.local/state/graphmind-ai-lab/shop/start.sh  # starts the shop (settings: run.sh beside it)
+systemctl --user stop graphmind-shop           # stops it
+```
+
+Its log is `~/.local/state/graphmind-ai-lab/shop/shop.log`.
+
 ## Status
 
-The shop is being rebuilt as Synthwire; how far it is: `docs/plans/cyber-storefront-coordination.md`.
-The demo runs on one
-chat model, `ministral-3-3b` (the agent and its `query_graph_data` tool), plus the embedding model,
-and its dead-turn rate depends on LM Studio keeping both resident; `start_demo.sh` ensures both are
-loaded before serving and refuses to start while any other model is loaded (K-066, closed; measured
-rate in `falkor-chat/docs/HISTORY.md` 2026-10-22). The occasional wrong-language reply
-under concurrency (`K-065`) is closed: Mitigation D (`systemPrompt` language salience, `v8`) was
-live-verified clean (`falkor-chat/docs/HISTORY.md` 2026-10-21). See `AGENTS.md` for constraints and
-conventions.
+`salesperson@v10` is published in the live `reference` and `ws:demo` graphs. Which model answers is the operator's choice
+(`falkor-chat/scripts/set_shop_model.sh`). Open items: `falkor-chat/docs/BACKLOG.md`. Constraints and conventions:
+`AGENTS.md`.
