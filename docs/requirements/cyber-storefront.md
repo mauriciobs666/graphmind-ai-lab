@@ -138,3 +138,4 @@ None.
 2027-01-01 — If the paid total needs to pass the US$6 stop (replaying one batch), is the extra cost approved? → Yes; taken as up to US$6.50 (overturns the US$6 of 2026-12-31).
 2027-01-01 — May the paid total go further? → Yes, even if it reaches US$10; taken as a stop of US$10 in total (overturns the US$6.50 of 2027-01-01).
 2027-01-01 — Looking at the new shop on a PC, does its design match the demo? → "looks very good", "liked it"; taken as yes (AC-1).
+2027-01-01 — Publish the new shop: rebuild the page and restart the shop server on port 8000 (nothing pushed or put on the internet)? → Yes ("es").
