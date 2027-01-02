@@ -1,5 +1,5 @@
 # Cyber storefront — Feature Requirements
-> **Status:** Ready for design · **Owner:** `tico` · **Tracks:** — · **Last updated:** 2027-01-01 · **Item:** `GAL-F0081`
+> **Status:** archived · **Owner:** `tico` · **Tracks:** — · **Last updated:** 2027-01-01 · **Item:** `GAL-F0081`
 
 ## Intent
 The stakeholder likes the design of the cyber shop demo (`cyber-shop-demo/`, `docs/requirements/cyber-shop-demo.md`) and wants the salesperson shop to become a storefront with that design.
@@ -141,3 +141,4 @@ None.
 2027-01-01 — Publish the new shop: rebuild the page and restart the shop server on port 8000 (nothing pushed or put on the internet)? → Yes ("es").
 2027-01-01 — Port 8000 runs the main server, not a shop: start the new shop as its own server on port 8001, this computer only, switching on draft publishing and writing the new catalogue and shop agent definition v10 into the main database? → Yes (overturns the port-8000 restart approved 2027-01-01).
 2027-01-01 — Discard the old shop demo (`cyber-shop-demo/`) too? → Yes (FR-17, AC-17).
+2027-01-01 — Closing entry (`tico`): designed, built, published on port 8001 and closed (`66d3f7fe`); AC-17's green `cpg` tests are not met, for reasons outside this change (`GAL-I01-D0028`).
